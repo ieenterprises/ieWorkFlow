@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles } from "lucide-react";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -30,6 +30,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
+import { DocumentPreviewCompanion } from "@/components/document-preview-companion";
 import { generateJobOrderNumber } from "@/lib/numbering";
 import { isUserAdmin, canUserViewFinancials, executeUnmergeJobOrder } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
@@ -229,6 +230,7 @@ export default function JobOrdersPage() {
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
+    const [isCompanionOpen, setIsCompanionOpen] = useState(false);
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
     const [currentTime, setCurrentTime] = useState<number>(Date.now());
     const autoDeletingJobIdsRef = useRef<Set<string>>(new Set());
@@ -3132,6 +3134,40 @@ export default function JobOrdersPage() {
             toast({ title: "Failed to Save History", description: err.message, variant: "destructive" });
         } finally {
             setIsSavingHistory(false);
+        }
+    };
+
+    const handleCompanionUpdateCurrency = async (newCurrency: string, updateJobOrder: boolean) => {
+        setSelectedPrintCurrency(newCurrency);
+        if (updateJobOrder && documentToPrint?.jobOrder?.id) {
+            try {
+                const jobOrderId = documentToPrint.jobOrder.id;
+                await updateDoc(doc(db, 'job_orders', jobOrderId), { currency: newCurrency });
+                setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, currency: newCurrency } : jo));
+                setSelectedJobOrder(prev => prev && prev.id === jobOrderId ? { ...prev, currency: newCurrency } : prev);
+                setDocumentToPrint(prev => prev ? { ...prev, jobOrder: { ...prev.jobOrder, currency: newCurrency } } : null);
+                toast({ title: "Job Order Currency Updated", description: `Currency set to ${newCurrency} across the entire Job Order.` });
+            } catch (err: any) {
+                console.error("Error updating Job Order currency:", err);
+                toast({ title: "Error", description: "Failed to update Job Order currency: " + err.message, variant: "destructive" });
+            }
+        }
+    };
+
+    const handleCompanionUpdateContactPerson = async (newContact: string, updateJobOrder: boolean) => {
+        setCustomContactPerson(newContact);
+        if (updateJobOrder && documentToPrint?.jobOrder?.id) {
+            try {
+                const jobOrderId = documentToPrint.jobOrder.id;
+                await updateDoc(doc(db, 'job_orders', jobOrderId), { contactPerson: newContact });
+                setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, contactPerson: newContact } : jo));
+                setSelectedJobOrder(prev => prev && prev.id === jobOrderId ? { ...prev, contactPerson: newContact } : prev);
+                setDocumentToPrint(prev => prev ? { ...prev, jobOrder: { ...prev.jobOrder, contactPerson: newContact } } : null);
+                toast({ title: "Job Order Contact Person Updated", description: `Contact person set to ${newContact} on the Job Order.` });
+            } catch (err: any) {
+                console.error("Error updating Job Order contact person:", err);
+                toast({ title: "Error", description: "Failed to update contact person: " + err.message, variant: "destructive" });
+            }
         }
     };
 
@@ -7629,14 +7665,33 @@ export default function JobOrdersPage() {
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
                 <DialogContent className="max-w-4xl h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
                     <DialogHeader className="shrink-0 pb-1">
-                        <DialogTitle className="flex items-center gap-2 flex-wrap text-base">
-                            <span>Print Preview: {documentToPrint?.type}</span>
-                            {activeHistoryRecord && (
-                                <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
-                                    Historical Snapshot • {format(new Date(activeHistoryRecord.date), "MMM d, yyyy h:mm a")}
-                                </Badge>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <DialogTitle className="flex items-center gap-2 flex-wrap text-base">
+                                <span>Print Preview: {documentToPrint?.type}</span>
+                                {activeHistoryRecord && (
+                                    <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
+                                        Historical Snapshot • {format(new Date(activeHistoryRecord.date), "MMM d, yyyy h:mm a")}
+                                    </Badge>
+                                )}
+                            </DialogTitle>
+
+                            {!activeHistoryRecord && documentToPrint?.jobOrder && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={isCompanionOpen ? "default" : "outline"}
+                                    onClick={() => setIsCompanionOpen(!isCompanionOpen)}
+                                    className={`h-7 px-2.5 text-xs font-semibold gap-1.5 shadow-xs transition-all ${
+                                        isCompanionOpen
+                                            ? 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white border-0'
+                                            : 'border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300'
+                                    }`}
+                                >
+                                    <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+                                    <span>{isCompanionOpen ? 'Hide Companion' : 'Document Companion'}</span>
+                                </Button>
                             )}
-                        </DialogTitle>
+                        </div>
                         <DialogDescription className="text-xs">
                             {activeHistoryRecord
                                 ? `Viewing saved ${activeHistoryRecord.type} snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")} (${activeHistoryRecord.items.length} of ${activeHistoryRecord.totalItemsInJob || (documentToPrint?.jobOrder?.items || []).length} items). You can re-download it as PDF or Excel.`
@@ -7647,6 +7702,94 @@ export default function JobOrdersPage() {
                     <div className="flex-1 min-h-0 flex flex-col gap-3">
                         {/* Top 50%: Scrollable Configuration Options (Document Currency down through Select Items) */}
                         <div className="h-1/2 min-h-0 overflow-y-auto pr-2 border rounded-md p-3.5 bg-muted/10 space-y-3.5">
+                            {/* Document Preview Companion Walkthrough */}
+                            {isCompanionOpen && documentToPrint?.jobOrder && (
+                                <DocumentPreviewCompanion
+                                    isOpen={isCompanionOpen}
+                                    onClose={() => setIsCompanionOpen(false)}
+                                    documentType={documentToPrint.type}
+                                    jobOrder={documentToPrint.jobOrder}
+                                    selectedPrintCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN'}
+                                    onCurrencyChange={handleCompanionUpdateCurrency}
+                                    customInvoiceNumber={customInvoiceNumber}
+                                    onCustomInvoiceNumberChange={setCustomInvoiceNumber}
+                                    customContactPerson={customContactPerson}
+                                    onContactPersonChange={handleCompanionUpdateContactPerson}
+                                    hidePrices={hidePricesInQuote}
+                                    onHidePricesChange={setHidePricesInQuote}
+                                    headerStyle={printHeaderStyle}
+                                    hasHeaderBanner={Boolean(businessProfile?.headerBannerUrl)}
+                                    onHeaderStyleChange={setPrintHeaderStyle}
+                                    users={users}
+                                    loggedInUser={loggedInUser}
+                                    initiatorName={initiatorName}
+                                    onInitiatorChange={(name, email, portfolio) => {
+                                        setInitiatorName(name);
+                                        setInitiatorEmail(email);
+                                        setInitiatorPortfolio(portfolio);
+                                    }}
+                                    authorizedSignatory={authorizedSignatory}
+                                    authorizedSignatoryTitle={authorizedSignatoryTitle}
+                                    onAuthorizedSignatoryChange={(name, title) => {
+                                        setAuthorizedSignatory(name);
+                                        setAuthorizedSignatoryTitle(title);
+                                    }}
+                                    signerName={signerName}
+                                    signerSignatureUrl={signerSignatureUrl}
+                                    onSignerChange={(name, signatureUrl) => {
+                                        setSignerName(name);
+                                        setSignerSignatureUrl(signatureUrl);
+                                    }}
+                                    customerSignatory={customerSignatory}
+                                    onCustomerSignatoryChange={setCustomerSignatory}
+                                    items={documentToPrint.jobOrder.items || []}
+                                    selectedItemIds={selectedPrintItemIds}
+                                    onToggleItem={handleTogglePrintItem}
+                                    onSelectAllItems={handleSelectAllPrintItems}
+                                    onDeselectAllItems={handleDeselectAllPrintItems}
+                                    splitPercentage={splitPercentage}
+                                    onSplitPercentageChange={setSplitPercentage}
+                                    bankAccounts={businessProfile?.bankAccounts || []}
+                                    selectedBankIds={selectedBankIds}
+                                    onToggleBank={(id, selected) => {
+                                        const newSet = new Set(selectedBankIds);
+                                        if (selected) newSet.add(id);
+                                        else newSet.delete(id);
+                                        setSelectedBankIds(newSet);
+                                    }}
+                                    showSortCode={showSortCode}
+                                    onShowSortCodeChange={setShowSortCode}
+                                    showSwiftCode={showSwiftCode}
+                                    onShowSwiftCodeChange={setShowSwiftCode}
+                                    showCorrespondingBank={showCorrespondingBank}
+                                    onShowCorrespondingBankChange={setShowCorrespondingBank}
+                                    paymentTerms={paymentTerms}
+                                    onPaymentTermsChange={setPaymentTerms}
+                                    hideInvoicePaymentStatus={hideInvoicePaymentStatus}
+                                    onHideInvoicePaymentStatusChange={setHideInvoicePaymentStatus}
+                                    onSaveToHistory={() => saveGeneratedDocumentToHistory('PDF')}
+                                    onDownloadPdf={handleGeneratePdf}
+                                    onDownloadExcel={handleGenerateExcel}
+                                    onPrint={handlePrintDocument}
+                                />
+                            )}
+
+                            {!isCompanionOpen && !activeHistoryRecord && (
+                                <div className="flex items-center justify-between p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/40 text-xs">
+                                    <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
+                                        <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                        <span>Need guidance? The Document Companion walks you through currency, doc #, contact, signatories & items step-by-step.</span>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => setIsCompanionOpen(true)}
+                                        className="h-6 px-2 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium shrink-0"
+                                    >
+                                        Start Companion
+                                    </Button>
+                                </div>
+                            )}
                             {documentToPrint?.type !== 'Waybill' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-muted/40">
                                     <div className="flex items-center gap-2">
