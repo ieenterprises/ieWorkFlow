@@ -3026,32 +3026,6 @@ export default function JobOrdersPage() {
             generatedHistory: updatedHistory,
         };
 
-        // Always keep the underlying Job Order in sync with the saved document parameters
-        if (documentToPrint.type === 'Quote' && docNum) {
-            updateData.jobOrderNumber = docNum;
-            updateData.quoteNumber = docNum;
-        } else if (documentToPrint.type === 'Proforma Invoice' && docNum) {
-            updateData.proformaInvoiceNumber = docNum;
-        } else if (documentToPrint.type === 'Invoice' && docNum) {
-            updateData.invoiceNumber = docNum;
-        } else if (documentToPrint.type === 'Waybill' && docNum) {
-            updateData.waybillNumber = docNum;
-        }
-
-        if (selectedPrintCurrency) {
-            updateData.currency = selectedPrintCurrency;
-        }
-        if (customContactPerson) {
-            updateData.contactPerson = customContactPerson;
-        }
-        if (authorizedSignatory) {
-            updateData.authorizedSignatory = authorizedSignatory;
-            updateData.authorizedSignatoryTitle = authorizedSignatoryTitle;
-        }
-        if (includeCustomerContactPerson && customerSignatory) {
-            updateData.customerSignatory = customerSignatory;
-        }
-
         // Sync VAT on the Job Order with the taxes selected in Print Preview for Invoice / Full Report
         if ((documentToPrint.type === 'Invoice' || documentToPrint.type === 'Full Report') && (!activeHistoryRecord || extra?.forceNew)) {
             const addedTaxRate = currentSelectedTaxes
@@ -3199,83 +3173,6 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handleCompanionUpdateDocumentNumber = async (newDocNum: string, updateJobOrder: boolean = true) => {
-        const trimmed = newDocNum.trim();
-        setCustomInvoiceNumber(trimmed);
-        if (!documentToPrint?.jobOrder?.id) return;
-        if (updateJobOrder && trimmed) {
-            try {
-                const jobOrderId = documentToPrint.jobOrder.id;
-                const docType = documentToPrint.type;
-                const updates: Record<string, any> = {};
-
-                if (docType === 'Quote') {
-                    updates.jobOrderNumber = trimmed;
-                    updates.quoteNumber = trimmed;
-                } else if (docType === 'Proforma Invoice') {
-                    updates.proformaInvoiceNumber = trimmed;
-                } else if (docType === 'Invoice') {
-                    updates.invoiceNumber = trimmed;
-                } else if (docType === 'Waybill') {
-                    updates.waybillNumber = trimmed;
-                }
-
-                const currentHistory = documentToPrint.jobOrder.generatedHistory || [];
-                if (currentHistory.length > 0) {
-                    updates.generatedHistory = currentHistory.map(rec => {
-                        if (rec.type === docType) {
-                            return { ...rec, documentNumber: trimmed };
-                        }
-                        return rec;
-                    });
-                }
-
-                const safeData = sanitizeFirestoreData(updates);
-                await updateDoc(doc(db, 'job_orders', jobOrderId), safeData);
-
-                setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, ...safeData } : jo));
-                setSelectedJobOrder(prev => prev && prev.id === jobOrderId ? { ...prev, ...safeData } : prev);
-                setDocumentToPrint(prev => prev ? { ...prev, jobOrder: { ...prev.jobOrder, ...safeData } } : null);
-
-                toast({
-                    title: "Job Order Updated",
-                    description: `${docType} number set to "${trimmed}" across the Job Order.`,
-                });
-            } catch (err: any) {
-                console.error("Error updating Job Order document number:", err);
-                toast({
-                    title: "Error",
-                    description: "Failed to update document number: " + err.message,
-                    variant: "destructive",
-                });
-            }
-        }
-    };
-
-    const handleUpdateJobOrderFromCompanion = async (jobOrderId: string, updates: Partial<JobOrder>) => {
-        try {
-            const safeData = sanitizeFirestoreData(updates);
-            await updateDoc(doc(db, 'job_orders', jobOrderId), safeData);
-            setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, ...safeData } : jo));
-            setSelectedJobOrder(prev => prev && prev.id === jobOrderId ? { ...prev, ...safeData } : prev);
-            if (documentToPrint && documentToPrint.jobOrder?.id === jobOrderId) {
-                setDocumentToPrint(prev => prev ? { ...prev, jobOrder: { ...prev.jobOrder, ...safeData } } : null);
-            }
-            toast({
-                title: "Job Order Updated",
-                description: "Changes have been successfully updated on the Job Order.",
-            });
-        } catch (err: any) {
-            console.error("Error updating Job Order from companion:", err);
-            toast({
-                title: "Error",
-                description: "Failed to update Job Order: " + err.message,
-                variant: "destructive",
-            });
-            throw err;
-        }
-    };
-
     const handleCompanionSaveToJobOrder = async () => {
         if (!documentToPrint?.jobOrder?.id) return;
         try {
@@ -3299,28 +3196,6 @@ export default function JobOrdersPage() {
                 currency: selectedPrintCurrency || currentJob.currency || currency || 'NGN',
                 contactPerson: customContactPerson || currentJob.contactPerson || '',
             };
-
-            if (customInvoiceNumber && customInvoiceNumber.trim().length > 0) {
-                const trimmedNum = customInvoiceNumber.trim();
-                if (documentToPrint.type === 'Quote') {
-                    updates.jobOrderNumber = trimmedNum;
-                    updates.quoteNumber = trimmedNum;
-                } else if (documentToPrint.type === 'Proforma Invoice') {
-                    updates.proformaInvoiceNumber = trimmedNum;
-                } else if (documentToPrint.type === 'Invoice') {
-                    updates.invoiceNumber = trimmedNum;
-                } else if (documentToPrint.type === 'Waybill') {
-                    updates.waybillNumber = trimmedNum;
-                }
-            }
-
-            if (authorizedSignatory) {
-                updates.authorizedSignatory = authorizedSignatory;
-                updates.authorizedSignatoryTitle = authorizedSignatoryTitle;
-            }
-            if (customerSignatory) {
-                updates.customerSignatory = customerSignatory;
-            }
 
             // If Invoice / Proforma / Full Report, also update taxes on Job Order
             if (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice' || documentToPrint.type === 'Full Report') {
@@ -7879,10 +7754,6 @@ export default function JobOrdersPage() {
                         handleOpenPoBypassDialog(selectedJobOrder);
                     }}
                     onNavigateToJobFolder={navigateToJobOrderFolder}
-                    onUpdateJobOrder={async (updates) => {
-                        if (!selectedJobOrder?.id) return;
-                        await handleUpdateJobOrderFromCompanion(selectedJobOrder.id, updates);
-                    }}
                 />
             )}
 
@@ -7936,7 +7807,7 @@ export default function JobOrdersPage() {
                                     selectedPrintCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN'}
                                     onCurrencyChange={handleCompanionUpdateCurrency}
                                     customInvoiceNumber={customInvoiceNumber}
-                                    onCustomInvoiceNumberChange={handleCompanionUpdateDocumentNumber}
+                                    onCustomInvoiceNumberChange={setCustomInvoiceNumber}
                                     customContactPerson={customContactPerson}
                                     onContactPersonChange={handleCompanionUpdateContactPerson}
                                     hidePrices={hidePricesInQuote}
@@ -8234,7 +8105,6 @@ export default function JobOrdersPage() {
                                             id="edit-invoice-number"
                                             value={customInvoiceNumber}
                                             onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                                            onBlur={() => handleCompanionUpdateDocumentNumber(customInvoiceNumber, true)}
                                             className="w-48 font-mono h-8 text-xs bg-background"
                                         />
                                     </div>
@@ -8246,7 +8116,6 @@ export default function JobOrdersPage() {
                                             id="edit-contact-person"
                                             value={customContactPerson}
                                             onChange={(e) => setCustomContactPerson(e.target.value)}
-                                            onBlur={() => handleCompanionUpdateContactPerson(customContactPerson, true)}
                                             placeholder="e.g. EDITI IKOH"
                                             className="w-48 h-8 text-xs bg-background"
                                         />

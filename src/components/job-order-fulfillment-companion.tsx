@@ -5,8 +5,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { 
   Sparkles, 
   Check, 
@@ -30,8 +28,7 @@ import {
   Clock,
   Printer,
   ChevronRight,
-  ExternalLink,
-  Pencil
+  ExternalLink
 } from "lucide-react";
 import type { JobOrder, User } from "@/lib/types";
 import { format } from "date-fns";
@@ -49,7 +46,6 @@ export interface JobOrderFulfillmentCompanionProps {
   onMoveToWorkshop: () => Promise<void> | void;
   onOpenPoBypassDialog?: () => void;
   onNavigateToJobFolder?: () => void;
-  onUpdateJobOrder?: (updates: Partial<JobOrder>) => Promise<void> | void;
 }
 
 interface FulfillmentMilestone {
@@ -73,7 +69,6 @@ export function JobOrderFulfillmentCompanion({
   onMoveToWorkshop,
   onOpenPoBypassDialog,
   onNavigateToJobFolder,
-  onUpdateJobOrder,
 }: JobOrderFulfillmentCompanionProps) {
   // Analyze current state of this job order
   const analysis = useMemo(() => {
@@ -243,80 +238,6 @@ export function JobOrderFulfillmentCompanion({
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
-  // Quick inline edits within Fulfillment Companion
-  const [editingJobOrderNumber, setEditingJobOrderNumber] = useState(false);
-  const [tempJobOrderNumber, setTempJobOrderNumber] = useState(jobOrder.jobOrderNumber);
-
-  const [editingContactPerson, setEditingContactPerson] = useState(false);
-  const [tempContactPerson, setTempContactPerson] = useState(jobOrder.contactPerson || '');
-
-  const [editingPoNumber, setEditingPoNumber] = useState(false);
-  const [tempPoNumber, setTempPoNumber] = useState(jobOrder.poNumber || '');
-
-  const [isUpdatingField, setIsUpdatingField] = useState(false);
-
-  React.useEffect(() => {
-    setTempJobOrderNumber(jobOrder.jobOrderNumber);
-    setTempContactPerson(jobOrder.contactPerson || '');
-    setTempPoNumber(jobOrder.poNumber || '');
-  }, [jobOrder]);
-
-  const handleSaveJobOrderNumber = async () => {
-    if (!tempJobOrderNumber.trim()) return;
-    setIsUpdatingField(true);
-    try {
-      if (onUpdateJobOrder) {
-        await onUpdateJobOrder({
-          jobOrderNumber: tempJobOrderNumber.trim(),
-        });
-      }
-      setEditingJobOrderNumber(false);
-    } finally {
-      setIsUpdatingField(false);
-    }
-  };
-
-  const handleSaveContactPerson = async () => {
-    setIsUpdatingField(true);
-    try {
-      if (onUpdateJobOrder) {
-        await onUpdateJobOrder({
-          contactPerson: tempContactPerson.trim(),
-        });
-      }
-      setEditingContactPerson(false);
-    } finally {
-      setIsUpdatingField(false);
-    }
-  };
-
-  const handleSavePoNumber = async () => {
-    setIsUpdatingField(true);
-    try {
-      if (onUpdateJobOrder) {
-        await onUpdateJobOrder({
-          poNumber: tempPoNumber.trim(),
-        });
-      }
-      setEditingPoNumber(false);
-    } finally {
-      setIsUpdatingField(false);
-    }
-  };
-
-  const handleUpdatePaymentStatus = async (newStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid') => {
-    setIsUpdatingField(true);
-    try {
-      if (onUpdateJobOrder) {
-        await onUpdateJobOrder({
-          paymentStatus: newStatus,
-        });
-      }
-    } finally {
-      setIsUpdatingField(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   const currentMilestone = analysis.milestones[currentStepIndex] || analysis.milestones[0];
@@ -347,53 +268,11 @@ export function JobOrderFulfillmentCompanion({
                 <DialogTitle className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
                   <span>Job Order Fulfillment Companion</span>
                 </DialogTitle>
-                <div className="text-xs text-indigo-100 flex items-center gap-2 mt-0.5 truncate">
-                  {editingJobOrderNumber ? (
-                    <div className="flex items-center gap-1.5 my-0.5">
-                      <Input
-                        value={tempJobOrderNumber}
-                        onChange={(e) => setTempJobOrderNumber(e.target.value)}
-                        className="h-6 w-40 text-[11px] font-mono text-slate-900 bg-white border-0 shadow-xs px-2"
-                        placeholder="Quote / Job #"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-6 px-2 text-[10px] bg-emerald-500 hover:bg-emerald-600 text-white font-bold"
-                        onClick={handleSaveJobOrderNumber}
-                        disabled={isUpdatingField}
-                      >
-                        Save
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-1.5 text-[10px] text-white hover:bg-white/20"
-                        onClick={() => setEditingJobOrderNumber(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="font-mono font-semibold">#{jobOrder.jobOrderNumber}</span>
-                      {onUpdateJobOrder && (
-                        <button
-                          type="button"
-                          onClick={() => setEditingJobOrderNumber(true)}
-                          className="text-[10.5px] text-indigo-200 hover:text-white underline hover:no-underline flex items-center gap-0.5 ml-0.5"
-                          title="Click to edit Quote / Job Order Number"
-                        >
-                          <Pencil className="h-2.5 w-2.5" />
-                          <span>edit</span>
-                        </button>
-                      )}
-                      <span>•</span>
-                      <span className="truncate max-w-[200px] sm:max-w-[360px] md:max-w-[480px] font-medium">{jobOrder.customerName}</span>
-                    </div>
-                  )}
-                </div>
+                <DialogDescription className="text-xs text-indigo-100 flex items-center gap-2 mt-0.5 truncate">
+                  <span className="font-mono font-semibold">#{jobOrder.jobOrderNumber}</span>
+                  <span>•</span>
+                  <span className="truncate max-w-[200px] sm:max-w-[360px] md:max-w-[480px] font-medium">{jobOrder.customerName}</span>
+                </DialogDescription>
               </div>
             </div>
 
@@ -533,56 +412,6 @@ export function JobOrderFulfillmentCompanion({
                   </div>
                 </div>
               )}
-
-              {/* Contact Person Direct Update */}
-              <div className="p-3 sm:p-3.5 rounded-xl border bg-muted/20 flex items-center justify-between gap-3 flex-wrap">
-                <div className="space-y-0.5">
-                  <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold block">Client Contact Person</span>
-                  <p className="text-xs sm:text-sm font-semibold text-foreground">
-                    {jobOrder.contactPerson || 'Not Set (Empty)'}
-                  </p>
-                </div>
-                {editingContactPerson ? (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Input
-                      value={tempContactPerson}
-                      onChange={(e) => setTempContactPerson(e.target.value)}
-                      placeholder="Enter contact person name"
-                      className="h-8 text-xs w-48 bg-background"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
-                      onClick={handleSaveContactPerson}
-                      disabled={isUpdatingField}
-                    >
-                      Save to Job Order
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setEditingContactPerson(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  onUpdateJobOrder && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs gap-1 text-indigo-700 border-indigo-300 hover:bg-indigo-50"
-                      onClick={() => setEditingContactPerson(true)}
-                    >
-                      <Pencil className="h-3 w-3" /> Edit Contact Person
-                    </Button>
-                  )
-                )}
-              </div>
             </div>
           )}
 
@@ -680,58 +509,6 @@ export function JobOrderFulfillmentCompanion({
                   </div>
                 </div>
               )}
-
-              {/* Quote Number / Job Order Number Direct Update */}
-              <div className="p-3 sm:p-3.5 rounded-xl border border-indigo-200/80 bg-indigo-50/50 dark:bg-indigo-950/20 dark:border-indigo-900/60 flex items-center justify-between gap-3 flex-wrap">
-                <div className="space-y-0.5">
-                  <span className="text-[11px] uppercase tracking-wider text-indigo-900 dark:text-indigo-300 font-semibold block">
-                    Quote Number (Job Order Number)
-                  </span>
-                  <p className="text-xs sm:text-sm font-mono font-bold text-indigo-950 dark:text-indigo-200">
-                    #{jobOrder.jobOrderNumber}
-                  </p>
-                </div>
-                {editingJobOrderNumber ? (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Input
-                      value={tempJobOrderNumber}
-                      onChange={(e) => setTempJobOrderNumber(e.target.value)}
-                      placeholder="e.g. QUOTE-2026-001"
-                      className="h-8 text-xs font-mono w-52 bg-background"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
-                      onClick={handleSaveJobOrderNumber}
-                      disabled={isUpdatingField}
-                    >
-                      Update Job Order
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setEditingJobOrderNumber(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  onUpdateJobOrder && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs gap-1 border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
-                      onClick={() => setEditingJobOrderNumber(true)}
-                    >
-                      <Pencil className="h-3 w-3" /> Edit Quote No (Job Order #)
-                    </Button>
-                  )
-                )}
-              </div>
             </div>
           )}
 
@@ -939,58 +716,6 @@ export function JobOrderFulfillmentCompanion({
                   </div>
                 </div>
               )}
-
-              {/* Client PO Number Direct Update */}
-              <div className="p-3 sm:p-3.5 rounded-xl border bg-muted/20 flex items-center justify-between gap-3 flex-wrap">
-                <div className="space-y-0.5">
-                  <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold block">
-                    Client Purchase Order (PO) Number
-                  </span>
-                  <p className="text-xs sm:text-sm font-mono font-bold text-foreground">
-                    {jobOrder.poNumber || 'None Specified'}
-                  </p>
-                </div>
-                {editingPoNumber ? (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Input
-                      value={tempPoNumber}
-                      onChange={(e) => setTempPoNumber(e.target.value)}
-                      placeholder="e.g. PO-MELVON-991"
-                      className="h-8 text-xs font-mono w-48 bg-background"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
-                      onClick={handleSavePoNumber}
-                      disabled={isUpdatingField}
-                    >
-                      Save PO # to Job Order
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setEditingPoNumber(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  onUpdateJobOrder && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs gap-1"
-                      onClick={() => setEditingPoNumber(true)}
-                    >
-                      <Pencil className="h-3 w-3" /> Enter / Edit PO #
-                    </Button>
-                  )
-                )}
-              </div>
             </div>
           )}
 
@@ -1315,43 +1040,6 @@ export function JobOrderFulfillmentCompanion({
                 <p className="text-[11.5px] text-muted-foreground pt-1 border-t">
                   Payment confirmation alerts and bank receipts are recorded through Financials / Accountant Workflow Desk.
                 </p>
-                {onUpdateJobOrder && (
-                  <div className="pt-2 border-t flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs text-muted-foreground font-medium">Update Payment Status:</span>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={jobOrder.paymentStatus === 'Unpaid' || !jobOrder.paymentStatus ? 'default' : 'outline'}
-                        className="h-7 text-xs"
-                        onClick={() => handleUpdatePaymentStatus('Unpaid')}
-                        disabled={isUpdatingField}
-                      >
-                        Unpaid
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={jobOrder.paymentStatus === 'Partially Paid' ? 'default' : 'outline'}
-                        className="h-7 text-xs"
-                        onClick={() => handleUpdatePaymentStatus('Partially Paid')}
-                        disabled={isUpdatingField}
-                      >
-                        Partially Paid
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={jobOrder.paymentStatus === 'Fully Paid' ? 'default' : 'outline'}
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                        onClick={() => handleUpdatePaymentStatus('Fully Paid')}
-                        disabled={isUpdatingField}
-                      >
-                        Fully Paid
-                      </Button>
-                    </div>
-                  </div>
-                )}
                 <div className="pt-2 flex justify-end">
                   <Button
                     type="button"
