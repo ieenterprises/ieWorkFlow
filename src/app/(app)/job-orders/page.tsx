@@ -31,6 +31,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
 import { DocumentPreviewCompanion } from "@/components/document-preview-companion";
+import { JobOrderFulfillmentCompanion } from "@/components/job-order-fulfillment-companion";
 import { generateJobOrderNumber } from "@/lib/numbering";
 import { isUserAdmin, canUserViewFinancials, executeUnmergeJobOrder } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
@@ -231,6 +232,7 @@ export default function JobOrdersPage() {
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
     const [isCompanionOpen, setIsCompanionOpen] = useState(false);
+    const [isFulfillmentCompanionOpen, setIsFulfillmentCompanionOpen] = useState(false);
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
     const [currentTime, setCurrentTime] = useState<number>(Date.now());
     const autoDeletingJobIdsRef = useRef<Set<string>>(new Set());
@@ -5269,6 +5271,17 @@ export default function JobOrdersPage() {
                                         <span className="hidden sm:inline">Fulfillment Guide</span>
                                     </Button>
                                 </JobOrderHoverInsight>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setIsFulfillmentCompanionOpen(true)}
+                                    className="h-7 px-2.5 text-xs font-bold gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white border-0 shadow-2xs hover:shadow-sm transition-all cursor-pointer"
+                                    title="Open step-by-step Fulfillment Companion for this job order"
+                                >
+                                    <Sparkles className="h-3.5 w-3.5 text-amber-300 animate-pulse" />
+                                    <span className="hidden sm:inline">Fulfillment Companion</span>
+                                    <span className="sm:hidden">Companion</span>
+                                </Button>
                                 {renderFilingStatus(selectedJobOrder)}
                                 {selectedJobOrder.isMerged && (
                                     <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
@@ -7716,6 +7729,33 @@ export default function JobOrdersPage() {
                     </div>
                 </DialogContent>
             </Dialog>
+
+            {selectedJobOrder && (
+                <JobOrderFulfillmentCompanion
+                    isOpen={isFulfillmentCompanionOpen}
+                    onClose={() => setIsFulfillmentCompanionOpen(false)}
+                    jobOrder={selectedJobOrder}
+                    loggedInUser={loggedInUser}
+                    isAdmin={isAdmin}
+                    onOpenUploadDialog={(category) => {
+                        setJobForUpload(selectedJobOrder);
+                        setIsUploadDialogOpen(true);
+                    }}
+                    onOpenPrintDialog={(type) => {
+                        handleOpenPrintDialog(type);
+                    }}
+                    onOpenWaybillDialog={() => {
+                        handleOpenWaybillDialog(selectedJobOrder);
+                    }}
+                    onMoveToWorkshop={() => {
+                        handleJobAction(selectedJobOrder.id, 'In Progress');
+                    }}
+                    onOpenPoBypassDialog={() => {
+                        handleOpenPoBypassDialog(selectedJobOrder);
+                    }}
+                    onNavigateToJobFolder={navigateToJobOrderFolder}
+                />
+            )}
 
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
                 <DialogContent className="max-w-4xl h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
