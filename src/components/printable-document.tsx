@@ -51,10 +51,11 @@ type PrintableDocumentProps = {
   initiatorName?: string;
   initiatorEmail?: string;
   initiatorPortfolio?: string;
+  contactPerson?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, signerName, signerSignatureUrl, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, signerName, signerSignatureUrl, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio, contactPerson }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -264,9 +265,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const balanceDue = Math.max(0, finalGrandTotal - effectiveTotalPaid);
     
     const documentTitle = type;
-    const documentNumber = (type === 'Quote' && customInvoiceNumber)
+    const documentNumber = ((type === 'Quote' || type === 'Waybill') && customInvoiceNumber)
         ? customInvoiceNumber
+        : (type === 'Waybill' && activeWaybillNumber)
+        ? activeWaybillNumber
         : `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
+
+    const effectiveContactPerson = (contactPerson !== undefined && contactPerson !== null)
+        ? contactPerson
+        : (jobOrder.contactPerson || '');
 
     const pos = useMemo(() => getJobOrderPOs(jobOrder), [jobOrder]);
 
@@ -694,7 +701,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <>
                         <p className="text-sm">Ref No: {documentNumber}</p>
                         {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
-                        {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
+                        {type !== 'Waybill' && activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
                     </>
                 )}
                 <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
@@ -784,7 +791,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                   <>
                       <p className="text-sm">Ref No: {documentNumber}</p>
                       {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
-                      {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
+                      {type !== 'Waybill' && activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
                   </>
               )}
               <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
@@ -893,9 +900,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                 </div>
                 <p className="font-bold">{recipientName || jobOrder.customerName}</p>
-                {jobOrder.contactPerson && (
+                {effectiveContactPerson && (
                     <p className="text-gray-800 mt-1 font-medium">
-                        <span className="font-semibold text-gray-600">Contact Person:</span> {jobOrder.contactPerson}
+                        <span className="font-semibold text-gray-600">Contact Person:</span> {effectiveContactPerson}
                     </p>
                 )}
                 {(recipientAddress || jobOrder.customerAddress) && <p className="text-gray-600 whitespace-pre-line mt-0.5">{recipientAddress || jobOrder.customerAddress}</p>}
@@ -1227,12 +1234,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                 </div>
                  <div className="text-center">
-                    <div className="h-8 flex items-end justify-center pb-0.5">
-                        {customerSignatory ? (
-                            <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
-                                {customerSignatory}
-                            </span>
-                        ) : null}
+                    <div className="h-11 flex items-end justify-center pb-0.5">
+                        {/* Always empty for Customer Signatory so the customer can physically hand-sign */}
                     </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
                     <p className="text-[11px] font-semibold text-gray-800 uppercase tracking-wider">Customer Signature</p>
@@ -1240,7 +1243,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <p className="text-xs font-bold text-gray-900 mt-0.5">{customerSignatory}</p>
                     )}
                     {customerSignatory && (
-                        <p className="text-[10px] text-gray-500 italic">Contact Person / Representative</p>
+                        <p className="text-[10px] text-gray-500 italic">
+                            {customerSignatory.trim().toLowerCase() === (recipientName || jobOrder.customerName || '').trim().toLowerCase()
+                                ? 'Client / Customer'
+                                : 'Contact Person / Representative'}
+                        </p>
                     )}
                 </div>
             </div>

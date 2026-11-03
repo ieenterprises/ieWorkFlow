@@ -331,6 +331,7 @@ export function AccountantWorkflowDesk() {
   const [invoiceSignerSignatureUrl, setInvoiceSignerSignatureUrl] = useState<string>('');
   const [invoiceIncludeCustomerContactPerson, setInvoiceIncludeCustomerContactPerson] = useState<boolean>(false);
   const [invoiceCustomerSignatory, setInvoiceCustomerSignatory] = useState<string>('');
+  const [invoiceCustomContactPerson, setInvoiceCustomContactPerson] = useState<string>('');
   const [invoiceShowSortCode, setInvoiceShowSortCode] = useState(false);
   const [invoiceShowSwiftCode, setInvoiceShowSwiftCode] = useState(false);
   const [invoiceShowCorrespondingBank, setInvoiceShowCorrespondingBank] = useState(false);
@@ -2738,6 +2739,7 @@ export function AccountantWorkflowDesk() {
     setInvoiceAuthorizedSignatoryTitle(loggedInUser?.portfolio || loggedInUser?.department || '');
     setInvoiceSignerName(defName);
     setInvoiceSignerSignatureUrl(loggedInUser?.signatureUrl || '');
+    setInvoiceCustomContactPerson(selectedJobOrder?.contactPerson || '');
     setIsPrintModalOpen(true);
   };
 
@@ -2795,7 +2797,7 @@ export function AccountantWorkflowDesk() {
       customerName: selectedJobOrder.customerName || null,
       customerAddress: selectedJobOrder.customerAddress || null,
       customerId: selectedJobOrder.customerId || null,
-      contactPerson: selectedJobOrder.contactPerson || null,
+      contactPerson: invoiceCustomContactPerson || selectedJobOrder.contactPerson || null,
       rentalDays: selectedJobOrder.rentalDays ?? null,
       rentalStartDate: selectedJobOrder.rentalStartDate || null,
       rentalEndDate: selectedJobOrder.rentalEndDate || null,
@@ -2834,7 +2836,7 @@ export function AccountantWorkflowDesk() {
       authorizedSignatoryTitle: invoiceAuthorizedSignatoryTitle || null,
       signerName: invoiceSignerName || null,
       signerSignatureUrl: invoiceSignerSignatureUrl || null,
-      customerSignatory: invoiceIncludeCustomerContactPerson && invoiceCustomerSignatory ? invoiceCustomerSignatory : null,
+      customerSignatory: invoiceCustomerSignatory || null,
       headerStyle: (businessProfile?.headerStyle || 'standard') as 'standard' | 'banner',
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
@@ -8261,16 +8263,30 @@ export function AccountantWorkflowDesk() {
 
           <div className="flex flex-col gap-4 py-2 border-b pb-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
-                  Invoice Number:
-                </Label>
-                <Input
-                  id="edit-invoice-number"
-                  value={customInvoiceNumber}
-                  onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                  className="max-w-xs font-mono"
-                />
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold text-xs">
+                    Invoice Number:
+                  </Label>
+                  <Input
+                    id="edit-invoice-number"
+                    value={customInvoiceNumber}
+                    onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                    className="w-48 font-mono h-8 text-xs bg-background"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="edit-desk-contact-person" className="whitespace-nowrap font-semibold text-xs">
+                    Contact Person:
+                  </Label>
+                  <Input
+                    id="edit-desk-contact-person"
+                    value={invoiceCustomContactPerson}
+                    onChange={(e) => setInvoiceCustomContactPerson(e.target.value)}
+                    placeholder="e.g. EDITI IKOH"
+                    className="w-48 h-8 text-xs bg-background"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center gap-2">
@@ -8777,45 +8793,60 @@ export function AccountantWorkflowDesk() {
                   )}
                 </div>
 
-                {/* Customer Signatory (Contact Person Check Button) */}
+                {/* Customer Signatory */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">
-                    Customer Signatory:
-                  </Label>
-                  <div className="flex items-center space-x-2 pt-0.5">
-                    <Checkbox
-                      id="desk-include-contact-person"
-                      checked={invoiceIncludeCustomerContactPerson}
-                      onCheckedChange={(checked) => {
-                        const isChecked = Boolean(checked);
-                        setInvoiceIncludeCustomerContactPerson(isChecked);
-                        if (isChecked && !invoiceCustomerSignatory) {
-                          const cp = selectedJobOrder?.contactPerson;
-                          setInvoiceCustomerSignatory(cp || selectedJobOrder?.customerName || '');
-                        } else if (!isChecked) {
-                          setInvoiceCustomerSignatory('');
-                        }
-                      }}
-                    />
-                    <Label htmlFor="desk-include-contact-person" className="text-xs font-normal cursor-pointer flex items-center gap-1.5 flex-wrap">
-                      <span>Fill with Customer Contact Person</span>
-                      {selectedJobOrder?.contactPerson && (
-                        <Badge variant="outline" className="text-[10px] px-1 py-0 bg-background font-medium">
-                          {selectedJobOrder.contactPerson}
-                        </Badge>
-                      )}
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="desk-customer-signatory-input" className="text-xs font-medium">
+                      Customer Signatory:
                     </Label>
+                    {invoiceCustomerSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceCustomerSignatory('')}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear (Blank)
+                      </button>
+                    )}
                   </div>
-                  {invoiceIncludeCustomerContactPerson && (
-                    <div className="pt-1">
-                      <Input
-                        value={invoiceCustomerSignatory}
-                        onChange={(e) => setInvoiceCustomerSignatory(e.target.value)}
-                        placeholder="Enter contact person name..."
-                        className="h-8 text-xs bg-background"
-                      />
-                    </div>
-                  )}
+                  <div className="flex flex-wrap gap-1">
+                    {(invoiceCustomContactPerson || selectedJobOrder?.contactPerson) && (
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceCustomerSignatory(invoiceCustomContactPerson || selectedJobOrder?.contactPerson || '')}
+                        className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                          invoiceCustomerSignatory === (invoiceCustomContactPerson || selectedJobOrder?.contactPerson)
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'bg-background hover:bg-muted text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Contact: {invoiceCustomContactPerson || selectedJobOrder?.contactPerson}
+                      </button>
+                    )}
+                    {selectedJobOrder?.customerName && (
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceCustomerSignatory(selectedJobOrder?.customerName || '')}
+                        className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                          invoiceCustomerSignatory === selectedJobOrder?.customerName
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'bg-background hover:bg-muted text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Client: {selectedJobOrder.customerName}
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    id="desk-customer-signatory-input"
+                    value={invoiceCustomerSignatory}
+                    onChange={(e) => setInvoiceCustomerSignatory(e.target.value)}
+                    placeholder="Enter signatory or company name..."
+                    className="h-8 text-xs bg-background"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Printed under line. Signature space remains blank for physical signing.
+                  </p>
                 </div>
               </div>
             </div>
@@ -8897,7 +8928,8 @@ export function AccountantWorkflowDesk() {
                     authorizedSignatoryTitle={invoiceAuthorizedSignatoryTitle}
                     signerName={invoiceSignerName}
                     signerSignatureUrl={invoiceSignerSignatureUrl}
-                    customerSignatory={invoiceIncludeCustomerContactPerson ? invoiceCustomerSignatory : undefined}
+                    contactPerson={invoiceCustomContactPerson}
+                    customerSignatory={invoiceCustomerSignatory || undefined}
                     showSortCode={invoiceShowSortCode}
                     showSwiftCode={invoiceShowSwiftCode}
                     showCorrespondingBank={invoiceShowCorrespondingBank}

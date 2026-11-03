@@ -198,6 +198,7 @@ export default function JobOrdersPage() {
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
     const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('');
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
+    const [customContactPerson, setCustomContactPerson] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
     const [selectedPrintItemIds, setSelectedPrintItemIds] = useState<Set<string>>(new Set());
@@ -429,6 +430,7 @@ export default function JobOrdersPage() {
         initiatorName?: string;
         initiatorEmail?: string;
         initiatorPortfolio?: string;
+        contactPerson?: string;
     } | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
@@ -2371,10 +2373,15 @@ export default function JobOrdersPage() {
               setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
           } else if (type === 'Quote') {
               setCustomInvoiceNumber(`QUOTE-${selectedJobOrder.jobOrderNumber}`);
+          } else if (type === 'Waybill') {
+              const wbCount = (selectedJobOrder.generatedHistory || []).filter(h => h.type === 'Waybill').length;
+              setCustomInvoiceNumber(`WB-${selectedJobOrder.jobOrderNumber}-${wbCount + 1}`);
           } else {
               setCustomInvoiceNumber('');
           }
       }
+
+      setCustomContactPerson(selectedJobOrder.contactPerson || '');
 
       // Initialize Initiator & Signatories
       const defaultStaff = loggedInUser?.name || '';
@@ -2463,6 +2470,7 @@ export default function JobOrdersPage() {
         }
 
         setCustomInvoiceNumber(`${jobOrder.jobOrderNumber}-${trancheSuffix}`);
+        setCustomContactPerson(jobOrder.contactPerson || '');
 
         // Initialize Initiator & Signatories
         const defaultStaff = loggedInUser?.name || '';
@@ -2496,7 +2504,8 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder) return;
         setActiveHistoryRecord(record);
         setSessionHistoryId(record.id);
-        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : record.type === 'Quote' ? `QUOTE-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
+        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : record.type === 'Quote' ? `QUOTE-${selectedJobOrder.jobOrderNumber}` : record.type === 'Waybill' ? (record.waybillNumber || `WB-${selectedJobOrder.jobOrderNumber}`) : selectedJobOrder.jobOrderNumber));
+        setCustomContactPerson(record.jobOrderSnapshot?.contactPerson || selectedJobOrder.contactPerson || '');
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
@@ -2865,6 +2874,8 @@ export default function JobOrdersPage() {
             ? (customInvoiceNumber || `PI-${latestJob.jobOrderNumber}`)
             : documentToPrint.type === 'Quote'
             ? (customInvoiceNumber || `QUOTE-${latestJob.jobOrderNumber}`)
+            : documentToPrint.type === 'Waybill'
+            ? (customInvoiceNumber || activeWaybillNumber || `WB-${latestJob.jobOrderNumber}`)
             : `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`;
 
         const snapshotRentalDays = (latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental')
@@ -2923,7 +2934,7 @@ export default function JobOrdersPage() {
             customerName: documentToPrint.recipientName || latestJob.customerName || null,
             customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || null,
             customerId: latestJob.customerId || null,
-            contactPerson: latestJob.contactPerson || null,
+            contactPerson: customContactPerson || latestJob.contactPerson || null,
             rentalDays: snapshotRentalDays ?? null,
             rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || null,
             rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || null,
@@ -3689,6 +3700,10 @@ export default function JobOrdersPage() {
         setPaymentTerms('');
         setHideInvoicePaymentStatus(true);
         setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
+
+        const wbCount = (waybillJobOrder.generatedHistory || []).filter(h => h.type === 'Waybill').length;
+        setCustomInvoiceNumber(`WB-${waybillJobOrder.jobOrderNumber}-${wbCount + 1}`);
+        setCustomContactPerson(waybillJobOrder.contactPerson || '');
 
         // Initialize Initiator & Signatories
         const defaultStaff = loggedInUser?.name || '';
@@ -7779,7 +7794,7 @@ export default function JobOrdersPage() {
                                 );
                             })()}
 
-                            {documentToPrint?.type !== 'Waybill' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
                                     <div className="flex items-center gap-1.5">
                                         <Percent className="h-4 w-4 text-amber-600" />
@@ -7826,17 +7841,31 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Quote') && (
-                                <div className="flex items-center gap-4">
-                                    <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold text-xs">
-                                        {documentToPrint?.type === 'Quote' ? 'Quote Number:' : documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice Number:'}
-                                    </Label>
-                                    <Input 
-                                        id="edit-invoice-number"
-                                        value={customInvoiceNumber}
-                                        onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                                        className="max-w-xs font-mono h-8 text-xs bg-background"
-                                    />
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Waybill') && (
+                                <div className="flex flex-wrap items-center gap-4 p-2.5 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40">
+                                    <div className="flex items-center gap-2">
+                                        <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold text-xs">
+                                            {documentToPrint?.type === 'Quote' ? 'Quote Number:' : documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : documentToPrint?.type === 'Waybill' ? 'Waybill Number:' : 'Invoice Number:'}
+                                        </Label>
+                                        <Input 
+                                            id="edit-invoice-number"
+                                            value={customInvoiceNumber}
+                                            onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                                            className="w-48 font-mono h-8 text-xs bg-background"
+                                        />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Label htmlFor="edit-contact-person" className="whitespace-nowrap font-semibold text-xs">
+                                            Contact Person:
+                                        </Label>
+                                        <Input 
+                                            id="edit-contact-person"
+                                            value={customContactPerson}
+                                            onChange={(e) => setCustomContactPerson(e.target.value)}
+                                            placeholder="e.g. EDITI IKOH"
+                                            className="w-48 h-8 text-xs bg-background"
+                                        />
+                                    </div>
                                 </div>
                             )}
 
@@ -8263,45 +8292,60 @@ export default function JobOrdersPage() {
                                         )}
                                     </div>
 
-                                    {/* Customer Signatory (Contact Person Check Button) */}
+                                    {/* Customer Signatory */}
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs font-medium">
-                                            Customer Signatory:
-                                        </Label>
-                                        <div className="flex items-center space-x-2 pt-0.5">
-                                            <Checkbox
-                                                id="include-contact-person"
-                                                checked={includeCustomerContactPerson}
-                                                onCheckedChange={(checked) => {
-                                                    const isChecked = Boolean(checked);
-                                                    setIncludeCustomerContactPerson(isChecked);
-                                                    if (isChecked && !customerSignatory) {
-                                                        const cp = documentToPrint?.jobOrder?.contactPerson;
-                                                        setCustomerSignatory(cp || documentToPrint?.jobOrder?.customerName || '');
-                                                    } else if (!isChecked) {
-                                                        setCustomerSignatory('');
-                                                    }
-                                                }}
-                                            />
-                                            <Label htmlFor="include-contact-person" className="text-xs font-normal cursor-pointer flex items-center gap-1.5 flex-wrap">
-                                                <span>Fill with Customer Contact Person</span>
-                                                {documentToPrint?.jobOrder?.contactPerson && (
-                                                    <Badge variant="outline" className="text-[10px] px-1 py-0 bg-background font-medium">
-                                                        {documentToPrint.jobOrder.contactPerson}
-                                                    </Badge>
-                                                )}
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="customer-signatory-input" className="text-xs font-medium">
+                                                Customer Signatory:
                                             </Label>
+                                            {customerSignatory && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCustomerSignatory('')}
+                                                    className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                                                >
+                                                    Clear (Blank)
+                                                </button>
+                                            )}
                                         </div>
-                                        {includeCustomerContactPerson && (
-                                            <div className="pt-1">
-                                                <Input
-                                                    value={customerSignatory}
-                                                    onChange={(e) => setCustomerSignatory(e.target.value)}
-                                                    placeholder="Enter contact person name..."
-                                                    className="h-8 text-xs bg-background"
-                                                />
-                                            </div>
-                                        )}
+                                        <div className="flex flex-wrap gap-1">
+                                            {(customContactPerson || documentToPrint?.jobOrder?.contactPerson) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCustomerSignatory(customContactPerson || documentToPrint?.jobOrder?.contactPerson || '')}
+                                                    className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                                                        customerSignatory === (customContactPerson || documentToPrint?.jobOrder?.contactPerson)
+                                                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                                            : 'bg-background hover:bg-muted text-slate-700 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    Contact: {customContactPerson || documentToPrint?.jobOrder?.contactPerson}
+                                                </button>
+                                            )}
+                                            {(documentToPrint?.recipientName || documentToPrint?.jobOrder?.customerName) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCustomerSignatory(documentToPrint?.recipientName || documentToPrint?.jobOrder?.customerName || '')}
+                                                    className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                                                        customerSignatory === (documentToPrint?.recipientName || documentToPrint?.jobOrder?.customerName)
+                                                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                                            : 'bg-background hover:bg-muted text-slate-700 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    Client: {documentToPrint?.recipientName || documentToPrint?.jobOrder?.customerName}
+                                                </button>
+                                            )}
+                                        </div>
+                                        <Input
+                                            id="customer-signatory-input"
+                                            value={customerSignatory}
+                                            onChange={(e) => setCustomerSignatory(e.target.value)}
+                                            placeholder="Enter signatory or company name..."
+                                            className="h-8 text-xs bg-background"
+                                        />
+                                        <p className="text-[10px] text-muted-foreground">
+                                            Printed under line. Signature space remains blank for physical signing.
+                                        </p>
                                     </div>
                                 </div>
                             </div>
@@ -8394,7 +8438,8 @@ export default function JobOrdersPage() {
                                             authorizedSignatoryTitle={authorizedSignatoryTitle}
                                             signerName={activeHistoryRecord?.signerName || signerName}
                                             signerSignatureUrl={activeHistoryRecord?.signerSignatureUrl || signerSignatureUrl}
-                                            customerSignatory={includeCustomerContactPerson ? customerSignatory : undefined}
+                                            customerSignatory={customerSignatory || undefined}
+                                            contactPerson={customContactPerson || activeHistoryRecord?.jobOrderSnapshot?.contactPerson || documentToPrint.jobOrder.contactPerson}
                                             headerStyle={printHeaderStyle}
                                             showSortCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSortCode) : showSortCode}
                                             showSwiftCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSwiftCode) : showSwiftCode}
@@ -9568,6 +9613,7 @@ export default function JobOrdersPage() {
                     initiatorName={dossierActiveDocument.initiatorName}
                     initiatorEmail={dossierActiveDocument.initiatorEmail}
                     initiatorPortfolio={dossierActiveDocument.initiatorPortfolio}
+                    contactPerson={dossierActiveDocument.contactPerson}
                   />
                 )}
               </div>
