@@ -3171,6 +3171,61 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleCompanionSaveToJobOrder = async () => {
+        if (!documentToPrint?.jobOrder?.id) return;
+        try {
+            const jobOrderId = documentToPrint.jobOrder.id;
+            const currentJob = jobOrders.find(j => j.id === jobOrderId) || documentToPrint.jobOrder;
+            
+            // Calculate active added tax rate
+            const activeTaxes = availablePrintTaxes.filter(t => selectedTaxIds.has(t.id));
+            const addedTaxRate = activeTaxes
+                .filter(t => t.type === 'Added')
+                .reduce((acc, t) => acc + (t.rate || 0), 0);
+            
+            const gross = calculateJobSubtotal(currentJob);
+            const disc = currentJob.discountPercentage && currentJob.discountPercentage > 0
+                ? Math.round(((gross * currentJob.discountPercentage) / 100) * 100) / 100
+                : (currentJob.discount || 0);
+            const netAfterDisc = Math.max(0, gross - disc);
+            const syncedVat = addedTaxRate > 0 ? Math.round(((netAfterDisc * addedTaxRate) / 100) * 100) / 100 : 0;
+
+            const updates: Record<string, any> = {
+                currency: selectedPrintCurrency || currentJob.currency || currency || 'NGN',
+                contactPerson: customContactPerson || currentJob.contactPerson || '',
+            };
+
+            // If Invoice / Proforma / Full Report, also update taxes on Job Order
+            if (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice' || documentToPrint.type === 'Full Report') {
+                updates.vatPercentage = addedTaxRate;
+                updates.vat = syncedVat;
+            }
+
+            // If split is configured
+            if (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') {
+                if (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) {
+                    updates.splitPercentage = splitPercentage;
+                }
+            }
+
+            const safeData = sanitizeFirestoreData(updates);
+            await updateDoc(doc(db, 'job_orders', jobOrderId), safeData);
+            
+            const updatedJob = { ...currentJob, ...safeData };
+            setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? updatedJob : jo));
+            setSelectedJobOrder(updatedJob);
+            setDocumentToPrint(prev => prev ? { ...prev, jobOrder: updatedJob } : null);
+            
+            toast({
+                title: "Job Order Updated",
+                description: `All companion changes (currency: ${updates.currency}, contact: ${updates.contactPerson || 'None'}, taxes: ${addedTaxRate}%) have been saved to the Job Order.`,
+            });
+        } catch (err: any) {
+            console.error("Error saving companion changes to Job Order:", err);
+            toast({ title: "Failed to Update Job Order", description: err.message, variant: "destructive" });
+        }
+    };
+
     const handleTogglePrintItem = (itemId: string) => {
         if (!documentToPrint) return;
         const newSet = new Set(selectedPrintItemIds);
@@ -7749,6 +7804,21 @@ export default function JobOrdersPage() {
                                     onDeselectAllItems={handleDeselectAllPrintItems}
                                     splitPercentage={splitPercentage}
                                     onSplitPercentageChange={setSplitPercentage}
+                                    availableTaxes={availablePrintTaxes}
+                                    selectedTaxIds={selectedTaxIds}
+                                    onToggleTax={handleTogglePrintTax}
+                                    onAddCustomTax={(name, rate) => {
+                                        const customTax: Tax = {
+                                            id: `cpt_${Date.now()}`,
+                                            name,
+                                            rate,
+                                            type: 'Added',
+                                            is_default: false,
+                                            businessId: loggedInUser?.businessId || '',
+                                        };
+                                        setCustomPrintTaxes(prev => [...prev, customTax]);
+                                        setSelectedTaxIds(prev => new Set([...prev, customTax.id]));
+                                    }}
                                     bankAccounts={businessProfile?.bankAccounts || []}
                                     selectedBankIds={selectedBankIds}
                                     onToggleBank={(id, selected) => {
@@ -7767,6 +7837,7 @@ export default function JobOrdersPage() {
                                     onPaymentTermsChange={setPaymentTerms}
                                     hideInvoicePaymentStatus={hideInvoicePaymentStatus}
                                     onHideInvoicePaymentStatusChange={setHideInvoicePaymentStatus}
+                                    onSaveToJobOrder={handleCompanionSaveToJobOrder}
                                     onSaveToHistory={() => saveGeneratedDocumentToHistory('PDF')}
                                     onDownloadPdf={handleGeneratePdf}
                                     onDownloadExcel={handleGenerateExcel}
@@ -7937,7 +8008,7 @@ export default function JobOrdersPage() {
                                 );
                             })()}
 
-                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'Full Report' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
                                     <div className="flex items-center gap-1.5">
                                         <Percent className="h-4 w-4 text-amber-600" />
@@ -8023,7 +8094,7 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'Full Report' && (
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <Label className="font-semibold text-xs">
@@ -8106,11 +8177,11 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Full Report') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
                                 <div className="space-y-3 p-3 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40">
                                     <div className="space-y-2">
                                         <Label className="font-semibold text-xs">
-                                            {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
+                                            {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : documentToPrint?.type === 'Full Report' ? 'Select Bank Account(s) to display on full report:' : 'Select Bank Account(s) to display on invoice:'}
                                         </Label>
                                         <div className="flex flex-wrap gap-4">
                                             {businessProfile.bankAccounts.map(acc => (

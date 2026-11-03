@@ -641,6 +641,36 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No complaints logged for this job.</p>}
                 </section>
 
+                {selectedBankAccounts && selectedBankAccounts.length > 0 && (
+                    <section className="my-2.5 text-xs break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                        <h3 className="font-bold mb-1.5 text-xs uppercase tracking-wider text-gray-500">BANK / PAYMENT DETAILS:</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {selectedBankAccounts.map(acc => (
+                                <div key={acc.id} className="p-2 border rounded bg-gray-50 space-y-0.5">
+                                    <p><span className="font-semibold">Bank:</span> {acc.bankName}</p>
+                                    <p><span className="font-semibold">Account Name:</span> {acc.accountName}</p>
+                                    <p><span className="font-semibold">Account Number:</span> <span className="font-mono">{acc.accountNumber}</span></p>
+                                    {showSortCode && acc.sortCode && (
+                                        <p><span className="font-semibold">Sort Code:</span> <span className="font-mono">{acc.sortCode}</span></p>
+                                    )}
+                                    {showSwiftCode && acc.swiftCode && (
+                                        <p><span className="font-semibold">Swift Code:</span> <span className="font-mono">{acc.swiftCode}</span></p>
+                                    )}
+                                    {showCorrespondingBank && acc.correspondingBank && (
+                                        <p><span className="font-semibold">Corresponding Bank:</span> {acc.correspondingBank}</p>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                        {paymentTerms && paymentTerms.trim().length > 0 && (
+                            <div className="mt-2 p-2 border rounded bg-gray-50/90 text-xs">
+                                <span className="font-semibold text-gray-700">Terms of Payment: </span>
+                                <span className="text-gray-800">{paymentTerms}</span>
+                            </div>
+                        )}
+                    </section>
+                )}
+
                  <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-2 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                     <p className="text-center text-[11px]">This is a system-generated report.</p>
                 </footer>

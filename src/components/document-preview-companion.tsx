@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from 'react';
-import { JobOrder, JobOrderItem, User, BankAccount } from '@/lib/types';
+import { JobOrder, JobOrderItem, User, BankAccount, Tax } from '@/lib/types';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +32,7 @@ import {
   FileSpreadsheet, 
   Printer, 
   Save, 
-  HelpCircle,
+  Receipt,
   RotateCcw
 } from 'lucide-react';
 
@@ -82,9 +82,17 @@ export interface DocumentPreviewCompanionProps {
   onSelectAllItems: () => void;
   onDeselectAllItems: () => void;
   
-  // Optional for Invoice / Proforma
+  // Taxes (Invoice & Proforma Invoice)
+  availableTaxes?: Tax[];
+  selectedTaxIds?: Set<string>;
+  onToggleTax?: (taxId: string, checked: boolean) => void;
+  onAddCustomTax?: (name: string, rate: number) => void;
+
+  // Split (Invoice & Proforma only)
   splitPercentage?: number;
   onSplitPercentageChange?: (pct: number) => void;
+  
+  // Bank accounts (Invoice, Proforma Invoice, Full Report)
   bankAccounts?: BankAccount[];
   selectedBankIds?: Set<string>;
   onToggleBank?: (id: string, selected: boolean) => void;
@@ -99,6 +107,9 @@ export interface DocumentPreviewCompanionProps {
   hideInvoicePaymentStatus?: boolean;
   onHideInvoicePaymentStatusChange?: (val: boolean) => void;
   
+  // Job Order direct sync on completion
+  onSaveToJobOrder?: () => Promise<void> | void;
+
   // Export actions
   onSaveToHistory?: () => void;
   onDownloadPdf?: () => void;
@@ -113,6 +124,7 @@ type StepKey =
   | 'priceVisibility'
   | 'headerDesign'
   | 'splitPercentage'
+  | 'taxes'
   | 'bankAccounts'
   | 'clientCleanCopy'
   | 'signatories'
@@ -159,6 +171,10 @@ export function DocumentPreviewCompanion({
   onToggleItem,
   onSelectAllItems,
   onDeselectAllItems,
+  availableTaxes = [],
+  selectedTaxIds = new Set(),
+  onToggleTax,
+  onAddCustomTax,
   splitPercentage = 100,
   onSplitPercentageChange,
   bankAccounts = [],
@@ -174,6 +190,7 @@ export function DocumentPreviewCompanion({
   onPaymentTermsChange,
   hideInvoicePaymentStatus = true,
   onHideInvoicePaymentStatusChange,
+  onSaveToJobOrder,
   onSaveToHistory,
   onDownloadPdf,
   onDownloadExcel,
@@ -233,7 +250,7 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 6. Split Percentage (Invoice & Proforma Invoice)
+    // 6. Split Percentage (Invoice & Proforma Invoice ONLY; never Quote, Waybill, or Full Report)
     if ((documentType === 'Invoice' || documentType === 'Proforma Invoice') && onSplitPercentageChange) {
       list.push({
         key: 'splitPercentage',
@@ -243,8 +260,18 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 7. Bank Accounts (Invoice & Proforma Invoice)
-    if ((documentType === 'Invoice' || documentType === 'Proforma Invoice') && bankAccounts.length > 0) {
+    // 7. Taxes (Invoice & Proforma Invoice)
+    if ((documentType === 'Invoice' || documentType === 'Proforma Invoice') && onToggleTax && availableTaxes.length > 0) {
+      list.push({
+        key: 'taxes',
+        title: 'Document Taxes (VAT / WHT)',
+        shortLabel: 'Taxes',
+        icon: Receipt,
+      });
+    }
+
+    // 8. Bank Accounts (Invoice, Proforma Invoice, and Full Report)
+    if ((documentType === 'Invoice' || documentType === 'Proforma Invoice' || documentType === 'Full Report') && bankAccounts.length > 0) {
       list.push({
         key: 'bankAccounts',
         title: 'Bank Accounts & Details',
@@ -253,7 +280,7 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 8. Client Clean Copy (Invoice only)
+    // 9. Client Clean Copy (Invoice only)
     if (documentType === 'Invoice' && onHideInvoicePaymentStatusChange) {
       list.push({
         key: 'clientCleanCopy',
@@ -263,7 +290,7 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 9. Signatories (all documents)
+    // 10. Signatories (all documents)
     list.push({
       key: 'signatories',
       title: 'Document Signatories',
@@ -271,7 +298,7 @@ export function DocumentPreviewCompanion({
       icon: FileSignature,
     });
 
-    // 10. Items Selection (if items exist)
+    // 11. Items Selection (if items exist)
     if (items.length > 0) {
       list.push({
         key: 'items',
@@ -281,7 +308,7 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 11. Final Summary Step
+    // 12. Final Summary Step
     list.push({
       key: 'summary',
       title: 'Review & Finalize',
@@ -290,11 +317,11 @@ export function DocumentPreviewCompanion({
     });
 
     return list;
-  }, [documentType, hasHeaderBanner, onSplitPercentageChange, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices]);
+  }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices]);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
-  // Per-step "editing mode" state (shows editor when user clicks "No, Change")
+  // Per-step editing states
   const [editingCurrency, setEditingCurrency] = useState(false);
   const [tempCurrency, setTempCurrency] = useState(selectedPrintCurrency || jobOrder.currency || 'NGN');
   const [updateJobOrderCurrencyFlag, setUpdateJobOrderCurrencyFlag] = useState(true);
@@ -305,6 +332,22 @@ export function DocumentPreviewCompanion({
   const [editingContact, setEditingContact] = useState(false);
   const [tempContact, setTempContact] = useState(customContactPerson || jobOrder.contactPerson || '');
   const [updateJobOrderContactFlag, setUpdateJobOrderContactFlag] = useState(true);
+
+  // Tax editing states
+  const [editingTaxes, setEditingTaxes] = useState(false);
+  const [newTaxName, setNewTaxName] = useState('');
+  const [newTaxRate, setNewTaxRate] = useState('');
+
+  // Active taxes summary
+  const activeTaxesList = useMemo(() => {
+    return availableTaxes.filter(t => selectedTaxIds.has(t.id));
+  }, [availableTaxes, selectedTaxIds]);
+
+  const totalTaxRate = useMemo(() => {
+    return activeTaxesList
+      .filter(t => t.type === 'Added')
+      .reduce((sum, t) => sum + (t.rate || 0), 0);
+  }, [activeTaxesList]);
 
   if (!isOpen) return null;
 
@@ -321,6 +364,13 @@ export function DocumentPreviewCompanion({
     if (currentStepIndex > 0) {
       setCurrentStepIndex(prev => prev - 1);
     }
+  };
+
+  const handleFinishAndSaveJobOrder = async () => {
+    if (onSaveToJobOrder) {
+      await onSaveToJobOrder();
+    }
+    onClose();
   };
 
   const currentCurrencyObj = SUPPORTED_CURRENCIES.find(c => c.code === (selectedPrintCurrency || jobOrder.currency || 'NGN'));
@@ -832,7 +882,7 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 6: SPLIT PERCENTAGE */}
+        {/* STEP 6: SPLIT PERCENTAGE (Invoice & Proforma only) */}
         {currentStep.key === 'splitPercentage' && onSplitPercentageChange && (
           <div className="space-y-3">
             <div>
@@ -891,7 +941,157 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 7: BANK ACCOUNTS */}
+        {/* STEP 7: TAXES (VAT / WHT / Custom Taxes for Invoice & Proforma) */}
+        {currentStep.key === 'taxes' && (
+          <div className="space-y-3">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Receipt className="h-4 w-4 text-emerald-600" />
+                <span>Document Taxes (VAT / WHT)</span>
+              </h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Select applicable taxes for this <strong className="text-foreground">{documentType}</strong>.
+                {activeTaxesList.length > 0 ? (
+                  <span className="ml-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    Active: {activeTaxesList.map(t => `${t.name} (${t.rate}%)`).join(', ')} (Total Added: {totalTaxRate}%)
+                  </span>
+                ) : (
+                  <span className="ml-1 text-muted-foreground">Currently: No taxes selected (0%).</span>
+                )}
+              </p>
+            </div>
+
+            {!editingTaxes ? (
+              <div className="p-3 rounded-lg bg-background border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-medium">Do you accept these tax settings for this {documentType}?</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Click <strong>Yes</strong> to keep them and move forward, or <strong>No</strong> to adjust taxes or add custom tax.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                    onClick={() => {
+                      setEditingTaxes(false);
+                      handleNext();
+                    }}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Yes, Accept & Next
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300"
+                    onClick={() => setEditingTaxes(true)}
+                  >
+                    No, Edit Taxes
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-lg bg-background border border-emerald-300 dark:border-emerald-800 space-y-3 animate-in fade-in duration-150">
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Select Applicable Taxes:</Label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto">
+                    {availableTaxes.map(tax => {
+                      const isChecked = selectedTaxIds.has(tax.id);
+                      return (
+                        <div
+                          key={tax.id}
+                          className="flex items-center space-x-2 text-xs p-2 rounded border bg-muted/20 hover:bg-muted/40 cursor-pointer"
+                          onClick={() => onToggleTax?.(tax.id, !isChecked)}
+                        >
+                          <Checkbox
+                            id={`companion-tax-${tax.id}`}
+                            checked={isChecked}
+                            onCheckedChange={(chk) => onToggleTax?.(tax.id, Boolean(chk))}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <label htmlFor={`companion-tax-${tax.id}`} className="flex-1 cursor-pointer truncate">
+                            <span className="font-semibold">{tax.name}</span>
+                            <span className="text-muted-foreground ml-1">({tax.rate}%)</span>
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Inline add custom tax */}
+                {onAddCustomTax && (
+                  <div className="pt-2 border-t space-y-2">
+                    <Label className="text-[11px] font-semibold text-muted-foreground">Add Custom Tax:</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        placeholder="Tax Name (e.g. WHT)"
+                        value={newTaxName}
+                        onChange={(e) => setNewTaxName(e.target.value)}
+                        className="h-7 text-xs w-36 bg-background"
+                      />
+                      <div className="flex items-center gap-1">
+                        <Input
+                          type="number"
+                          placeholder="Rate %"
+                          value={newTaxRate}
+                          onChange={(e) => setNewTaxRate(e.target.value)}
+                          className="h-7 text-xs w-20 font-mono bg-background"
+                          step="0.01"
+                          min="0"
+                        />
+                        <span className="text-xs text-muted-foreground">%</span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
+                        onClick={() => {
+                          const rateNum = parseFloat(newTaxRate);
+                          if (newTaxName.trim() && !isNaN(rateNum) && rateNum > 0) {
+                            onAddCustomTax(newTaxName.trim(), rateNum);
+                            setNewTaxName('');
+                            setNewTaxRate('');
+                          }
+                        }}
+                      >
+                        Add Tax
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-1 border-t">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => setEditingTaxes(false)}
+                  >
+                    Done Editing
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                    onClick={() => {
+                      setEditingTaxes(false);
+                      handleNext();
+                    }}
+                  >
+                    Confirm Taxes & Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 8: BANK ACCOUNTS (Invoice, Proforma, Full Report) */}
         {currentStep.key === 'bankAccounts' && (
           <div className="space-y-3">
             <div>
@@ -900,7 +1100,7 @@ export function DocumentPreviewCompanion({
                 <span>Bank Accounts & Payment Instructions</span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Select which company bank accounts should be displayed on this document:
+                Select which company bank accounts should be displayed on this {documentType}:
               </p>
             </div>
 
@@ -991,7 +1191,7 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 8: CLIENT CLEAN COPY */}
+        {/* STEP 9: CLIENT CLEAN COPY (Invoice only) */}
         {currentStep.key === 'clientCleanCopy' && onHideInvoicePaymentStatusChange && (
           <div className="space-y-3">
             <div>
@@ -1050,7 +1250,7 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 9: SIGNATORIES */}
+        {/* STEP 10: SIGNATORIES */}
         {currentStep.key === 'signatories' && (
           <div className="space-y-3">
             <div>
@@ -1227,7 +1427,7 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 10: ITEMS SELECTION */}
+        {/* STEP 11: ITEMS SELECTION */}
         {currentStep.key === 'items' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1300,7 +1500,7 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 11: SUMMARY & EXPORT */}
+        {/* STEP 12: SUMMARY & EXPORT */}
         {currentStep.key === 'summary' && (
           <div className="space-y-3">
             <div className="text-center py-1">
@@ -1311,7 +1511,7 @@ export function DocumentPreviewCompanion({
                 🎉 Your {documentType} is Ready!
               </h4>
               <p className="text-xs text-muted-foreground">
-                All companion steps are complete. Review your summary below or export directly.
+                All companion steps are complete. Click below to save your changes to the Job Order, download, or print.
               </p>
             </div>
 
@@ -1333,6 +1533,27 @@ export function DocumentPreviewCompanion({
                 <span className="font-bold truncate block">{selectedItemIds.size} of {items.length}</span>
               </div>
             </div>
+
+            {/* Direct Save to Job Order Button */}
+            {onSaveToJobOrder && (
+              <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-800 flex items-center justify-between gap-3 flex-wrap">
+                <div className="text-xs">
+                  <span className="font-semibold text-emerald-900 dark:text-emerald-200 block">Update Job Order in Database:</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Saves all currency, contact person, and tax changes back to Job Order #{jobOrder.jobOrderNumber}.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1.5 shadow-xs"
+                  onClick={handleFinishAndSaveJobOrder}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Update Job Order & Exit
+                </Button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2 border-t">
               {onSaveToHistory && (
@@ -1438,11 +1659,11 @@ export function DocumentPreviewCompanion({
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              onClick={onClose}
+              className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1"
+              onClick={handleFinishAndSaveJobOrder}
             >
-              Done
+              <Check className="h-3 w-3" />
+              <span>Done & Update Job Order</span>
             </Button>
           )}
         </div>
