@@ -6414,7 +6414,7 @@ export default function JobOrdersPage() {
             )}
 
             <Dialog open={isJobOrderDialogOpen} onOpenChange={setIsJobOrderDialogOpen}>
-                <DialogContent className="max-w-4xl">
+                <DialogContent className="w-[96vw] sm:w-[92vw] md:max-w-4xl lg:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col">
                     <DialogHeader>
                         <DialogTitle>{editingJobOrder?.id ? "Edit Job Order" : "Create New Job Order"}</DialogTitle>
                     </DialogHeader>
@@ -7758,7 +7758,7 @@ export default function JobOrdersPage() {
             )}
 
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
-                <DialogContent className="max-w-4xl h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
+                <DialogContent className="w-[96vw] sm:w-[94vw] md:max-w-5xl lg:max-w-6xl xl:max-w-7xl h-[92vh] max-h-[96vh] flex flex-col p-3 sm:p-5 md:p-6 overflow-hidden">
                     <DialogHeader className="shrink-0 pb-1">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                             <DialogTitle className="flex items-center gap-2 flex-wrap text-base">
@@ -8741,7 +8741,7 @@ export default function JobOrdersPage() {
             </Dialog>
 
             <Dialog open={isWaybillDialogOpen} onOpenChange={setIsWaybillDialogOpen}>
-                <DialogContent className="max-w-2xl">
+                <DialogContent className="w-[96vw] sm:w-[92vw] md:max-w-2xl lg:max-w-3xl max-h-[90vh] overflow-hidden flex flex-col p-4 sm:p-6">
                     <DialogHeader>
                         <DialogTitle>Generate Waybill & Track Movement</DialogTitle>
                         <DialogDescription>Select items and specify where they are being sent.</DialogDescription>

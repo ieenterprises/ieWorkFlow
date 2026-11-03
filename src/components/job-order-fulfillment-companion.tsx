@@ -256,31 +256,31 @@ export function JobOrderFulfillmentCompanion({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl p-0 overflow-hidden rounded-2xl border-2 border-indigo-500/30 shadow-2xl bg-card">
+      <DialogContent className="w-[96vw] sm:w-[92vw] md:max-w-3xl lg:max-w-4xl xl:max-w-5xl max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl border-2 border-indigo-500/30 shadow-2xl bg-card">
         {/* Header Banner */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-indigo-700 via-indigo-600 to-violet-700 text-white flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center text-white border border-white/20 shadow-inner">
+        <div className="shrink-0 p-4 sm:p-5 bg-gradient-to-r from-indigo-700 via-indigo-600 to-violet-700 text-white flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center text-white border border-white/20 shadow-inner shrink-0">
                 <Sparkles className="h-5 w-5 text-amber-300 animate-pulse" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <DialogTitle className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
                   <span>Job Order Fulfillment Companion</span>
                 </DialogTitle>
-                <DialogDescription className="text-xs text-indigo-100 flex items-center gap-2 mt-0.5">
+                <DialogDescription className="text-xs text-indigo-100 flex items-center gap-2 mt-0.5 truncate">
                   <span className="font-mono font-semibold">#{jobOrder.jobOrderNumber}</span>
                   <span>•</span>
-                  <span className="truncate max-w-[240px] font-medium">{jobOrder.customerName}</span>
+                  <span className="truncate max-w-[200px] sm:max-w-[360px] md:max-w-[480px] font-medium">{jobOrder.customerName}</span>
                 </DialogDescription>
               </div>
             </div>
 
-            <div className="text-right">
-              <span className="text-xs font-bold text-white bg-white/20 px-2.5 py-1 rounded-full border border-white/30 backdrop-blur-xs">
+            <div className="text-right shrink-0">
+              <span className="text-xs font-bold text-white bg-white/20 px-2.5 py-1 rounded-full border border-white/30 backdrop-blur-xs whitespace-nowrap">
                 {analysis.progressPercent}% Fulfilled
               </span>
-              <p className="text-[10px] text-indigo-200 mt-1">
+              <p className="text-[10px] text-indigo-200 mt-1 whitespace-nowrap">
                 {analysis.completedCount} of {analysis.totalCount} completed
               </p>
             </div>
@@ -290,7 +290,7 @@ export function JobOrderFulfillmentCompanion({
           <Progress value={analysis.progressPercent} className="h-1.5 bg-white/20 text-emerald-400" />
 
           {/* Quick Step Chips */}
-          <div className="flex items-center gap-1 overflow-x-auto pt-1 no-scrollbar">
+          <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-0.5 no-scrollbar touch-pan-x">
             {analysis.milestones.map((m, idx) => {
               const isCurrent = idx === currentStepIndex;
               return (
@@ -298,9 +298,9 @@ export function JobOrderFulfillmentCompanion({
                   key={m.id}
                   type="button"
                   onClick={() => setCurrentStepIndex(idx)}
-                  className={`text-[10.5px] px-2.5 py-0.5 rounded-full whitespace-nowrap transition-all flex items-center gap-1 font-medium ${
+                  className={`text-[11px] px-2.5 py-1 rounded-full whitespace-nowrap transition-all flex items-center gap-1 font-medium shrink-0 ${
                     isCurrent
-                      ? 'bg-white text-indigo-950 font-bold shadow-md'
+                      ? 'bg-white text-indigo-950 font-bold shadow-md ring-2 ring-white/50'
                       : m.isDone
                       ? 'bg-emerald-500/30 text-emerald-100 hover:bg-emerald-500/40 border border-emerald-400/40'
                       : 'bg-white/10 text-indigo-100 hover:bg-white/20'
@@ -315,14 +315,14 @@ export function JobOrderFulfillmentCompanion({
         </div>
 
         {/* Milestone Body */}
-        <div className="p-5 space-y-4 min-h-[260px] flex flex-col justify-center">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 max-h-[60vh] sm:max-h-[64vh]">
           {/* 1. CLIENT MAIL / WORK REQUEST */}
           {currentMilestone.id === 'mail-request' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <Mail className="h-5 w-5 text-indigo-600" />
+                    <Mail className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Client Mail / Work Request (RFQ & Drawings)
                     </h4>
@@ -334,7 +334,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasMailRequest ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasMailRequest
                       ? "bg-emerald-600 text-white"
                       : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300"
@@ -345,8 +345,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasMailRequest ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Client request document is on file ({analysis.requestDocs.length} document(s)).</span>
                   </div>
@@ -357,32 +357,32 @@ export function JobOrderFulfillmentCompanion({
                   </div>
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept the uploaded request document?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs gap-1"
+                        className="h-8 text-xs gap-1.5"
                         onClick={() => {
                           onOpenUploadDialog('request');
                         }}
                       >
-                        <UploadCloud className="h-3 w-3" /> Upload Additional Document
+                        <UploadCloud className="h-3.5 w-3.5" /> Upload Additional Document
                       </Button>
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800 space-y-2.5">
-                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-semibold">
                     <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                     <span>No client request or RFQ document uploaded for this Job Order yet.</span>
                   </div>
@@ -418,10 +418,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 2. PRICE QUOTATION (QUOTE) */}
           {currentMilestone.id === 'quote' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-indigo-600" />
+                    <FileText className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Price Quotation (Quote)
                     </h4>
@@ -433,7 +433,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasQuote ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasQuote
                       ? "bg-emerald-600 text-white"
                       : "bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-300"
@@ -444,8 +444,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasQuote ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Quote is generated and on file.</span>
                   </div>
@@ -456,32 +456,32 @@ export function JobOrderFulfillmentCompanion({
                   )}
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept this quote or want to re-generate / edit it?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs gap-1 text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                        className="h-8 text-xs gap-1.5 text-indigo-700 border-indigo-300 hover:bg-indigo-50"
                         onClick={() => {
                           onClose();
                           onOpenPrintDialog('Quote');
                         }}
                       >
-                        <Sparkles className="h-3 w-3 text-amber-500" /> Edit / Re-generate Quote
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Edit / Re-generate Quote
                       </Button>
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 space-y-2.5">
                   <p className="text-xs text-muted-foreground">
                     A quote has not yet been generated for this Job Order. You can generate a quote using the Document Companion (to review currency, quote #, contact person, and signatories).
                   </p>
@@ -515,10 +515,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 3. PROFORMA INVOICE */}
           {currentMilestone.id === 'proforma' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <FileSignature className="h-5 w-5 text-indigo-600" />
+                    <FileSignature className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Proforma Invoice
                     </h4>
@@ -530,7 +530,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasProforma ? "default" : "outline"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasProforma
                       ? "bg-emerald-600 text-white"
                       : "text-muted-foreground"
@@ -541,8 +541,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasProforma ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Proforma Invoice is generated and recorded.</span>
                   </div>
@@ -553,12 +553,12 @@ export function JobOrderFulfillmentCompanion({
                   )}
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept this Proforma Invoice?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                        className="h-8 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
                         onClick={() => {
                           onClose();
                           onOpenPrintDialog('Proforma Invoice');
@@ -569,16 +569,16 @@ export function JobOrderFulfillmentCompanion({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 space-y-2.5">
                   <p className="text-xs text-muted-foreground">
                     No Proforma Invoice issued yet. If this client requires a formal proforma bill for budget advance or bank transfer, you can generate it now.
                   </p>
@@ -612,10 +612,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 4. CLIENT PURCHASE ORDER (PO) */}
           {currentMilestone.id === 'po' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <FileCheck className="h-5 w-5 text-indigo-600" />
+                    <FileCheck className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Client Purchase Order (PO)
                     </h4>
@@ -627,7 +627,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasPo ? "default" : "destructive"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasPo
                       ? "bg-emerald-600 text-white"
                       : "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300"
@@ -638,8 +638,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasPo ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>
                       {analysis.isPoBypassed && analysis.poDocsCount === 0
@@ -652,30 +652,30 @@ export function JobOrderFulfillmentCompanion({
                   </p>
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept the PO status?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs gap-1"
+                        className="h-8 text-xs gap-1.5"
                         onClick={() => onOpenUploadDialog('po')}
                       >
-                        <UploadCloud className="h-3 w-3" /> Upload Another PO
+                        <UploadCloud className="h-3.5 w-3.5" /> Upload Another PO
                       </Button>
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-rose-300 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-800 space-y-2.5">
-                  <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-rose-300 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200 text-xs sm:text-sm font-semibold">
                     <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
                     <span>Missing Client Purchase Order (PO).</span>
                   </div>
@@ -683,7 +683,7 @@ export function JobOrderFulfillmentCompanion({
                     <strong>Critical Requirement:</strong> Generating a Customer Delivery Waybill is strictly locked until a valid PO is uploaded, or an Admin bypass is authorized.
                   </p>
                   <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
                         size="sm"
@@ -722,10 +722,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 5. WORKSHOP RECEPTION */}
           {currentMilestone.id === 'workshop' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <Wrench className="h-5 w-5 text-indigo-600" />
+                    <Wrench className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Workshop Reception & Workflow Stages
                     </h4>
@@ -737,7 +737,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.reachedWorkshop ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.reachedWorkshop
                       ? "bg-emerald-600 text-white"
                       : "bg-amber-100 text-amber-800 border-amber-300"
@@ -748,8 +748,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.reachedWorkshop ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Job Order has been dispatched to workshop (Current status: {jobOrder.status}).</span>
                   </div>
@@ -760,16 +760,16 @@ export function JobOrderFulfillmentCompanion({
                     <Button
                       type="button"
                       size="sm"
-                      className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                       onClick={handleNext}
                     >
-                      <Check className="h-3 w-3" /> Yes, Accept & Next
+                      <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                     </Button>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800 space-y-2.5">
-                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-semibold">
                     <Clock className="h-4 w-4 text-amber-600 shrink-0" />
                     <span>Job is still in &quot;Not Started&quot; intake status.</span>
                   </div>
@@ -806,10 +806,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 6. CUSTOMER DELIVERY WAYBILL */}
           {currentMilestone.id === 'customer-waybill' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <Truck className="h-5 w-5 text-indigo-600" />
+                    <Truck className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Customer Delivery Waybill
                     </h4>
@@ -821,7 +821,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasCustomerWaybill ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasCustomerWaybill
                       ? "bg-emerald-600 text-white"
                       : "bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-300"
@@ -832,19 +832,19 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasCustomerWaybill ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Customer delivery waybill has been generated and items moved.</span>
                   </div>
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept the delivery status?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                        className="h-8 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
                         onClick={() => {
                           onClose();
                           onOpenWaybillDialog();
@@ -855,16 +855,16 @@ export function JobOrderFulfillmentCompanion({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 space-y-2.5">
                   <p className="text-xs text-muted-foreground">
                     No customer delivery waybill generated yet. When items are completed and ready for transport to the client, generate a waybill.
                   </p>
@@ -898,10 +898,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 7. FINAL COMMERCIAL INVOICE */}
           {currentMilestone.id === 'invoice' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <Receipt className="h-5 w-5 text-indigo-600" />
+                    <Receipt className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Final Commercial Invoice
                     </h4>
@@ -913,7 +913,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.hasFinalInvoice ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.hasFinalInvoice
                       ? "bg-emerald-600 text-white"
                       : "bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-300"
@@ -924,8 +924,8 @@ export function JobOrderFulfillmentCompanion({
               </div>
 
               {analysis.hasFinalInvoice ? (
-                <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs font-semibold">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>Commercial invoice generated and recorded.</span>
                   </div>
@@ -936,12 +936,12 @@ export function JobOrderFulfillmentCompanion({
                   )}
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-emerald-200/80 dark:border-emerald-900/60 flex-wrap">
                     <span className="text-xs text-muted-foreground">Do you accept the invoice status?</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                        className="h-8 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
                         onClick={() => {
                           onClose();
                           onOpenPrintDialog('Invoice');
@@ -952,16 +952,16 @@ export function JobOrderFulfillmentCompanion({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                         onClick={handleNext}
                       >
-                        <Check className="h-3 w-3" /> Yes, Accept & Next
+                        <Check className="h-3.5 w-3.5" /> Yes, Accept & Next
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 space-y-2.5">
                   {analysis.hasCustomerWaybill && (
                     <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -1001,10 +1001,10 @@ export function JobOrderFulfillmentCompanion({
           {/* 8. PAYMENT SETTLEMENT */}
           {currentMilestone.id === 'payment' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <CreditCard className="h-5 w-5 text-indigo-600" />
+                    <CreditCard className="h-5 w-5 text-indigo-600 shrink-0" />
                     <h4 className="font-bold text-sm sm:text-base text-foreground">
                       Payment Settlement
                     </h4>
@@ -1016,7 +1016,7 @@ export function JobOrderFulfillmentCompanion({
                 <Badge
                   variant={analysis.isPaid ? "default" : "secondary"}
                   className={cn(
-                    "text-xs px-2.5 py-0.5 font-semibold",
+                    "shrink-0 whitespace-nowrap self-start sm:self-auto text-xs px-2.5 py-1 font-semibold",
                     analysis.isPaid
                       ? "bg-emerald-600 text-white"
                       : analysis.isPartiallyPaid
@@ -1028,12 +1028,12 @@ export function JobOrderFulfillmentCompanion({
                 </Badge>
               </div>
 
-              <div className="p-3.5 rounded-xl border border-border bg-background space-y-2">
-                <div className="flex items-center justify-between text-xs">
+              <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-background space-y-2.5">
+                <div className="flex items-center justify-between text-xs sm:text-sm">
                   <span className="text-muted-foreground">Payment Status:</span>
                   <span className="font-bold text-foreground">{jobOrder.paymentStatus || 'Unpaid'}</span>
                 </div>
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-xs sm:text-sm">
                   <span className="text-muted-foreground">Billing Currency:</span>
                   <span className="font-mono font-semibold text-foreground">{jobOrder.currency || 'NGN'}</span>
                 </div>
@@ -1044,10 +1044,11 @@ export function JobOrderFulfillmentCompanion({
                   <Button
                     type="button"
                     size="sm"
-                    className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white gap-1"
+                    className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5"
                     onClick={handleNext}
                   >
-                    Next: Final Summary <ArrowRight className="h-3 w-3" />
+                    <span>Next: Final Summary</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
                 </div>
               </div>
@@ -1061,7 +1062,7 @@ export function JobOrderFulfillmentCompanion({
                 <div className="inline-flex items-center justify-center h-10 w-10 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 mb-1">
                   <Sparkles className="h-5 w-5" />
                 </div>
-                <h4 className="text-base font-bold text-foreground">
+                <h4 className="text-base sm:text-lg font-bold text-foreground">
                   Fulfillment Status: {analysis.progressPercent}% Complete
                 </h4>
                 <p className="text-xs text-muted-foreground">
@@ -1074,7 +1075,7 @@ export function JobOrderFulfillmentCompanion({
                   <div
                     key={m.id}
                     className={cn(
-                      "p-2 rounded-lg border text-left",
+                      "p-2.5 rounded-lg border text-left",
                       m.isDone
                         ? "bg-emerald-50/70 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-800"
                         : "bg-muted/30 border-muted"
@@ -1136,35 +1137,38 @@ export function JobOrderFulfillmentCompanion({
         </div>
 
         {/* Bottom Step Navigation Bar */}
-        <div className="p-3 bg-muted/30 border-t flex items-center justify-between">
+        <div className="shrink-0 p-3 sm:p-4 bg-muted/40 border-t flex items-center justify-between gap-2 flex-wrap">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+            className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5 shrink-0"
             onClick={handlePrev}
             disabled={currentStepIndex === 0}
           >
-            <ArrowLeft className="h-3 w-3" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back</span>
           </Button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[11px] text-muted-foreground hidden sm:inline">
+              Milestone {currentStepIndex + 1} of {analysis.milestones.length}
+            </span>
             {currentStepIndex < analysis.milestones.length - 1 ? (
               <Button
                 type="button"
                 size="sm"
-                className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium gap-1"
+                className="h-8 px-3.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium gap-1.5 shrink-0 shadow-xs"
                 onClick={handleNext}
               >
                 <span>Next Milestone</span>
-                <ArrowRight className="h-3 w-3" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             ) : (
               <Button
                 type="button"
                 size="sm"
-                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                className="h-8 px-3.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0 shadow-xs"
                 onClick={onClose}
               >
                 Close Companion
