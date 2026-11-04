@@ -700,13 +700,31 @@ export default function StockInAndStockOutPage() {
       });
       return;
     }
-    setSelectedRequest(req);
+    const cleanDesc = (req.description || "")
+      .replace(/\[.*?\]/g, "")
+      .replace(/\(.*?\)/g, "")
+      .trim() || req.description || "Requisition Item";
+
+    const effectiveItems: RequestItem[] = (req.items && req.items.length > 0)
+      ? req.items
+      : [{
+          id: `direct-${req.id}`,
+          name: cleanDesc,
+          quantity: 1,
+          price: 0,
+          inventoryItemId: null,
+        }];
+
+    setSelectedRequest({
+      ...req,
+      items: effectiveItems,
+    });
     // Locked authorizer: req.approvedById or loggedInUser
     setAuthorizerId(req.approvedById || loggedInUser?.id || "");
     // Recipient defaults to the requester, but is selectable from users
     setIssueRecipientId(req.requestedById || "");
     const initialQtys: Record<string, number> = {};
-    (req.items || []).forEach((item) => {
+    effectiveItems.forEach((item) => {
       initialQtys[item.id] = item.quantity;
     });
     setIssueQuantities(initialQtys);

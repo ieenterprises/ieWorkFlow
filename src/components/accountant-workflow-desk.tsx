@@ -2355,10 +2355,10 @@ export function AccountantWorkflowDesk() {
       : expenseItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
 
     if (isFromStock) {
-      if (!expenseItems || expenseItems.length === 0) {
+      if (!expenseIsDirectAmount && (!expenseItems || expenseItems.length === 0)) {
         toast({
           title: "Items Required",
-          description: "Please pick items from stock using the POS catalog.",
+          description: "Please pick items from stock using the POS catalog or provide a description for the item.",
           variant: "destructive",
         });
         return;
@@ -2403,19 +2403,49 @@ export function AccountantWorkflowDesk() {
 
       const finalPoNumber = expensePurchaseNumber || generateNewPurchaseNumber();
 
-      const formattedItems: RequestItem[] = isFromStock
-        ? expenseItems.map((item) => ({ ...item, price: 0 }))
-        : expenseIsDirectAmount
-        ? [
-            {
-              id: uid(),
-              name: expenseDescription || `${categoryName || "Requisition Item"} (Verbal Disbursal)`,
-              quantity: 1,
-              price: totalAmount,
-              inventoryItemId: null,
-            },
-          ]
-        : expenseItems;
+      let formattedItems: RequestItem[];
+      if (expenseIsDirectAmount) {
+        const normName = (expenseDescription || "").trim().toLowerCase();
+        const matched = inventory.find(
+          (inv) => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+        );
+        let directInvItemId = matched?.id || null;
+
+        if (!directInvItemId && normName && (isFromStock || isForStock) && loggedInUser?.businessId) {
+          try {
+            const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+            const targetCatId = uncategorizedCat?.id || 'uncategorized';
+            const newInvRef = await addDoc(collection(db, "inventory"), {
+              name: expenseDescription.trim(),
+              quantity: 0,
+              price: matched?.price || (totalAmount || 0),
+              inventoryCategoryId: targetCatId,
+              businessId: loggedInUser.businessId,
+              createdAt: new Date().toISOString(),
+              isNonCurrentAsset: false,
+              imageUrl: null,
+              invoicePath: null,
+            });
+            directInvItemId = newInvRef.id;
+          } catch (err) {
+            console.error("Error auto-registering direct item into inventory:", err);
+          }
+        }
+
+        formattedItems = [
+          {
+            id: uid(),
+            name: expenseDescription || `${categoryName || "Requisition Item"} (Direct)`,
+            quantity: 1,
+            price: isFromStock ? (matched?.price || 0) : totalAmount,
+            inventoryItemId: directInvItemId,
+          },
+        ];
+      } else if (isFromStock) {
+        formattedItems = expenseItems.map((item) => ({ ...item, price: 0 }));
+      } else {
+        formattedItems = expenseItems;
+      }
 
       if ((isFromStock || isForStock) && !expenseIsDirectAmount && loggedInUser?.businessId) {
         const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');

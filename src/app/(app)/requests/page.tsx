@@ -441,8 +441,44 @@ export default function RequestsPage() {
         (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)))
       );
 
-    if (isFromStock) {
-        if (finalItems.length === 0 && !isDirectAmount) {
+    if (isDirectAmount) {
+        finalTotalCost = isFromStock ? 0 : (editingRequisition.totalCost || 0);
+        const normName = (editingRequisition.description || "").trim().toLowerCase();
+        const matched = inventory.find(
+          inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+        );
+        let directInvItemId = matched?.id || null;
+
+        if (!directInvItemId && normName && (isFromStock || isForStock) && loggedInUser?.businessId) {
+          try {
+            const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+            const targetCatId = uncategorizedCat?.id || 'uncategorized';
+            const newInvRef = await addDoc(collection(db, "inventory"), {
+              name: editingRequisition.description.trim(),
+              quantity: 0,
+              price: matched?.price || (editingRequisition.totalCost || 0),
+              inventoryCategoryId: targetCatId,
+              businessId: loggedInUser.businessId,
+              createdAt: new Date().toISOString(),
+              isNonCurrentAsset: false,
+              imageUrl: null,
+              invoicePath: null,
+            });
+            directInvItemId = newInvRef.id;
+          } catch (err) {
+            console.error("Error auto-registering direct item into inventory:", err);
+          }
+        }
+
+        finalItems = [{
+            id: uid(),
+            name: editingRequisition.description,
+            quantity: 1,
+            price: isFromStock ? (matched?.price || 0) : finalTotalCost,
+            inventoryItemId: directInvItemId,
+        }];
+    } else if (isFromStock) {
+        if (finalItems.length === 0) {
             toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog or add items.", variant: "destructive" });
             return;
         }
@@ -454,7 +490,7 @@ export default function RequestsPage() {
         });
         finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
 
-        if (!isDirectAmount && loggedInUser?.businessId) {
+        if (loggedInUser?.businessId) {
           const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
           const targetCatId = uncategorizedCat?.id || 'uncategorized';
           for (let i = 0; i < finalItems.length; i++) {
@@ -487,15 +523,6 @@ export default function RequestsPage() {
             }
           }
         }
-    } else if (isDirectAmount) {
-        finalTotalCost = editingRequisition.totalCost || 0;
-        finalItems = [{
-            id: uid(),
-            name: editingRequisition.description,
-            quantity: 1,
-            price: finalTotalCost,
-            inventoryItemId: null,
-        }];
     } else {
         if (finalItems.length === 0) {
             toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
@@ -505,7 +532,7 @@ export default function RequestsPage() {
         const discountAmt = editingRequisition.discount || (editingRequisition.discountPercentage ? (calculatedItemsTotal * editingRequisition.discountPercentage) / 100 : 0);
         finalTotalCost = Math.max(0, calculatedItemsTotal - discountAmt);
 
-        if (isForStock && !isDirectAmount && loggedInUser?.businessId) {
+        if (isForStock && loggedInUser?.businessId) {
           const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
           const targetCatId = uncategorizedCat?.id || 'uncategorized';
           for (let i = 0; i < finalItems.length; i++) {

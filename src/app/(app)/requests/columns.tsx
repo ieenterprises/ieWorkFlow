@@ -165,7 +165,21 @@ export const getColumns = ({
                     req.expenseCategoryId === 'MANUAL_ASSET';
                 const isForStock = !isNonCurrentAsset && (req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock))));
                 const isFromStock = !isNonCurrentAsset && !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
-                const items = req.items || [];
+                const cleanDesc = (req.description || "")
+                    .replace(/\[.*?\]/g, "")
+                    .replace(/\(.*?\)/g, "")
+                    .trim();
+
+                const items = (req.items && req.items.length > 0)
+                    ? req.items
+                    : (cleanDesc && (isForStock || isFromStock))
+                    ? [{
+                        id: `fallback-${req.id}`,
+                        name: cleanDesc,
+                        quantity: 1,
+                        price: req.totalCost || 0,
+                      }]
+                    : [];
 
                 if (items.length === 0) {
                     if (isForStock || isFromStock) {
