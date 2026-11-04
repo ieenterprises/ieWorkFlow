@@ -27,6 +27,7 @@ import {
   ClientPurchaseOrderEntry,
 } from "@/lib/types";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn, sanitizeFirestoreData } from "@/lib/utils";
 import { generateJobOrderNumber, generatePurchaseOrderNumber } from "@/lib/numbering";
 import { PrintableDocument } from "@/components/printable-document";
@@ -173,6 +174,9 @@ import {
   Store,
   Calendar,
   Percent,
+  Coins,
+  PackageMinus,
+  Warehouse,
 } from "lucide-react";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -217,6 +221,7 @@ export function AccountantWorkflowDesk() {
   } = useSettings();
 
   const { toast } = useToast();
+  const router = useRouter();
   const printContainerRef = useRef<HTMLDivElement>(null);
   const printVoucherRef = useRef<HTMLDivElement>(null);
 
@@ -230,7 +235,7 @@ export function AccountantWorkflowDesk() {
   const [expenseSearch, setExpenseSearch] = useState("");
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState("ALL");
   const [expenseSourceFilter, setExpenseSourceFilter] = useState<"ALL" | "ACCOUNTANT_DESK" | "REGISTRY_IMPORT">("ALL");
-  const [expenseStatusFilter, setExpenseStatusFilter] = useState<"ALL" | "PENDING" | "PARTIAL" | "CLOSED">("ALL");
+  const [expenseStatusFilter, setExpenseStatusFilter] = useState<"ALL" | "PENDING" | "AWAITING_DISBURSAL" | "AWAITING_RECEIPT" | "PARTIAL" | "CLOSED">("ALL");
   const [alertFollowUpFilter, setAlertFollowUpFilter] = useState<"ALL" | "INVOICES" | "REQUESTS">("ALL");
   const [alertSearch, setAlertSearch] = useState("");
 
@@ -413,16 +418,24 @@ export function AccountantWorkflowDesk() {
   const [selectedBossForExpenseChat, setSelectedBossForExpenseChat] = useState<string>("");
   const [isSendingExpenseChat, setIsSendingExpenseChat] = useState(false);
 
-  // Verbal Approval Action Modal (Approving a pending request)
-  const [isVerbalApprovalModalOpen, setIsVerbalApprovalModalOpen] = useState(false);
+  // Phase 1: Admin Approval Modal (Authorizing a pending request)
+  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [expenseToApprove, setExpenseToApprove] = useState<Request | null>(null);
-  const [verbalApproverId, setVerbalApproverId] = useState<string>("");
-  const [verbalApprovedAmount, setVerbalApprovedAmount] = useState<number | "">("");
-  const [verbalDisbursalMethod, setVerbalDisbursalMethod] = useState<string>("Bank Transfer");
-  const [verbalDisbursalDate, setVerbalDisbursalDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
-  const [verbalPostToLedger, setVerbalPostToLedger] = useState<boolean>(true);
-  const [verbalPostToOps, setVerbalPostToOps] = useState<boolean>(true);
-  const [isApprovingVerbal, setIsApprovingVerbal] = useState(false);
+  const [approvalApproverId, setApprovalApproverId] = useState<string>("");
+  const [approvalDirective, setApprovalDirective] = useState<string>("");
+  const [isApprovingAdmin, setIsApprovingAdmin] = useState(false);
+
+  // Phase 2: Fund Disbursement Modal (Pricing confirmation & payment)
+  const [isDisbursalModalOpen, setIsDisbursalModalOpen] = useState(false);
+  const [expenseToDisburse, setExpenseToDisburse] = useState<Request | null>(null);
+  const [disbursalAmount, setDisbursalAmount] = useState<number | "">("");
+  const [disbursalMethod, setDisbursalMethod] = useState<string>("Bank Transfer");
+  const [disbursalDate, setDisbursalDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [disbursalPostToLedger, setDisbursalPostToLedger] = useState<boolean>(true);
+  const [disbursalPostToOps, setDisbursalPostToOps] = useState<boolean>(true);
+  const [disbursalItems, setDisbursalItems] = useState<RequestItem[]>([]);
+  const [disbursalDirectTotal, setDisbursalDirectTotal] = useState<number>(0);
+  const [isDisbursing, setIsDisbursing] = useState(false);
 
   // Confirm Recipient of Funds / Stock Modal States
   const [requisitionToPreview, setRequisitionToPreview] = useState<Request | null>(null);
@@ -1664,33 +1677,57 @@ export function AccountantWorkflowDesk() {
     setIsConfirmRecipientModalOpen(true);
   };
 
-  // Execute Save Confirm Recipient
+  // Execute Save Confirm Recipient (Phase 3)
   const handleSaveConfirmRecipient = async () => {
     if (!expenseToConfirmRecipient || !recipientUserId) {
-      toast({ title: "Recipient Required", description: "Please select who received the funds or stock items.", variant: "destructive" });
+      toast({ title: "Recipient Required", description: "Please select who received the funds.", variant: "destructive" });
       return;
     }
+
+    const isForStock =
+      expenseToConfirmRecipient.requestAssociation === "FOR_STOCK" ||
+      expenseToConfirmRecipient.jobOrderId === "FOR_STOCK" ||
+      Boolean(expenseToConfirmRecipient.isPurchaseForStock);
 
     setIsConfirmingRecipient(true);
     try {
       const recipientUser = users.find((u) => u.id === recipientUserId);
       const recipientName = recipientUser ? recipientUser.name : "Staff Member";
 
-      await updateRequest(expenseToConfirmRecipient.id, {
-        receivedById: recipientUserId,
-        receivedByName: recipientName,
-        receivedDate: new Date(recipientDate).toISOString(),
-        receiptNote: recipientNote || undefined,
-        isReceived: true,
-        isTreated: true,
-        treatedAt: new Date().toISOString(),
-        status: "Completed",
-      });
+      if (isForStock) {
+        // For Stock: Buyer confirms funds received & restocking goods purchased
+        // Retains status: "Approved" with isPurchased: true so it enters Stock In & Stock Out under Approved Awaiting Intake!
+        await updateRequest(expenseToConfirmRecipient.id, sanitizeFirestoreData({
+          receivedById: recipientUserId,
+          receivedByName: recipientName,
+          receivedDate: new Date(recipientDate).toISOString(),
+          receiptNote: recipientNote || undefined,
+          isPurchased: true,
+          isReceived: true,
+        }));
 
-      toast({
-        title: "Receipt Confirmed & Completed",
-        description: `Funds/Items confirmed received by ${recipientName} for ${expenseToConfirmRecipient.purchaseOrderNumber || "Request"}.`,
-      });
+        toast({
+          title: "Funds & Purchase Confirmed!",
+          description: `${recipientName} confirmed receiving funds and purchasing restocking goods. Transferred to Stock In & Stock Out for Warehouse Intake.`,
+        });
+      } else {
+        // General Expense: Recipient confirms funds received -> 100% Completed & Closed out!
+        await updateRequest(expenseToConfirmRecipient.id, sanitizeFirestoreData({
+          receivedById: recipientUserId,
+          receivedByName: recipientName,
+          receivedDate: new Date(recipientDate).toISOString(),
+          receiptNote: recipientNote || undefined,
+          isReceived: true,
+          isTreated: true,
+          treatedAt: new Date().toISOString(),
+          status: "Completed",
+        }));
+
+        toast({
+          title: "Funds Receipt Confirmed & Completed!",
+          description: `Funds confirmed received by ${recipientName}. Request fulfilled and 48-Hour vanish countdown started.`,
+        });
+      }
 
       setIsConfirmRecipientModalOpen(false);
       setExpenseToConfirmRecipient(null);
@@ -1801,167 +1838,209 @@ export function AccountantWorkflowDesk() {
     }
   };
 
-  // Open Verbal Approval Modal for pending expenses
-  const handleOpenVerbalApproval = (exp: Request) => {
+  // =========================================================================
+  // PHASE 1: ADMIN APPROVAL HANDLERS (Authorizing Request)
+  // =========================================================================
+  const handleOpenAdminApproval = (exp: Request) => {
     setExpenseToApprove(exp);
     const defaultManager = managerUsers[0]?.id || (users[0]?.id || "");
-    setVerbalApproverId(exp.approvedById || defaultManager);
-    setVerbalDisbursalMethod(exp.payments?.[0]?.method || "Bank Transfer");
-    setVerbalDisbursalDate(new Date().toISOString().split("T")[0]);
-    setVerbalPostToLedger(true);
-    setVerbalPostToOps(true);
-
-    const total =
-      exp.totalCost || (exp.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-    const alreadyPaid = (exp.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-    const balanceRemaining = Math.max(0, total - alreadyPaid);
-
-    setVerbalApprovedAmount(balanceRemaining > 0 ? balanceRemaining : total);
-    setIsVerbalApprovalModalOpen(true);
+    setApprovalApproverId(exp.approvedById || defaultManager);
+    setApprovalDirective("");
+    setIsApprovalModalOpen(true);
   };
 
-  // Execute Verbal Approval & Disbursal
-  const handleGrantVerbalApproval = async () => {
-    if (!expenseToApprove || !verbalApproverId) {
-      toast({ title: "Approver Required", description: "Please select which authority gave verbal consent.", variant: "destructive" });
+  const handleGrantAdminApproval = async () => {
+    if (!expenseToApprove || !approvalApproverId) {
+      toast({ title: "Approver Required", description: "Please select which admin/manager gave approval.", variant: "destructive" });
       return;
     }
+
     const isFromStock =
       expenseToApprove.requestAssociation === "FROM_STOCK" ||
       expenseToApprove.jobOrderId === "FROM_STOCK" ||
       Boolean(expenseToApprove.isStockRequisition);
-    const enteredAmount = Number(verbalApprovedAmount);
-    if (!isFromStock && (!enteredAmount || enteredAmount <= 0)) {
-      toast({ title: "Valid Amount Required", description: "Please specify the amount approved/disbursed for this installment.", variant: "destructive" });
-      return;
-    }
 
-    setIsApprovingVerbal(true);
+    setIsApprovingAdmin(true);
     try {
-      const approver = users.find((u) => u.id === verbalApproverId);
+      const approver = users.find((u) => u.id === approvalApproverId);
       const approverName = approver ? approver.name : "Manager / Boss";
-      const totalCost =
-        expenseToApprove.totalCost || (expenseToApprove.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-      const alreadyPaid = (expenseToApprove.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const newTotalPaid = isFromStock ? 0 : alreadyPaid + enteredAmount;
-      const isFullySettled = isFromStock ? true : (newTotalPaid >= totalCost && totalCost > 0);
-      const newPaymentStatus = (isFromStock ? "—" : (isFullySettled ? "Fully Paid" : "Partially Paid")) as PaymentStatus;
 
       const updatedApprovals = [
         ...(expenseToApprove.approvals || []),
         {
-          userId: verbalApproverId,
+          userId: approvalApproverId,
           userName: isFromStock
             ? `${approverName} (Stock Request Approval)`
-            : `${approverName} (Verbal Request - ${isFullySettled ? "Full Settlement" : "Part Payment"})`,
+            : `${approverName} (Admin Approval${approvalDirective.trim() ? `: ${approvalDirective.trim()}` : ""})`,
           date: new Date().toISOString(),
         },
       ];
 
+      // Update request to Approved
+      await updateRequest(expenseToApprove.id, sanitizeFirestoreData({
+        status: "Approved",
+        approvedById: approvalApproverId,
+        approvals: updatedApprovals,
+        isDeskItem: true,
+        description: isFromStock
+          ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
+            ` (Approved by: ${approverName})`
+          : (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[APPROVED - AWAITING DISBURSAL]") || "") +
+            ` (Approved by: ${approverName}${approvalDirective.trim() ? ` - Note: ${approvalDirective.trim()}` : ""})`,
+      }));
+
+      toast({
+        title: isFromStock ? "Store Request Approved!" : "Request Approved by Admin!",
+        description: isFromStock
+          ? `Approved by ${approverName}. The item is now ready for physical release under Approved Awaiting Release in Stock In & Stock Out.`
+          : `Approved by ${approverName}. Sourcing of prices and fund disbursement can now proceed.`,
+      });
+
+      setIsApprovalModalOpen(false);
+      setExpenseToApprove(null);
+    } catch (err: any) {
+      console.error("Admin approval error:", err);
+      toast({ title: "Approval Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsApprovingAdmin(false);
+    }
+  };
+
+  // Backwards compatibility alias
+  const handleOpenVerbalApproval = handleOpenAdminApproval;
+
+  // =========================================================================
+  // PHASE 2: FUND DISBURSAL HANDLERS (Confirmed Pricing & Payment)
+  // =========================================================================
+  const handleOpenDisbursal = (exp: Request) => {
+    setExpenseToDisburse(exp);
+    setDisbursalMethod(exp.payments?.[0]?.method || "Bank Transfer");
+    setDisbursalDate(new Date().toISOString().split("T")[0]);
+    setDisbursalPostToLedger(true);
+    setDisbursalPostToOps(true);
+
+    const itemsCopy = (exp.items && exp.items.length > 0)
+      ? exp.items.map((it) => ({ ...it }))
+      : [];
+    setDisbursalItems(itemsCopy);
+
+    const calcTotal = itemsCopy.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    const effectiveTotal = calcTotal > 0 ? calcTotal : (exp.totalCost || 0);
+    setDisbursalDirectTotal(effectiveTotal);
+
+    const alreadyPaid = (exp.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceRemaining = Math.max(0, effectiveTotal - alreadyPaid);
+
+    setDisbursalAmount(balanceRemaining > 0 ? balanceRemaining : (effectiveTotal > 0 ? effectiveTotal : ""));
+    setIsDisbursalModalOpen(true);
+  };
+
+  const handleGrantDisbursal = async () => {
+    if (!expenseToDisburse) return;
+
+    const enteredAmount = Number(disbursalAmount);
+    if (!enteredAmount || enteredAmount <= 0) {
+      toast({ title: "Amount Required", description: "Please enter a valid disbursement amount greater than 0.", variant: "destructive" });
+      return;
+    }
+
+    setIsDisbursing(true);
+    try {
+      // Calculate updated total cost from updated items or direct total
+      let updatedTotalCost = disbursalDirectTotal;
+      if (disbursalItems.length > 0) {
+        const itemSum = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+        if (itemSum > 0) {
+          updatedTotalCost = itemSum;
+        }
+      }
+      if (updatedTotalCost <= 0) {
+        updatedTotalCost = enteredAmount;
+      }
+
+      const alreadyPaid = (expenseToDisburse.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const newTotalPaid = alreadyPaid + enteredAmount;
+      const isFullySettled = newTotalPaid >= updatedTotalCost;
+      const newPaymentStatus: PaymentStatus = isFullySettled ? "Fully Paid" : "Partially Paid";
+
       const newPayment: Payment = {
         id: uid(),
         amount: enteredAmount,
-        date: new Date(verbalDisbursalDate).toISOString(),
-        method: verbalDisbursalMethod,
+        date: new Date(disbursalDate).toISOString(),
+        method: disbursalMethod,
       };
 
-      const updatedPayments = isFromStock
-        ? (expenseToApprove.payments || [])
-        : [...(expenseToApprove.payments || []), newPayment];
+      const updatedPayments = [...(expenseToDisburse.payments || []), newPayment];
 
-      const appCurr = expenseToApprove.currency || (expenseToApprove.jobOrderId ? jobOrders.find((j) => j.id === expenseToApprove.jobOrderId)?.currency : undefined) || currency || "NGN";
-      const appRate = expenseToApprove.exchangeRate || (expenseToApprove.jobOrderId ? jobOrders.find((j) => j.id === expenseToApprove.jobOrderId)?.exchangeRate : undefined) || (exchangeRates && exchangeRates[appCurr]) || 1;
+      const appCurr = expenseToDisburse.currency || (expenseToDisburse.jobOrderId ? jobOrders.find((j) => j.id === expenseToDisburse.jobOrderId)?.currency : undefined) || currency || "NGN";
+      const appRate = expenseToDisburse.exchangeRate || (expenseToDisburse.jobOrderId ? jobOrders.find((j) => j.id === expenseToDisburse.jobOrderId)?.exchangeRate : undefined) || (exchangeRates && exchangeRates[appCurr]) || 1;
       const appSym = getCurrencySymbol(appCurr);
 
-      await updateRequest(expenseToApprove.id, {
-        status: "Approved",
-        paymentStatus: newPaymentStatus,
-        approvedById: verbalApproverId,
-        approvals: updatedApprovals,
-        payments: updatedPayments,
-        isTreated: false,
-        treatedAt: undefined,
-        isDeskItem: true,
-        operationsAccountStatus: (!isFromStock && verbalPostToOps) ? 'Added' : (expenseToApprove.operationsAccountStatus || undefined),
-        description: isFromStock
-          ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
-            ` (Approved by: ${approverName} via verbal consent)`
-          : (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", isFullySettled ? "[FAST REQUEST FULFILLED]" : "[FAST REQUEST PARTIALLY FULFILLED]") || "") +
-            ` (Approved ${appSym}${enteredAmount.toLocaleString()} by: ${approverName} via verbal request)`,
-      });
+      const isForStock =
+        expenseToDisburse.requestAssociation === "FOR_STOCK" ||
+        expenseToDisburse.jobOrderId === "FOR_STOCK" ||
+        Boolean(expenseToDisburse.isPurchaseForStock);
 
       const isNonCurrentAssetApprove =
-        expenseToApprove.requestAssociation === "NON_CURRENT_ASSET" ||
-        expenseToApprove.expenditureType === "CAPEX" ||
-        expenseToApprove.expenseCategoryId === "MANUAL_ASSET";
-      const isForStockApprove =
-        expenseToApprove.requestAssociation === "FOR_STOCK" ||
-        expenseToApprove.jobOrderId === "FOR_STOCK" ||
-        Boolean(expenseToApprove.isPurchaseForStock);
+        expenseToDisburse.requestAssociation === "NON_CURRENT_ASSET" ||
+        expenseToDisburse.expenditureType === "CAPEX" ||
+        expenseToDisburse.expenseCategoryId === "MANUAL_ASSET";
+
       const hasLinkedJobApprove = Boolean(
         !isNonCurrentAssetApprove &&
-          !isForStockApprove &&
-          expenseToApprove.jobOrderId &&
-          expenseToApprove.jobOrderId !== "FROM_STOCK" &&
-          expenseToApprove.jobOrderId !== "FOR_STOCK" &&
-          expenseToApprove.jobOrderId !== "NON_CURRENT_ASSET" &&
-          expenseToApprove.jobOrderId !== "GENERAL_EXPENSE"
+          !isForStock &&
+          expenseToDisburse.jobOrderId &&
+          expenseToDisburse.jobOrderId !== "FROM_STOCK" &&
+          expenseToDisburse.jobOrderId !== "FOR_STOCK" &&
+          expenseToDisburse.jobOrderId !== "NON_CURRENT_ASSET" &&
+          expenseToDisburse.jobOrderId !== "GENERAL_EXPENSE"
       );
 
-      if (!isFromStock && !isNonCurrentAssetApprove && !isForStockApprove && !hasLinkedJobApprove && verbalPostToLedger) {
+      // Save update to Request
+      await updateRequest(expenseToDisburse.id, sanitizeFirestoreData({
+        totalCost: updatedTotalCost,
+        items: disbursalItems.length > 0 ? disbursalItems : expenseToDisburse.items,
+        paymentStatus: newPaymentStatus,
+        payments: updatedPayments,
+        isDisbursed: isFullySettled,
+        operationsAccountStatus: disbursalPostToOps ? 'Added' : (expenseToDisburse.operationsAccountStatus || undefined),
+        description: (expenseToDisburse.description?.replace("[APPROVED - AWAITING DISBURSAL]", isFullySettled ? "[FUNDS DISBURSED]" : "[PARTIALLY DISBURSED]") || "") +
+          ` (Disbursed ${appSym}${enteredAmount.toLocaleString()} via ${disbursalMethod})`,
+      }));
+
+      // Post to General Journal Ledger if toggled
+      if (!isNonCurrentAssetApprove && !isForStock && !hasLinkedJobApprove && disbursalPostToLedger) {
         await addGeneralJournalLedgerEntry({
-          purchaseOrderNumber: expenseToApprove.purchaseOrderNumber || `PO-${expenseToApprove.id}`,
-          requestedById: expenseToApprove.requestedById || loggedInUser?.id || "accountant",
-          date: new Date(verbalDisbursalDate).toISOString(),
-          status: isFullySettled ? "Completed" : "Approved",
+          purchaseOrderNumber: expenseToDisburse.purchaseOrderNumber || `PO-${expenseToDisburse.id}`,
+          requestedById: expenseToDisburse.requestedById || loggedInUser?.id || "accountant",
+          date: new Date(disbursalDate).toISOString(),
+          status: "Approved",
           paymentStatus: newPaymentStatus,
           currency: appCurr,
           exchangeRate: appRate,
           payments: updatedPayments,
-          items: expenseToApprove.items || [],
-          totalCost: enteredAmount, // record exact installment amount disbursed
-          description: `Verbal Request (${isFullySettled ? "Full Settlement" : "Part Payment"}): ${expenseToApprove.description} (Approved by: ${approverName})`,
-          expenseCategoryName: expenseToApprove.expenseCategoryName || "Operating Expense",
+          items: disbursalItems.length > 0 ? disbursalItems : (expenseToDisburse.items || []),
+          totalCost: enteredAmount,
+          description: `Disbursement (${isFullySettled ? "Full Settlement" : "Part Payment"}): ${expenseToDisburse.description}`,
+          expenseCategoryName: expenseToDisburse.expenseCategoryName || "Operating Expense",
           manualEntryCategory: "operating",
         });
       }
 
       toast({
-        title: isFromStock
-          ? "Stock Request Approved & Fulfilled!"
-          : isFullySettled
-          ? "Fast Request Approved & Fully Fulfilled!"
-          : "Part Payment Approved & Disbursed!",
-        description: isFromStock
-          ? `Approved by ${approverName}. Inventory items are ready for release.`
-          : isFullySettled
-          ? `Request #${expenseToApprove.purchaseOrderNumber} settled in full (${appSym} ${enteredAmount.toLocaleString()}). 48-Hour vanish countdown started.`
-          : `Disbursed installment of ${appSym} ${enteredAmount.toLocaleString()}. Remaining balance: ${appSym} ${Math.max(0, totalCost - newTotalPaid).toLocaleString()}. Request remains active on desk.`,
+        title: isFullySettled ? "Funds Disbursed in Full!" : "Part Payment Disbursed!",
+        description: isForStock
+          ? `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Buyer confirms funds received & goods purchased.`
+          : `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Recipient confirms receiving funds.`,
       });
-      setIsVerbalApprovalModalOpen(false);
-      const updatedExpenseRecord: Request = {
-        ...expenseToApprove,
-        status: "Approved",
-        paymentStatus: newPaymentStatus,
-        approvals: updatedApprovals,
-        payments: updatedPayments,
-        approvedById: verbalApproverId,
-        isTreated: isFullySettled,
-        description: isFromStock
-          ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
-            ` (Approved by: ${approverName} via verbal consent)`
-          : (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", isFullySettled ? "[FAST REQUEST FULFILLED]" : "[FAST REQUEST PARTIALLY FULFILLED]") || "") +
-            ` (Approved ${appSym}${enteredAmount.toLocaleString()} by: ${approverName} via verbal request)`,
-      };
-      setExpenseToShare(updatedExpenseRecord);
-      setSelectedExpense(updatedExpenseRecord);
-      setSelectedBossForExpenseChat(managerUsers[0]?.id || "");
-      setIsShareExpenseModalOpen(true);
-      setExpenseToApprove(null);
+
+      setIsDisbursalModalOpen(false);
+      setExpenseToDisburse(null);
     } catch (err: any) {
-      toast({ title: "Approval Failed", description: err.message, variant: "destructive" });
+      console.error("Disbursal error:", err);
+      toast({ title: "Disbursal Failed", description: err.message, variant: "destructive" });
     } finally {
-      setIsApprovingVerbal(false);
+      setIsDisbursing(false);
     }
   };
 
@@ -2259,7 +2338,7 @@ export function AccountantWorkflowDesk() {
         });
         return;
       }
-    } else if (totalAmount <= 0) {
+    } else if (expenseApprovalMode === "ALREADY_APPROVED" && totalAmount <= 0) {
       toast({
         title: "Amount Required",
         description: "Please enter the amount paid for this verbal expense.",
@@ -3221,7 +3300,15 @@ export function AccountantWorkflowDesk() {
 
   const filteredExpenses = useMemo(() => {
     return allVerbalExpenses.filter((exp) => {
-      if (expenseStatusFilter === "PENDING" && (exp.isTreated || exp.status !== "Pending")) return false;
+      const isFromStockReq =
+        exp.requestAssociation === "FROM_STOCK" ||
+        exp.jobOrderId === "FROM_STOCK" ||
+        Boolean(exp.isStockRequisition);
+      const hasPayments = (exp.payments && exp.payments.length > 0) || exp.isDisbursed;
+
+      if (expenseStatusFilter === "PENDING" && (exp.isTreated || (exp.status !== "Pending" && exp.status !== "For Review"))) return false;
+      if (expenseStatusFilter === "AWAITING_DISBURSAL" && (exp.isTreated || exp.status !== "Approved" || isFromStockReq || hasPayments)) return false;
+      if (expenseStatusFilter === "AWAITING_RECEIPT" && (exp.isTreated || exp.status !== "Approved" || isFromStockReq || !hasPayments || exp.receivedByName || exp.isReceived)) return false;
       if (expenseStatusFilter === "PARTIAL" && !exp.isPartiallyPaid) return false;
       if (expenseStatusFilter === "CLOSED" && !exp.isTreated) return false;
 
@@ -4369,7 +4456,31 @@ export function AccountantWorkflowDesk() {
                     )}
                   >
                     <Clock className="h-3.5 w-3.5" />
-                    Pending Admin Approval ({allVerbalExpenses.filter((e) => !e.isTreated && e.status === "Pending").length})
+                    Phase 1: Pending Approval ({allVerbalExpenses.filter((e) => !e.isTreated && (e.status === "Pending" || e.status === "For Review")).length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "AWAITING_DISBURSAL" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("AWAITING_DISBURSAL")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      expenseStatusFilter === "AWAITING_DISBURSAL" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <Coins className="h-3.5 w-3.5" />
+                    Phase 2: Awaiting Disbursal ({allVerbalExpenses.filter((e) => !e.isTreated && e.status === "Approved" && !Boolean(e.requestAssociation === "FROM_STOCK" || e.jobOrderId === "FROM_STOCK" || e.isStockRequisition) && (!e.payments || e.payments.length === 0) && !e.isDisbursed).length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "AWAITING_RECEIPT" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("AWAITING_RECEIPT")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      expenseStatusFilter === "AWAITING_RECEIPT" ? "bg-purple-600 hover:bg-purple-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <HandCoins className="h-3.5 w-3.5" />
+                    Phase 3: Awaiting Receipt / Goods ({allVerbalExpenses.filter((e) => !e.isTreated && e.status === "Approved" && !Boolean(e.requestAssociation === "FROM_STOCK" || e.jobOrderId === "FROM_STOCK" || e.isStockRequisition) && ((e.payments && e.payments.length > 0) || e.isDisbursed) && !e.receivedByName && !e.isReceived).length})
                   </Button>
                   <Button
                     size="sm"
@@ -4381,7 +4492,7 @@ export function AccountantWorkflowDesk() {
                     )}
                   >
                     <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
-                    Part Payments ({allVerbalExpenses.filter((e) => e.isPartiallyPaid).length})
+                    Part Payments ({allVerbalExpenses.filter((e) => e.isPartiallyPaid && !e.isTreated).length})
                   </Button>
                   <Button
                     size="sm"
@@ -4393,7 +4504,7 @@ export function AccountantWorkflowDesk() {
                     )}
                   >
                     <CheckCircle className="h-3.5 w-3.5" />
-                    Approved & Fulfilled &lt;48h ({stats.recentClosedExpensesCount})
+                    Fulfilled &lt;48h ({stats.recentClosedExpensesCount})
                   </Button>
 
                   <Select value={expenseSourceFilter} onValueChange={(val: any) => setExpenseSourceFilter(val)}>
@@ -4741,74 +4852,210 @@ export function AccountantWorkflowDesk() {
 
                           {/* Status Column */}
                           <TableCell className="whitespace-nowrap">
-                            {exp.isTreated ? (
-                              <div className="flex flex-col gap-0.5">
-                                <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
-                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> Treated
-                                </Badge>
-                                {exp.hoursRemaining !== null && (
-                                  <span className="text-[10px] text-muted-foreground font-medium">
-                                    Auto-vanishes in {exp.hoursRemaining}h
-                                  </span>
-                                )}
-                              </div>
-                            ) : exp.isPartiallyPaid ? (
-                              <div className="flex flex-col gap-0.5">
-                                <Badge variant="outline" className="bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400 flex items-center gap-1 w-fit font-semibold">
-                                  <AlertCircle className="h-3 w-3 text-amber-600" /> Part Disbursed
-                                </Badge>
-                                <span className="text-[10px] text-rose-600 font-bold">
-                                  Bal: {getCurrencySymbol(exp.currency || currency)} {exp.balanceDue.toLocaleString()}
-                                </span>
-                              </div>
-                            ) : exp.status === "Pending" ? (
-                              <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
-                                <Clock className="h-3 w-3" /> Pending Admin Approval
-                              </Badge>
-                            ) : (
-                              <div className="flex flex-col gap-0.5">
-                                <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
-                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> {exp.status === "Completed" ? "Completed" : "Approved"}
-                                </Badge>
-                                {exp.receivedByName ? (
-                                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-300 flex items-center gap-1 w-fit text-[10px]">
-                                    <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" /> Received by {exp.receivedByName}
+                            {(() => {
+                              const isFromStockReq =
+                                exp.requestAssociation === "FROM_STOCK" ||
+                                exp.jobOrderId === "FROM_STOCK" ||
+                                Boolean(exp.isStockRequisition);
+                              const isForStockReq =
+                                exp.requestAssociation === "FOR_STOCK" ||
+                                exp.jobOrderId === "FOR_STOCK" ||
+                                Boolean(exp.isPurchaseForStock);
+                              const hasPayments = (exp.payments && exp.payments.length > 0) || exp.isDisbursed;
+
+                              if (exp.isTreated || exp.status === "Completed") {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
+                                      <CheckCircle className="h-3 w-3 text-emerald-600" /> Completed
+                                    </Badge>
+                                    {exp.hoursRemaining !== null && (
+                                      <span className="text-[10px] text-muted-foreground font-medium">
+                                        Auto-vanishes in {exp.hoursRemaining}h
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (exp.status === "Pending" || exp.status === "For Review") {
+                                return (
+                                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
+                                    <Clock className="h-3 w-3" /> Phase 1: Pending Approval
                                   </Badge>
-                                ) : (
-                                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-300 flex items-center gap-1 w-fit text-[10px]">
-                                    <Clock className="h-2.5 w-2.5 text-amber-600" /> Awaiting Handover
-                                  </Badge>
-                                )}
-                              </div>
-                            )}
+                                );
+                              }
+
+                              // Status is Approved
+                              if (isFromStockReq) {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge className="bg-blue-600/15 text-blue-700 dark:text-blue-400 border border-blue-300 flex items-center gap-1 w-fit text-[11px]">
+                                      <PackageMinus className="h-3 w-3 text-blue-600" /> Ready for Store Release
+                                    </Badge>
+                                    <span className="text-[10px] text-muted-foreground">In Stock In & Out</span>
+                                  </div>
+                                );
+                              }
+
+                              if (!hasPayments) {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge variant="outline" className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-400 flex items-center gap-1 w-fit font-semibold text-[11px]">
+                                      <Clock className="h-3 w-3 text-emerald-600" /> Phase 2: Awaiting Disbursal
+                                    </Badge>
+                                    {exp.computedTotal > 0 ? (
+                                      <span className="text-[10px] text-muted-foreground">
+                                        Est: {getCurrencySymbol(exp.currency || currency)} {exp.computedTotal.toLocaleString()}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] text-amber-600 italic">Sourcing market price</span>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (exp.isPartiallyPaid) {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge variant="outline" className="bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400 flex items-center gap-1 w-fit font-semibold text-[11px]">
+                                      <AlertCircle className="h-3 w-3 text-amber-600" /> Part Disbursed
+                                    </Badge>
+                                    <span className="text-[10px] text-rose-600 font-bold">
+                                      Bal: {getCurrencySymbol(exp.currency || currency)} {exp.balanceDue.toLocaleString()}
+                                    </span>
+                                  </div>
+                                );
+                              }
+
+                              // Disbursed, check Phase 3 receipt/purchase
+                              if (!exp.receivedByName && !exp.isReceived) {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge variant="outline" className="bg-purple-500/15 text-purple-800 dark:text-purple-300 border-purple-400 flex items-center gap-1 w-fit text-[11px]">
+                                      <Clock className="h-3 w-3 text-purple-600" />
+                                      {isForStockReq ? "Phase 3: Awaiting Goods Purchase" : "Phase 3: Awaiting Receipt"}
+                                    </Badge>
+                                    <span className="text-[10px] text-muted-foreground">Funds Disbursed</span>
+                                  </div>
+                                );
+                              }
+
+                              // If For Stock and confirmed purchased, but not moved to inventory:
+                              if (isForStockReq && !exp.isMovedToInventory) {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit text-[11px]">
+                                      <Warehouse className="h-3 w-3 text-emerald-600" /> Ready for Warehouse Intake
+                                    </Badge>
+                                    <span className="text-[10px] text-muted-foreground">In Stock In & Out</span>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
+                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> Approved
+                                </Badge>
+                              );
+                            })()}
                           </TableCell>
 
                           <TableCell className="text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
-                              {/* Primary Action Button: "Approve" when pending -> Turns into "Confirm Funds/Received" when approved! */}
-                              {exp.status === "Pending" ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-8 text-xs border-amber-500 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950 font-medium"
-                                  onClick={() => handleOpenVerbalApproval(exp)}
-                                  title={exp.isPartiallyPaid ? "Record Next Installment Approval & Disbursal" : "Record Admin Approval & Fulfill"}
-                                >
-                                  <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
-                                  {exp.isPartiallyPaid ? "Approve Next Payment" : "Approve"}
-                                </Button>
-                              ) : (!exp.receivedByName && !exp.isTreated) ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-8 text-xs border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 font-medium"
-                                  onClick={() => handleOpenConfirmRecipient(exp)}
-                                  title="Confirm the requester or staff member has received the funds or stock items"
-                                >
-                                  <HandCoins className="h-3.5 w-3.5 mr-1 text-emerald-600" />
-                                  Confirm Funds/Received
-                                </Button>
-                              ) : null}
+                              {/* Primary Action Button based on Phase */}
+                              {(() => {
+                                const isFromStockReq =
+                                  exp.requestAssociation === "FROM_STOCK" ||
+                                  exp.jobOrderId === "FROM_STOCK" ||
+                                  Boolean(exp.isStockRequisition);
+                                const isForStockReq =
+                                  exp.requestAssociation === "FOR_STOCK" ||
+                                  exp.jobOrderId === "FOR_STOCK" ||
+                                  Boolean(exp.isPurchaseForStock);
+                                const hasPayments = (exp.payments && exp.payments.length > 0) || exp.isDisbursed;
+
+                                // Phase 1: Pending Approval
+                                if (exp.status === "Pending" || exp.status === "For Review") {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs border-amber-500 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950 font-medium"
+                                      onClick={() => handleOpenAdminApproval(exp)}
+                                      title="Record Admin/Management Approval"
+                                    >
+                                      <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                                      Approve
+                                    </Button>
+                                  );
+                                }
+
+                                // From Stock -> Handed off to Stock Out
+                                if (isFromStockReq) {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs border-blue-500 text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950 font-medium"
+                                      onClick={() => router.push('/stockmovement')}
+                                      title="Go to Stock In & Stock Out to issue items"
+                                    >
+                                      <PackageMinus className="h-3.5 w-3.5 mr-1 text-blue-600" />
+                                      Release in Store
+                                    </Button>
+                                  );
+                                }
+
+                                // Phase 2: Awaiting Disbursal (or part payment remaining)
+                                if (!hasPayments || exp.isPartiallyPaid) {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                                      onClick={() => handleOpenDisbursal(exp)}
+                                      title="Record Confirmed Pricing & Disburse Funds"
+                                    >
+                                      <Coins className="h-3.5 w-3.5 mr-1" />
+                                      {exp.isPartiallyPaid ? "Disburse Next" : "Disburse Funds"}
+                                    </Button>
+                                  );
+                                }
+
+                                // Phase 3: Awaiting Receipt / Goods Purchase Confirmation
+                                if (!exp.receivedByName && !exp.isReceived && !exp.isTreated) {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs border-purple-600 text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950 font-medium"
+                                      onClick={() => handleOpenConfirmRecipient(exp)}
+                                      title={isForStockReq ? "Confirm buyer received money & purchased restocking goods" : "Confirm recipient has received the funds"}
+                                    >
+                                      <HandCoins className="h-3.5 w-3.5 mr-1 text-purple-600" />
+                                      {isForStockReq ? "Confirm Purchase" : "Confirm Received"}
+                                    </Button>
+                                  );
+                                }
+
+                                // Phase 4: For Stock ready for Warehouse Intake
+                                if (isForStockReq && !exp.isMovedToInventory) {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 font-medium"
+                                      onClick={() => router.push('/stockmovement')}
+                                      title="Go to Stock In & Stock Out to stock items into warehouse inventory"
+                                    >
+                                      <Warehouse className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                                      Stock In at Store
+                                    </Button>
+                                  );
+                                }
+
+                                return null;
+                              })()}
 
                               <Button
                                 size="sm"
@@ -7895,25 +8142,21 @@ export function AccountantWorkflowDesk() {
       </Dialog>
 
       {/* ========================================================================= */}
-      {/* DIALOG: CONFIRM FUNDS / STOCK RECIPIENT                                   */}
+      {/* DIALOG: CONFIRM FUNDS / STOCK RECIPIENT (PHASE 3)                         */}
       {/* ========================================================================= */}
       <Dialog open={isConfirmRecipientModalOpen} onOpenChange={setIsConfirmRecipientModalOpen}>
         <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-              <HandCoins className="h-5 w-5" />
-              Confirm Funds & Stock Handover
-            </DialogTitle>
-            <DialogDescription>
-              Confirm and record that the approved funds or stock items have been received by the requester or staff member.
-            </DialogDescription>
-          </DialogHeader>
-
           {expenseToConfirmRecipient && (() => {
+            const isForStock =
+              expenseToConfirmRecipient.requestAssociation === "FOR_STOCK" ||
+              expenseToConfirmRecipient.jobOrderId === "FOR_STOCK" ||
+              Boolean(expenseToConfirmRecipient.isPurchaseForStock);
             const isFromStock =
-              expenseToConfirmRecipient.requestAssociation === "FROM_STOCK" ||
-              expenseToConfirmRecipient.jobOrderId === "FROM_STOCK" ||
-              Boolean(expenseToConfirmRecipient.isStockRequisition);
+              !isForStock && (
+                expenseToConfirmRecipient.requestAssociation === "FROM_STOCK" ||
+                expenseToConfirmRecipient.jobOrderId === "FROM_STOCK" ||
+                Boolean(expenseToConfirmRecipient.isStockRequisition)
+              );
             const total =
               expenseToConfirmRecipient.totalCost ||
               (expenseToConfirmRecipient.items || []).reduce((acc: number, it: any) => acc + (it.price || 0) * (it.quantity || 1), 0);
@@ -7926,134 +8169,150 @@ export function AccountantWorkflowDesk() {
               "Requester";
 
             return (
-              <div className="flex flex-col gap-3 py-2 text-xs">
-                {/* Summary Info Card */}
-                <div className="p-3 bg-muted/40 rounded-lg space-y-1.5 border">
-                  <div className="flex justify-between font-semibold items-baseline gap-2">
-                    <span className="text-muted-foreground">Request Ref:</span>
-                    <span className="font-mono text-foreground">
-                      {expenseToConfirmRecipient.purchaseOrderNumber || `#${expenseToConfirmRecipient.id.slice(0, 8)}`}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-baseline gap-2">
-                    <span className="text-muted-foreground">Description:</span>
-                    <span className="font-medium text-foreground text-right truncate max-w-[220px]">
-                      {expenseToConfirmRecipient.description || "Fast Request"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-baseline gap-2">
-                    <span className="text-muted-foreground">Type:</span>
-                    <span className="font-medium text-foreground">
-                      {isFromStock ? "From Stock (Physical Items)" : (expenseToConfirmRecipient.requestAssociation === "FOR_STOCK" ? "For Stock (Restocking)" : "General Expense")}
-                    </span>
-                  </div>
-                  {!isFromStock && total > 0 && (
-                    <div className="flex justify-between items-baseline gap-2">
-                      <span className="text-muted-foreground">Amount:</span>
-                      <span className="font-bold text-emerald-700 text-sm">
-                        {appSym} {total.toLocaleString()}
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                    <HandCoins className="h-5 w-5" />
+                    {isForStock
+                      ? "Phase 3: Confirm Funds Received & Goods Purchased"
+                      : "Phase 3: Confirm Funds Received"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {isForStock
+                      ? "Confirm that the purchaser received the funds and purchased the restocking goods. This moves the order to Stock In & Stock Out for warehouse intake."
+                      : "Confirm and record that the approved funds have been handed over/received by the recipient."}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="flex flex-col gap-3 py-2 text-xs">
+                  {/* Summary Info Card */}
+                  <div className="p-3 bg-muted/40 rounded-lg space-y-1.5 border">
+                    <div className="flex justify-between font-semibold items-baseline gap-2">
+                      <span className="text-muted-foreground">Request Ref:</span>
+                      <span className="font-mono text-foreground">
+                        {expenseToConfirmRecipient.purchaseOrderNumber || `#${expenseToConfirmRecipient.id.slice(0, 8)}`}
                       </span>
                     </div>
-                  )}
-                  <div className="flex justify-between items-baseline gap-2 border-t pt-1.5 mt-1.5">
-                    <span className="text-muted-foreground">Requested For:</span>
-                    <span className="font-semibold text-primary">{targetRequesterName}</span>
-                  </div>
-                </div>
-
-                {/* Form Inputs */}
-                <div className="space-y-3 pt-1">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="recipient-select" className="text-xs font-semibold">
-                      Who Received the Funds / Stock Items? *
-                    </Label>
-                    <Select value={recipientUserId} onValueChange={setRecipientUserId}>
-                      <SelectTrigger id="recipient-select" className="h-9 text-xs">
-                        <SelectValue placeholder="Select staff member..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {users.map((u) => (
-                          <SelectItem key={u.id} value={u.id} className="text-xs">
-                            {u.name} {u.department ? `(${u.department})` : ""}
-                            {u.id === expenseToConfirmRecipient.requestedById ? " — (Requester)" : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="recipient-date" className="text-xs font-semibold">
-                        Date Received *
-                      </Label>
-                      <Input
-                        id="recipient-date"
-                        type="date"
-                        className="h-9 text-xs"
-                        value={recipientDate}
-                        onChange={(e) => setRecipientDate(e.target.value)}
-                      />
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-muted-foreground">Description:</span>
+                      <span className="font-medium text-foreground text-right truncate max-w-[220px]">
+                        {expenseToConfirmRecipient.description || "Fast Request"}
+                      </span>
                     </div>
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-muted-foreground">Type:</span>
+                      <span className="font-medium text-foreground">
+                        {isFromStock ? "From Stock (Physical Items)" : (isForStock ? "For Stock (Restocking)" : "General Expense")}
+                      </span>
+                    </div>
+                    {!isFromStock && total > 0 && (
+                      <div className="flex justify-between items-baseline gap-2">
+                        <span className="text-muted-foreground">Disbursed Amount:</span>
+                        <span className="font-bold text-emerald-700 text-sm">
+                          {appSym} {total.toLocaleString()}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-baseline gap-2 border-t pt-1.5 mt-1.5">
+                      <span className="text-muted-foreground">{isForStock ? "Purchased By:" : "Requested For:"}</span>
+                      <span className="font-semibold text-primary">{targetRequesterName}</span>
+                    </div>
+                  </div>
+
+                  {/* Form Inputs */}
+                  <div className="space-y-3 pt-1">
                     <div className="space-y-1.5">
-                      <Label htmlFor="recipient-channel" className="text-xs font-semibold">
-                        Channel / Method
+                      <Label htmlFor="recipient-select" className="text-xs font-semibold">
+                        {isForStock ? "Staff Who Received Funds & Bought Goods *" : "Who Received the Funds / Stock Items? *"}
                       </Label>
-                      <Select value={recipientChannel} onValueChange={setRecipientChannel}>
-                        <SelectTrigger id="recipient-channel" className="h-9 text-xs">
-                          <SelectValue placeholder="Method" />
+                      <Select value={recipientUserId} onValueChange={setRecipientUserId}>
+                        <SelectTrigger id="recipient-select" className="h-9 text-xs">
+                          <SelectValue placeholder="Select staff member..." />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Bank Transfer" className="text-xs">Bank Transfer</SelectItem>
-                          <SelectItem value="Cash in Hand" className="text-xs">Cash in Hand</SelectItem>
-                          <SelectItem value="Petty Cash" className="text-xs">Petty Cash</SelectItem>
-                          <SelectItem value="Physical Store Issuance" className="text-xs">Physical Store Issuance</SelectItem>
-                          <SelectItem value="Cheque" className="text-xs">Cheque</SelectItem>
+                          {users.map((u) => (
+                            <SelectItem key={u.id} value={u.id} className="text-xs">
+                              {u.name} {u.department ? `(${u.department})` : ""}
+                              {u.id === expenseToConfirmRecipient.requestedById ? " — (Requester)" : ""}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="recipient-note" className="text-xs font-semibold">
-                      Remarks / Handover Note (Optional)
-                    </Label>
-                    <Input
-                      id="recipient-note"
-                      placeholder="e.g. Collected at front desk / direct transfer to account"
-                      className="h-9 text-xs"
-                      value={recipientNote}
-                      onChange={(e) => setRecipientNote(e.target.value)}
-                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="recipient-date" className="text-xs font-semibold">
+                          Date Received *
+                        </Label>
+                        <Input
+                          id="recipient-date"
+                          type="date"
+                          className="h-9 text-xs"
+                          value={recipientDate}
+                          onChange={(e) => setRecipientDate(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="recipient-channel" className="text-xs font-semibold">
+                          Channel / Method
+                        </Label>
+                        <Select value={recipientChannel} onValueChange={setRecipientChannel}>
+                          <SelectTrigger id="recipient-channel" className="h-9 text-xs">
+                            <SelectValue placeholder="Method" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Bank Transfer" className="text-xs">Bank Transfer</SelectItem>
+                            <SelectItem value="Cash in Hand" className="text-xs">Cash in Hand</SelectItem>
+                            <SelectItem value="Petty Cash" className="text-xs">Petty Cash</SelectItem>
+                            <SelectItem value="Physical Store Issuance" className="text-xs">Physical Store Issuance</SelectItem>
+                            <SelectItem value="Cheque" className="text-xs">Cheque</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="recipient-note" className="text-xs font-semibold">
+                        Remarks / Handover Note (Optional)
+                      </Label>
+                      <Input
+                        id="recipient-note"
+                        placeholder={isForStock ? "e.g. Purchased from market" : "e.g. Collected at front desk / direct transfer to account"}
+                        className="h-9 text-xs"
+                        value={recipientNote}
+                        onChange={(e) => setRecipientNote(e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
+
+                <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setIsConfirmRecipientModalOpen(false)} disabled={isConfirmingRecipient}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                    onClick={handleSaveConfirmRecipient}
+                    disabled={isConfirmingRecipient}
+                  >
+                    {isConfirmingRecipient ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Confirming...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{isForStock ? "Confirm Purchase & Ready for Intake" : "Confirm Receipt & Complete"}</span>
+                      </>
+                    )}
+                  </Button>
+                </DialogFooter>
+              </>
             );
           })()}
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" size="sm" onClick={() => setIsConfirmRecipientModalOpen(false)} disabled={isConfirmingRecipient}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              onClick={handleSaveConfirmRecipient}
-              disabled={isConfirmingRecipient}
-            >
-              {isConfirmingRecipient ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Confirming...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Confirm Receipt & Complete</span>
-                </>
-              )}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -9389,15 +9648,18 @@ export function AccountantWorkflowDesk() {
       {/* ========================================================================= */}
       {/* DIALOG: RECORD BOSS VERBAL APPROVAL (FOR REQUISITIONS & PART PAYMENTS)     */}
       {/* ========================================================================= */}
-      <Dialog open={isVerbalApprovalModalOpen} onOpenChange={setIsVerbalApprovalModalOpen}>
+      {/* ========================================================================= */}
+      {/* DIALOG: PHASE 1 - ADMIN APPROVAL MODAL                                    */}
+      {/* ========================================================================= */}
+      <Dialog open={isApprovalModalOpen} onOpenChange={setIsApprovalModalOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
               <UserCheck className="h-5 w-5 text-amber-600" />
-              Record Admin Approval & Fulfill Request
+              Phase 1: Admin / Boss Approval
             </DialogTitle>
             <DialogDescription>
-              Record the approval given by admin for this verbal request, specify approved installment, and fulfill payment.
+              Record administrative authorization for this request. Once approved, market pricing can be confirmed and funds disbursed.
             </DialogDescription>
           </DialogHeader>
 
@@ -9412,255 +9674,273 @@ export function AccountantWorkflowDesk() {
               );
             const total =
               expenseToApprove.totalCost || (expenseToApprove.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-            const alreadyPaid = (expenseToApprove.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-            const currentBal = Math.max(0, total - alreadyPaid);
-            const disbAmt = Number(verbalApprovedAmount) || 0;
-            const projectedRemaining = Math.max(0, currentBal - disbAmt);
-            const isFull = disbAmt > 0 && projectedRemaining === 0;
-
-            const appCurr = expenseToApprove.currency || (expenseToApprove.jobOrderId ? jobOrders.find((j) => j.id === expenseToAppOrderId(expenseToApprove.jobOrderId))?.currency : undefined) || currency || "NGN";
-            const appRate = expenseToApprove.exchangeRate || (expenseToApprove.jobOrderId ? jobOrders.find((j) => j.id === expenseToAppOrderId(expenseToApprove.jobOrderId))?.exchangeRate : undefined) || (exchangeRates && exchangeRates[appCurr]) || 1;
-            const isForeign = appCurr !== currency;
+            const appCurr = expenseToApprove.currency || currency || "NGN";
             const appSym = getCurrencySymbol(appCurr);
-            const baseSym = getCurrencySymbol(currency);
-            const convTotal = convertToBaseCurrency(total, appCurr, currency, exchangeRates, appRate);
-            const convPaid = convertToBaseCurrency(alreadyPaid, appCurr, currency, exchangeRates, appRate);
-            const convBal = convertToBaseCurrency(currentBal, appCurr, currency, exchangeRates, appRate);
-            const convRemaining = convertToBaseCurrency(projectedRemaining, appCurr, currency, exchangeRates, appRate);
-            const convDisb = convertToBaseCurrency(disbAmt, appCurr, currency, exchangeRates, appRate);
-
-            function expenseToAppOrderId(jobId?: string) {
-              return jobId;
-            }
 
             return (
-              <div className="flex flex-col gap-3 py-2">
-                <div className="p-3 bg-muted/40 rounded-lg text-xs space-y-1.5 border">
+              <div className="flex flex-col gap-3 py-2 text-xs">
+                {/* Request Overview */}
+                <div className="p-3 bg-muted/40 rounded-lg space-y-1.5 border">
                   <div className="flex justify-between font-semibold items-baseline gap-2">
                     <span>PO #{expenseToApprove.purchaseOrderNumber || expenseToApprove.id.substring(0, 8)}</span>
-                    <div className="text-right">
-                      <span className="text-rose-600 font-bold">{isFromStock ? "—" : `${appSym} ${total.toLocaleString()}`}</span>
-                      {!isFromStock && isForeign && (
-                        <div className="text-[10px] text-muted-foreground font-normal">
-                          ≈ {baseSym} {convTotal.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </div>
-                      )}
-                    </div>
+                    <Badge variant="outline" className={cn(
+                      isFromStock ? "bg-blue-50 text-blue-700 border-blue-200" : isForStock ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-purple-50 text-purple-700 border-purple-200"
+                    )}>
+                      {isFromStock ? "From Stock (Store Requisition)" : isForStock ? "For Stock (Restocking)" : "General Expense"}
+                    </Badge>
                   </div>
-                  <div className="text-muted-foreground">Vendor: {isFromStock ? "—" : (expenseToApprove.vendorName || "Various")}</div>
-                  {(() => {
-                    const reqUser = users.find((u) => u.id === expenseToApprove.requestedById)?.name || (expenseToApprove as any).requesterName || "Staff";
-                    const creatorUser = expenseToApprove.createdBy ? users.find((u) => u.id === expenseToApprove.createdBy)?.name : null;
-                    const isBehalf = Boolean(creatorUser && expenseToApprove.createdBy && expenseToApprove.createdBy !== expenseToApprove.requestedById && creatorUser.toLowerCase() !== reqUser.toLowerCase());
-                    return (
-                      <div className="text-muted-foreground">
-                        <span className="font-medium text-foreground">Requested For:</span> {reqUser}
-                        {isBehalf && <span className="italic"> (Requested on behalf by {creatorUser})</span>}
-                      </div>
-                    );
-                  })()}
-                  <div className="truncate text-muted-foreground">
-                    {expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "")?.replace("[FAST REQUEST PARTIALLY FULFILLED]", "")}
+                  <div className="text-muted-foreground">{expenseToApprove.description}</div>
+                  <div className="flex justify-between items-baseline pt-1 border-t text-[11px]">
+                    <span className="text-muted-foreground">Estimated / Quoted Cost:</span>
+                    <span className="font-semibold text-foreground">
+                      {isFromStock ? "Store Material (₦0.00 cash)" : total > 0 ? `${appSym} ${total.toLocaleString()}` : "Not yet determined (Sourcing price)"}
+                    </span>
                   </div>
-
-                  {!isFromStock && (
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t mt-1 font-mono text-[11px]">
-                      <div>
-                        <span className="text-muted-foreground block text-[10px]">Total Request:</span>
-                        <span className="font-bold">{appSym} {total.toLocaleString()}</span>
-                        {isForeign && (
-                          <div className="text-[9px] text-muted-foreground font-normal">
-                            ≈ {baseSym} {convTotal.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block text-[10px]">Already Paid:</span>
-                        <span className="font-bold text-emerald-600">{appSym} {alreadyPaid.toLocaleString()}</span>
-                        {isForeign && alreadyPaid > 0 && (
-                          <div className="text-[9px] text-emerald-600/80 font-normal">
-                            ≈ {baseSym} {convPaid.baseAmount.toLocaleString()}
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block text-[10px]">Remaining Bal:</span>
-                        <span className="font-bold text-rose-600">{appSym} {currentBal.toLocaleString()}</span>
-                        {isForeign && (
-                          <div className="text-[9px] text-rose-600/80 font-normal">
-                            ≈ {baseSym} {convBal.baseAmount.toLocaleString()}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
-                {isFromStock ? (
-                  <div className="p-3 rounded-lg border bg-emerald-500/10 border-emerald-300 text-emerald-900 dark:text-emerald-300 text-xs">
-                    <div className="font-semibold flex items-center gap-1.5">
-                      <Store className="h-4 w-4 text-emerald-600" />
-                      Stock Issue Request Approval
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed">
-                      This request is for items issued directly from stock/inventory without vendor payment. Approving will authorize the release of items from stock.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div>
-                      <Label htmlFor="verbal-approved-amount" className="text-xs font-semibold text-amber-900 dark:text-amber-300">
-                        Amount Approved & Disbursed Now ({appSym}) *
-                      </Label>
-                      <Input
-                        id="verbal-approved-amount"
-                        type="number"
-                        value={verbalApprovedAmount}
-                        onChange={(e) => setVerbalApprovedAmount(e.target.value === "" ? "" : parseFloat(e.target.value))}
-                        className="mt-1 font-bold text-base"
-                        placeholder="Enter approved amount..."
-                      />
-                      {isForeign && disbAmt > 0 && (
-                        <p className="text-xs text-muted-foreground font-medium mt-1">
-                          ≈ {baseSym} {convDisb.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Base Equivalent)
-                        </p>
-                      )}
-                    </div>
-
-                    {disbAmt > 0 && (
-                      <div className={cn(
-                        "p-2.5 rounded-lg border text-xs leading-relaxed",
-                        isFull
-                          ? "bg-emerald-500/10 border-emerald-300 text-emerald-900 dark:text-emerald-300"
-                          : "bg-amber-500/10 border-amber-300 text-amber-900 dark:text-amber-300"
-                      )}>
-                        <div className="font-semibold flex items-center gap-1.5">
-                          {isFull ? <CheckCircle className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-amber-600" />}
-                          {isFull ? "Full Disbursal & Settlement" : "Part Disbursal Approval"}
-                        </div>
-                        <p className="mt-0.5 text-[11px]">
-                          {isFull
-                            ? "This disbursal completely settles the requisition. It will be marked Fully Paid and start the 48-Hour Auto-Vanish countdown."
-                            : `A remaining balance of ${appSym} ${projectedRemaining.toLocaleString()}${isForeign ? ` (≈ ${baseSym} ${convRemaining.baseAmount.toLocaleString()})` : ""} will remain undisbursed. This request will STAY ACTIVE on your desk until fully paid.`
-                          }
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
-
+                {/* Approver Selection */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="verbal-approver" className="text-xs font-semibold text-amber-900 dark:text-amber-300">
-                    Admin / Authority Who Approved *
-                  </Label>
-                  <Select
-                    value={verbalApproverId}
-                    onValueChange={setVerbalApproverId}
-                  >
-                    <SelectTrigger id="verbal-approver" className="h-9 text-xs">
-                      <SelectValue placeholder="Select Authority..." />
+                  <Label className="text-xs font-semibold">Authorizing Manager / Admin *</Label>
+                  <Select value={approvalApproverId} onValueChange={setApprovalApproverId}>
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Select approver..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {users.map((u) => (
+                      {managerUsers.map((u) => (
                         <SelectItem key={u.id} value={u.id} className="text-xs">
                           {u.name} {u.department ? `(${u.department})` : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-[11px] text-muted-foreground">
-                    Document will be stamped: <strong>Approved by: {users.find((u) => u.id === verbalApproverId)?.name || "Selected Person"} (Verbal Request)</strong>.
-                  </p>
                 </div>
 
-                {!isFromStock && (
-                  <>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="verbal-date" className="text-xs">Fulfillment Date</Label>
-                        <Input
-                          id="verbal-date"
-                          type="date"
-                          value={verbalDisbursalDate}
-                          onChange={(e) => setVerbalDisbursalDate(e.target.value)}
-                          className="h-9 text-xs"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="verbal-method" className="text-xs">Payment Method</Label>
-                        <Select value={verbalDisbursalMethod} onValueChange={setVerbalDisbursalMethod}>
-                          <SelectTrigger id="verbal-method" className="h-9 text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                            <SelectItem value="Cash">Cash (Petty Cash)</SelectItem>
-                            <SelectItem value="Operations Account">Operations Float</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-
-                    <div className="p-3 bg-muted/30 rounded-lg space-y-2 border">
-                      <Label className="text-xs font-semibold text-muted-foreground">Automated Postings:</Label>
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          id="verbal-post-ledger"
-                          checked={verbalPostToLedger}
-                          onCheckedChange={(c) => setVerbalPostToLedger(!!c)}
-                        />
-                        <label htmlFor="verbal-post-ledger" className="text-xs cursor-pointer">
-                          Auto-post to General Journal Ledger ({appSym} {disbAmt.toLocaleString()}{isForeign ? ` ≈ ${baseSym} ${convDisb.baseAmount.toLocaleString()}` : ""})
-                        </label>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          id="verbal-post-ops"
-                          checked={verbalPostToOps}
-                          onCheckedChange={(c) => setVerbalPostToOps(!!c)}
-                        />
-                        <label htmlFor="verbal-post-ops" className="text-xs cursor-pointer">
-                          Auto-post to Operations Account ({appSym} {disbAmt.toLocaleString()}{isForeign ? ` ≈ ${baseSym} ${convDisb.baseAmount.toLocaleString()}` : ""})
-                        </label>
-                      </div>
-                    </div>
-                  </>
-                )}
+                {/* Directive / Notes */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Approval Directive / Note (Optional)</Label>
+                  <Input
+                    placeholder="e.g. Approved to source price and submit for disbursal"
+                    value={approvalDirective}
+                    onChange={(e) => setApprovalDirective(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {isFromStock
+                      ? "Approving this store request immediately enables warehouse issuance in Stock In & Stock Out."
+                      : "Approving moves this request to Phase 2 (Awaiting Disbursal) where actual market prices can be entered."}
+                  </p>
+                </div>
               </div>
             );
           })()}
 
           <DialogFooter className="pt-2 border-t">
-            <Button variant="outline" onClick={() => setIsVerbalApprovalModalOpen(false)}>
+            <Button variant="outline" size="sm" onClick={() => setIsApprovalModalOpen(false)}>
               Cancel
             </Button>
             <Button
-              onClick={handleGrantVerbalApproval}
-              disabled={isApprovingVerbal}
+              size="sm"
+              onClick={handleGrantAdminApproval}
+              disabled={isApprovingAdmin || !approvalApproverId}
+              className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              {isApprovingAdmin ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              <span>Confirm Admin Approval</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: PHASE 2 - FUND DISBURSAL MODAL                                    */}
+      {/* ========================================================================= */}
+      <Dialog open={isDisbursalModalOpen} onOpenChange={setIsDisbursalModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <Coins className="h-5 w-5 text-emerald-600" />
+              Phase 2: Pricing Confirmation & Fund Disbursal
+            </DialogTitle>
+            <DialogDescription>
+              Confirm actual market pricing, specify the amount to disburse now, and release funds from cash/bank.
+            </DialogDescription>
+          </DialogHeader>
+
+          {expenseToDisburse && (() => {
+            const appCurr = expenseToDisburse.currency || currency || "NGN";
+            const appSym = getCurrencySymbol(appCurr);
+            const isForStock =
+              expenseToDisburse.requestAssociation === "FOR_STOCK" ||
+              (!expenseToDisburse.requestAssociation && (expenseToDisburse.jobOrderId === "FOR_STOCK" || Boolean(expenseToDisburse.isPurchaseForStock)));
+
+            const alreadyPaid = (expenseToDisburse.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            const enteredDisbAmt = Number(disbursalAmount) || 0;
+
+            const itemsTotal = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+            const effectiveTotal = itemsTotal > 0 ? itemsTotal : disbursalDirectTotal;
+            const balanceRemaining = Math.max(0, effectiveTotal - (alreadyPaid + enteredDisbAmt));
+
+            return (
+              <div className="flex flex-col gap-3 py-2 text-xs">
+                {/* Summary Info */}
+                <div className="p-3 bg-muted/40 rounded-lg space-y-1.5 border">
+                  <div className="flex justify-between font-semibold items-baseline gap-2">
+                    <span>PO #{expenseToDisburse.purchaseOrderNumber || expenseToDisburse.id.substring(0, 8)}</span>
+                    <span className="font-mono text-emerald-700 font-bold">
+                      Total: {appSym} {effectiveTotal.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground">{expenseToDisburse.description}</div>
+                  {alreadyPaid > 0 && (
+                    <div className="flex justify-between text-[11px] text-muted-foreground pt-1 border-t">
+                      <span>Already Disbursed:</span>
+                      <span className="font-mono text-foreground font-semibold">{appSym} {alreadyPaid.toLocaleString()}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Confirmed Pricing / Items Editor */}
+                <div className="space-y-1.5 border rounded-lg p-2.5 bg-background">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span>Confirmed Market Pricing</span>
+                    <span className="text-[11px] text-muted-foreground">Adjust unit prices or total if sourced from market</span>
+                  </div>
+
+                  {disbursalItems.length > 0 ? (
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {disbursalItems.map((item, idx) => (
+                        <div key={item.id || idx} className="flex items-center gap-2 p-1.5 bg-muted/20 rounded border">
+                          <span className="flex-1 font-medium truncate">{item.name}</span>
+                          <span className="text-muted-foreground">x{item.quantity}</span>
+                          <div className="flex items-center gap-1 w-28">
+                            <span className="text-[10px] text-muted-foreground">{appSym}</span>
+                            <Input
+                              type="number"
+                              min="0"
+                              value={item.price ?? ""}
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 0;
+                                const updated = [...disbursalItems];
+                                updated[idx] = { ...updated[idx], price: val };
+                                setDisbursalItems(updated);
+                                const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                                setDisbursalDirectTotal(newSum);
+                                setDisbursalAmount(newSum);
+                              }}
+                              className="h-7 text-xs font-mono"
+                              placeholder="Unit price"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <Label className="text-[11px]">Confirmed Total Amount ({appSym})</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={disbursalDirectTotal || ""}
+                        onChange={(e) => {
+                          const val = Number(e.target.value) || 0;
+                          setDisbursalDirectTotal(val);
+                          setDisbursalAmount(val);
+                        }}
+                        className="h-8 text-xs font-mono"
+                        placeholder="Enter confirmed total cost"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Disbursement Details */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Amount to Disburse Now ({appSym}) *</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={disbursalAmount}
+                      onChange={(e) => setDisbursalAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                      className="h-9 text-xs font-bold font-mono text-emerald-700"
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Payment Method</Label>
+                    <Select value={disbursalMethod} onValueChange={setDisbursalMethod}>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                        <SelectItem value="Cash">Cash (Petty Cash)</SelectItem>
+                        <SelectItem value="Operations Account">Operations Float</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Disbursal Date</Label>
+                    <Input
+                      type="date"
+                      value={disbursalDate}
+                      onChange={(e) => setDisbursalDate(e.target.value)}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <div className="text-[11px] p-2 bg-muted/40 rounded border flex items-center justify-between">
+                      <span className="text-muted-foreground">Remaining Bal:</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {appSym} {balanceRemaining.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Automated Postings */}
+                <div className="p-2.5 bg-muted/30 rounded-lg space-y-1.5 border">
+                  <Label className="text-[11px] font-semibold text-muted-foreground">Automated Postings:</Label>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="disbursal-post-ledger"
+                      checked={disbursalPostToLedger}
+                      onCheckedChange={(c) => setDisbursalPostToLedger(!!c)}
+                    />
+                    <label htmlFor="disbursal-post-ledger" className="text-xs cursor-pointer">
+                      Auto-post to General Journal Ledger ({appSym} {enteredDisbAmt.toLocaleString()})
+                    </label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="disbursal-post-ops"
+                      checked={disbursalPostToOps}
+                      onCheckedChange={(c) => setDisbursalPostToOps(!!c)}
+                    />
+                    <label htmlFor="disbursal-post-ops" className="text-xs cursor-pointer">
+                      Auto-post to Operations Account ({appSym} {enteredDisbAmt.toLocaleString()})
+                    </label>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="pt-2 border-t">
+            <Button variant="outline" size="sm" onClick={() => setIsDisbursalModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleGrantDisbursal}
+              disabled={isDisbursing || !disbursalAmount || Number(disbursalAmount) <= 0}
               className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
             >
-              {isApprovingVerbal ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              {isApprovingVerbal
-                ? "Fulfilling..."
-                : (() => {
-                    const isForStockApprove =
-                      expenseToApprove?.requestAssociation === "FOR_STOCK" ||
-                      (!expenseToApprove?.requestAssociation && (expenseToApprove?.jobOrderId === "FOR_STOCK" || Boolean(expenseToApprove?.isPurchaseForStock)));
-                    const isFromStockApprove =
-                      !isForStockApprove && (
-                        expenseToApprove?.requestAssociation === "FROM_STOCK" ||
-                        (!expenseToApprove?.requestAssociation && (expenseToApprove?.jobOrderId === "FROM_STOCK" || Boolean(expenseToApprove?.isStockRequisition)))
-                      );
-                    if (isFromStockApprove) {
-                      return "Confirm Stock Issue Approval";
-                    }
-                    const total =
-                      expenseToApprove?.totalCost || (expenseToApprove?.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-                    const alreadyPaid = (expenseToApprove?.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-                    const currentBal = Math.max(0, (total || 0) - alreadyPaid);
-                    const disbAmt = Number(verbalApprovedAmount) || 0;
-                    return disbAmt >= currentBal && currentBal > 0 ? "Confirm Full Settlement" : "Confirm & Disburse Payment";
-                  })()}
+              {isDisbursing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Coins className="h-4 w-4" />}
+              <span>Confirm & Disburse Funds</span>
             </Button>
           </DialogFooter>
         </DialogContent>

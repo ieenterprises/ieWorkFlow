@@ -206,9 +206,16 @@ export default function StockInAndStockOutPage() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, localRemovedIds]);
 
+  const isPurchasedForStock = (r: Request) =>
+    Boolean(r.isPurchased || r.receivedByName || (r.payments && r.payments.length > 0));
+
   const pendingForStockRequests = useMemo(() => {
     return allForStockRequests.filter(
-      (r) => r.status === "Pending" || r.status === "For Review"
+      (r) =>
+        !r.isMovedToInventory &&
+        (r.status === "Pending" ||
+          r.status === "For Review" ||
+          (r.status === "Approved" && !isPurchasedForStock(r)))
     );
   }, [allForStockRequests]);
 
@@ -220,7 +227,7 @@ export default function StockInAndStockOutPage() {
 
   const approvedForStockAwaiting = useMemo(() => {
     return allForStockRequests.filter(
-      (r) => r.status === "Approved" && !r.isMovedToInventory
+      (r) => r.status === "Approved" && !r.isMovedToInventory && isPurchasedForStock(r)
     );
   }, [allForStockRequests]);
 
@@ -520,6 +527,14 @@ export default function StockInAndStockOutPage() {
       toast({
         title: "Approval Required",
         description: "This restock requisition is pending approval. It must be approved before warehouse intake can be completed.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!isPurchasedForStock(req)) {
+      toast({
+        title: "Goods Not Yet Purchased",
+        description: "Funds must be disbursed and goods purchased on the Accountant Workflow Desk before physical intake into warehouse store.",
         variant: "destructive",
       });
       return;
@@ -1414,9 +1429,15 @@ export default function StockInAndStockOutPage() {
                                 )}
                               </div>
                             ) : req.status === "Approved" ? (
-                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 gap-1 text-[11px]">
-                                <PackagePlus className="w-3 h-3" /> Approved (Ready)
-                              </Badge>
+                              isPurchasedForStock(req) ? (
+                                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 gap-1 text-[11px]">
+                                  <PackagePlus className="w-3 h-3" /> Approved (Ready)
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-[11px]">
+                                  <Clock className="w-3 h-3 mr-1" /> Awaiting Goods Purchase
+                                </Badge>
+                              )
                             ) : (
                               <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[11px]">
                                 <Clock className="w-3 h-3 mr-1" /> Pending Approval
@@ -1427,15 +1448,27 @@ export default function StockInAndStockOutPage() {
                             <div className="flex items-center justify-end gap-1.5">
                               {!isAlreadyStocked && (
                                 req.status === "Approved" ? (
-                                  <Button
-                                    size="sm"
-                                    onClick={() => handleOpenStockInDialog(req)}
-                                    className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
-                                    disabled={!canProcessStockMovement}
-                                    title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Stock In"}
-                                  >
-                                    <Warehouse className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Stock In</span>
-                                  </Button>
+                                  isPurchasedForStock(req) ? (
+                                    <Button
+                                      size="sm"
+                                      onClick={() => handleOpenStockInDialog(req)}
+                                      className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
+                                      disabled={!canProcessStockMovement}
+                                      title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Stock In"}
+                                    >
+                                      <Warehouse className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Stock In</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs gap-0 lg:gap-1.5 opacity-60 cursor-not-allowed text-muted-foreground border-dashed"
+                                      disabled
+                                      title="Funds must be disbursed and goods purchased on Accountant Desk before warehouse intake"
+                                    >
+                                      <Clock className="w-3.5 h-3.5 text-purple-600" /> <span className="hidden lg:inline">Awaiting Goods Purchase</span>
+                                    </Button>
+                                  )
                                 ) : (
                                   <Button
                                     size="sm"

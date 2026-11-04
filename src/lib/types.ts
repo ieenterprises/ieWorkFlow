@@ -638,6 +638,8 @@ export type Request = {
     receiptNote?: string;
     receiptChannel?: string;
     isReceived?: boolean;
+    isDisbursed?: boolean;
+    isPurchased?: boolean;
     issuedByName?: string;
     issuedById?: string;
     isMerged?: boolean;
