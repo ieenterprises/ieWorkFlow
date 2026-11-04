@@ -479,7 +479,8 @@ export default function RequisitionsPage() {
         finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
 
         if (!isDirectAmount && loggedInUser?.businessId) {
-          const defaultCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+          const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+          const targetCatId = uncategorizedCat?.id || 'uncategorized';
           for (let i = 0; i < finalItems.length; i++) {
             const it = finalItems[i];
             if (!it.inventoryItemId) {
@@ -495,7 +496,7 @@ export default function RequisitionsPage() {
                     name: it.name.trim(),
                     quantity: 0,
                     price: it.price || 0,
-                    inventoryCategoryId: defaultCatId,
+                    inventoryCategoryId: targetCatId,
                     businessId: loggedInUser.businessId,
                     createdAt: new Date().toISOString(),
                     isNonCurrentAsset: false,
@@ -527,6 +528,40 @@ export default function RequisitionsPage() {
         const calculatedItemsTotal = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
         const discountAmt = editingRequisition.discount || (editingRequisition.discountPercentage ? (calculatedItemsTotal * editingRequisition.discountPercentage) / 100 : 0);
         finalTotalCost = Math.max(0, calculatedItemsTotal - discountAmt);
+
+        if (isForStock && !isDirectAmount && loggedInUser?.businessId) {
+          const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+          const targetCatId = uncategorizedCat?.id || 'uncategorized';
+          for (let i = 0; i < finalItems.length; i++) {
+            const it = finalItems[i];
+            if (!it.inventoryItemId) {
+              const normName = (it.name || "").trim().toLowerCase();
+              const matched = inventory.find(
+                inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+              );
+              if (matched) {
+                finalItems[i] = { ...it, inventoryItemId: matched.id };
+              } else if (normName) {
+                try {
+                  const newInvRef = await addDoc(collection(db, "inventory"), {
+                    name: it.name.trim(),
+                    quantity: 0,
+                    price: it.price || 0,
+                    inventoryCategoryId: targetCatId,
+                    businessId: loggedInUser.businessId,
+                    createdAt: new Date().toISOString(),
+                    isNonCurrentAsset: false,
+                    imageUrl: null,
+                    invoicePath: null,
+                  });
+                  finalItems[i] = { ...it, inventoryItemId: newInvRef.id };
+                } catch (err) {
+                  console.error("Error auto-registering item into inventory:", err);
+                }
+              }
+            }
+          }
+        }
     }
     
     const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);

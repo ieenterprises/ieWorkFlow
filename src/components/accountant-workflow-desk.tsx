@@ -2313,8 +2313,9 @@ export function AccountantWorkflowDesk() {
           ]
         : expenseItems;
 
-      if (isFromStock && !expenseIsDirectAmount && loggedInUser?.businessId) {
-        const defaultCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+      if ((isFromStock || isForStock) && !expenseIsDirectAmount && loggedInUser?.businessId) {
+        const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+        const targetCatId = uncategorizedCat?.id || 'uncategorized';
         for (let i = 0; i < formattedItems.length; i++) {
           const it = formattedItems[i];
           if (!it.inventoryItemId) {
@@ -2330,7 +2331,7 @@ export function AccountantWorkflowDesk() {
                   name: it.name.trim(),
                   quantity: 0,
                   price: it.price || 0,
-                  inventoryCategoryId: defaultCatId,
+                  inventoryCategoryId: targetCatId,
                   businessId: loggedInUser.businessId,
                   createdAt: new Date().toISOString(),
                   isNonCurrentAsset: false,

@@ -801,7 +801,8 @@ export default function StockInAndStockOutPage() {
         transaction.update(requestRef, updatePayload);
 
         // Update Inventory (Allow negative deficit stock if physical store had stock that was unrecorded)
-        const defaultInvCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+        const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+        const defaultInvCatId = uncategorizedCat?.id || "uncategorized";
         for (const item of updatedItems) {
           const invInfo = inventoryRefs[item.id];
           if (invInfo && item.utilizedQuantity! > 0) {
@@ -1072,7 +1073,8 @@ export default function StockInAndStockOutPage() {
 
         // Deduct inventory
         if (!isDirectAmount) {
-          const defaultInvCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+          const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+          const defaultInvCatId = uncategorizedCat?.id || "uncategorized";
           for (const item of newIssuanceItems) {
             const invInfo = inventoryRefs[item.id];
             if (invInfo) {

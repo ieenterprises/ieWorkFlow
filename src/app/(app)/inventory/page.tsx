@@ -116,11 +116,13 @@ const InventoryTable = ({
     onGenerateRestock,
     onToggleAssetType,
     isFixedAssetView,
-    isOutOfStock 
+    isOutOfStock,
+    categories = []
 }: { 
     items: InventoryItem[], 
     currency: string, 
     exchangeRates?: Record<string, number>,
+    categories?: InventoryCategory[],
     selectedItems: Set<string>,
     onSelectionChange: (id: string, isSelected: boolean) => void,
     onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
@@ -181,12 +183,19 @@ const InventoryTable = ({
                         </Avatar>
                     </TableCell>
                     <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                            <span>{item.name}</span>
-                            {isFixedAssetView && (
-                                <Badge variant="secondary" className="text-[10px] bg-indigo-100 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200">
-                                    Fixed Asset
-                                </Badge>
+                        <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-2">
+                                <span>{item.name}</span>
+                                {isFixedAssetView && (
+                                    <Badge variant="secondary" className="text-[10px] bg-indigo-100 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200">
+                                        Fixed Asset
+                                    </Badge>
+                                )}
+                            </div>
+                            {categories && categories.length > 0 && (
+                                <span className="text-[11px] text-muted-foreground font-normal">
+                                    {categories.find(c => c.id === item.inventoryCategoryId)?.name || "Uncategorized"}
+                                </span>
                             )}
                         </div>
                     </TableCell>
@@ -380,7 +389,7 @@ const InventoryGrid = ({
                                             aria-label={`Select ${item.name}`}
                                         />
                                         <span className="text-[11px] font-medium text-muted-foreground truncate max-w-[110px] bg-muted/60 px-2 py-0.5 rounded-md">
-                                            {cat?.name || "General"}
+                                            {cat?.name || "Uncategorized"}
                                         </span>
                                     </div>
                                     <Badge
@@ -665,6 +674,8 @@ export default function InventoryPage() {
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [outOfStockActiveTab, setOutOfStockActiveTab] = useState<string>("all");
+  const [outOfStockSearchTerm, setOutOfStockSearchTerm] = useState<string>("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   useEffect(() => {
@@ -1083,19 +1094,40 @@ export default function InventoryPage() {
     handleOpenCreateRequisition(deficits, "FOR_STOCK");
   };
 
+  const isItemUncategorized = useCallback((item: InventoryItem) => {
+    if (!item.inventoryCategoryId) return true;
+    const catId = item.inventoryCategoryId.trim().toLowerCase();
+    if (catId === "" || catId === "uncategorized" || catId === "null" || catId === "undefined" || catId === "general") return true;
+    return !storeCategories.some(c => c.id === item.inventoryCategoryId && c.id !== "uncategorized" && c.name.toLowerCase() !== "uncategorized");
+  }, [storeCategories]);
+
+  const uncategorizedOutOfStockCount = useMemo(() => {
+    return outOfStockItems.filter(isItemUncategorized).length;
+  }, [outOfStockItems, isItemUncategorized]);
+
   const filteredInStockItems = useMemo(() => {
-    return inStockItems.filter(item => 
-        (!activeTab || item.inventoryCategoryId === activeTab) &&
-        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  }, [inStockItems, searchTerm, activeTab]);
+    return inStockItems.filter(item => {
+      if (searchTerm && !item.name.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+      if (!activeTab) return true;
+      if (activeTab === "uncategorized") return isItemUncategorized(item);
+      return !isItemUncategorized(item) && item.inventoryCategoryId === activeTab;
+    });
+  }, [inStockItems, searchTerm, activeTab, isItemUncategorized]);
 
   const filteredOutOfStockItems = useMemo(() => {
-    return outOfStockItems.filter(item => 
-        (!activeTab || item.inventoryCategoryId === activeTab) &&
-        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  }, [outOfStockItems, searchTerm, activeTab]);
+    return outOfStockItems.filter(item => {
+      if (outOfStockSearchTerm && !item.name.toLowerCase().includes(outOfStockSearchTerm.toLowerCase())) {
+        return false;
+      }
+      if (outOfStockActiveTab === "all") {
+        return true;
+      }
+      if (outOfStockActiveTab === "uncategorized") {
+        return isItemUncategorized(item);
+      }
+      return !isItemUncategorized(item) && item.inventoryCategoryId === outOfStockActiveTab;
+    });
+  }, [outOfStockItems, outOfStockSearchTerm, outOfStockActiveTab, isItemUncategorized]);
 
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
@@ -1971,7 +2003,8 @@ export default function InventoryPage() {
       finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
 
       if (!reqIsDirectAmount && loggedInUser?.businessId) {
-        const defaultCatId = storeCategories[0]?.id || inventoryCategories[0]?.id || "";
+        const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+        const targetCatId = uncategorizedCat?.id || 'uncategorized';
         for (let i = 0; i < finalItems.length; i++) {
           const it = finalItems[i];
           if (!it.inventoryItemId) {
@@ -1987,7 +2020,7 @@ export default function InventoryPage() {
                   name: it.name.trim(),
                   quantity: 0,
                   price: it.price || 0,
-                  inventoryCategoryId: defaultCatId,
+                  inventoryCategoryId: targetCatId,
                   businessId: loggedInUser.businessId,
                   createdAt: new Date().toISOString(),
                   isNonCurrentAsset: false,
@@ -2019,6 +2052,40 @@ export default function InventoryPage() {
         return;
       }
       finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+
+      if (isForStock && !reqIsDirectAmount && loggedInUser?.businessId) {
+        const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
+        const targetCatId = uncategorizedCat?.id || 'uncategorized';
+        for (let i = 0; i < finalItems.length; i++) {
+          const it = finalItems[i];
+          if (!it.inventoryItemId) {
+            const normName = (it.name || "").trim().toLowerCase();
+            const matched = inventory.find(
+              inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+            );
+            if (matched) {
+              finalItems[i] = { ...it, inventoryItemId: matched.id };
+            } else if (normName) {
+              try {
+                const newInvRef = await addDoc(collection(db, "inventory"), {
+                  name: it.name.trim(),
+                  quantity: 0,
+                  price: it.price || 0,
+                  inventoryCategoryId: targetCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                });
+                finalItems[i] = { ...it, inventoryItemId: newInvRef.id };
+              } catch (err) {
+                console.error("Error auto-registering item into inventory:", err);
+              }
+            }
+          }
+        }
+      }
     }
 
     const totalPaid = (requisitionFormData.payments || []).reduce((acc, p) => acc + (p.amount || 0), 0);
@@ -2577,99 +2644,141 @@ export default function InventoryPage() {
                   </Badge>
                 )}
               </div>
-              <CardDescription>Store stock items with a quantity of zero. Add stock to move them back to your main inventory.</CardDescription>
+              <CardDescription>Store inventory items with zero or negative stock. Add stock to replenish them, or categorize unclassified items.</CardDescription>
             </CardHeader>
             <CardContent>
-               {storeCategories.length > 0 ? (
-                    <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
-                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
-                            <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
-                                {storeCategories.map(cat => (
-                                    <TabsTrigger key={`out-of-stock-${cat.id}`} value={cat.id}>{cat.name}</TabsTrigger>
-                                ))}
-                            </TabsList>
-                            <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
-                                <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
-                                    <Button
-                                        type="button"
-                                        variant={viewMode === "grid" ? "default" : "ghost"}
-                                        size="sm"
-                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                        onClick={() => handleSetViewMode("grid")}
-                                        title="Grid View (POS Cards)"
-                                    >
-                                        <LayoutGrid className="h-3.5 w-3.5" />
-                                        <span className="hidden lg:inline">Grid</span>
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant={viewMode === "list" ? "default" : "ghost"}
-                                        size="sm"
-                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                        onClick={() => handleSetViewMode("list")}
-                                        title="List View (Table)"
-                                    >
-                                        <List className="h-3.5 w-3.5" />
-                                        <span className="hidden lg:inline">List</span>
-                                    </Button>
-                                </div>
-                                <div className="relative w-full sm:w-64">
-                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                    <Input
-                                        placeholder="Search out of stock..."
-                                        className="pl-9 h-9"
-                                        value={searchTerm}
-                                        onChange={(e) => setSearchTerm(e.target.value)}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                         {storeCategories.map(cat => (
-                            <TabsContent key={`out-of-stock-${cat.id}`} value={cat.id}>
-                                {viewMode === "grid" ? (
-                                    <InventoryGrid 
-                                        items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                        currency={currency}
-                                        exchangeRates={exchangeRates}
-                                        categories={storeCategories}
-                                        selectedItems={selectedItems}
-                                        onSelectionChange={handleSelectionChange} 
-                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                        onDelete={handleDeleteItem}
-                                        onMove={handleOpenMoveDialog}
-                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                        onPreviewInvoice={handlePreviewInvoice}
-                                        onPreviewImage={handlePreviewImage}
-                                        onPreview={handleOpenItemPreview}
-                                        onGenerateRestock={handleGenerateRestockForItem}
-                                        onToggleAssetType={handleToggleFixedAsset}
-                                        isFixedAssetView={false}
-                                        isOutOfStock={true}
-                                    />
-                                ) : (
-                                    <InventoryTable 
-                                        items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                        currency={currency}
-                                        exchangeRates={exchangeRates}
-                                        selectedItems={selectedItems}
-                                        onSelectionChange={handleSelectionChange} 
-                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                        onDelete={handleDeleteItem}
-                                        onMove={handleOpenMoveDialog}
-                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                        onPreviewInvoice={handlePreviewInvoice}
-                                        onPreviewImage={handlePreviewImage}
-                                        onPreview={handleOpenItemPreview}
-                                        onGenerateRestock={handleGenerateRestockForItem}
-                                        onToggleAssetType={handleToggleFixedAsset}
-                                        isFixedAssetView={false}
-                                        isOutOfStock={true}
-                                    />
-                                )}
-                            </TabsContent>
-                         ))}
-                    </Tabs>
-                ) : null}
+              <Tabs value={outOfStockActiveTab} onValueChange={setOutOfStockActiveTab}>
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                  <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
+                    {/* All Out of Stock Items */}
+                    <TabsTrigger value="all" className="gap-1.5">
+                      <span>All</span>
+                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+                        {outOfStockItems.length}
+                      </Badge>
+                    </TabsTrigger>
+
+                    {/* Uncategorized Items */}
+                    <TabsTrigger value="uncategorized" className="gap-1.5">
+                      <span>Uncategorized</span>
+                      {uncategorizedOutOfStockCount > 0 && (
+                        <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4 font-mono font-bold">
+                          {uncategorizedOutOfStockCount}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+
+                    {/* Specific Store Categories */}
+                    {storeCategories.map(cat => {
+                      const count = outOfStockItems.filter(it => !isItemUncategorized(it) && it.inventoryCategoryId === cat.id).length;
+                      return (
+                        <TabsTrigger key={`out-of-stock-${cat.id}`} value={cat.id} className="gap-1.5">
+                          <span>{cat.name}</span>
+                          {count > 0 && (
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+                              {count}
+                            </Badge>
+                          )}
+                        </TabsTrigger>
+                      );
+                    })}
+                  </TabsList>
+
+                  <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+                    <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                      <Button
+                        type="button"
+                        variant={viewMode === "grid" ? "default" : "ghost"}
+                        size="sm"
+                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                        onClick={() => handleSetViewMode("grid")}
+                        title="Grid View (POS Cards)"
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5" />
+                        <span className="hidden lg:inline">Grid</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={viewMode === "list" ? "default" : "ghost"}
+                        size="sm"
+                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                        onClick={() => handleSetViewMode("list")}
+                        title="List View (Table)"
+                      >
+                        <List className="h-3.5 w-3.5" />
+                        <span className="hidden lg:inline">List</span>
+                      </Button>
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search out of stock..."
+                        className="pl-9 h-9"
+                        value={outOfStockSearchTerm}
+                        onChange={(e) => setOutOfStockSearchTerm(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {["all", "uncategorized", ...storeCategories.map(c => c.id)].map(tabId => (
+                  <TabsContent key={`out-of-stock-${tabId}`} value={tabId}>
+                    {filteredOutOfStockItems.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground border rounded-xl bg-muted/10">
+                        <Package className="h-10 w-10 text-muted-foreground/50 mb-2" />
+                        <p className="font-semibold text-foreground">No out of stock items in this view.</p>
+                        <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                          {outOfStockSearchTerm
+                            ? "No items match your search term."
+                            : tabId === "uncategorized"
+                            ? "There are currently no uncategorized out of stock items."
+                            : "All items in this category currently have available stock."}
+                        </p>
+                      </div>
+                    ) : viewMode === "grid" ? (
+                      <InventoryGrid 
+                        items={filteredOutOfStockItems} 
+                        currency={currency}
+                        exchangeRates={exchangeRates}
+                        categories={inventoryCategories}
+                        selectedItems={selectedItems}
+                        onSelectionChange={handleSelectionChange} 
+                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                        onDelete={handleDeleteItem}
+                        onMove={handleOpenMoveDialog}
+                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                        onPreviewInvoice={handlePreviewInvoice}
+                        onPreviewImage={handlePreviewImage}
+                        onPreview={handleOpenItemPreview}
+                        onGenerateRestock={handleGenerateRestockForItem}
+                        onToggleAssetType={handleToggleFixedAsset}
+                        isFixedAssetView={false}
+                        isOutOfStock={true}
+                      />
+                    ) : (
+                      <InventoryTable 
+                        items={filteredOutOfStockItems} 
+                        currency={currency}
+                        exchangeRates={exchangeRates}
+                        categories={inventoryCategories}
+                        selectedItems={selectedItems}
+                        onSelectionChange={handleSelectionChange} 
+                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                        onDelete={handleDeleteItem}
+                        onMove={handleOpenMoveDialog}
+                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                        onPreviewInvoice={handlePreviewInvoice}
+                        onPreviewImage={handlePreviewImage}
+                        onPreview={handleOpenItemPreview}
+                        onGenerateRestock={handleGenerateRestockForItem}
+                        onToggleAssetType={handleToggleFixedAsset}
+                        isFixedAssetView={false}
+                        isOutOfStock={true}
+                      />
+                    )}
+                  </TabsContent>
+                ))}
+              </Tabs>
             </CardContent>
           </Card>
         </TabsContent>
