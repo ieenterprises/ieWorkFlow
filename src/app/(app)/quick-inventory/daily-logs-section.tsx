@@ -31,6 +31,10 @@ import {
   FolderPlus,
   Folder,
   FolderOpen,
+  Briefcase,
+  Package,
+  ArrowRight,
+  Share2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -74,9 +78,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { collection, addDoc, deleteDoc, doc, query, where, onSnapshot, updateDoc } from "firebase/firestore";
+import { collection, addDoc, deleteDoc, doc, query, where, onSnapshot, updateDoc, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, createFolder, getPublicUrl, listAllFolderPaths, copyUrlFileToFolder } from "@/lib/firebase-storage";
+import { routeDocumentToEntity, saveFileMetadata, DEFAULT_FILE_TAGS } from "@/lib/file-metadata-service";
 import { cn } from "@/lib/utils";
 import { DailyLog, DailyLogAttachment, User } from "@/lib/types";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
@@ -107,7 +112,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
   const [logTime, setLogTime] = useState<string>(format(new Date(), "HH:mm"));
   const [loggedById, setLoggedById] = useState<string>("");
   const [description, setDescription] = useState("");
-  const [attachments, setAttachments] = useState<{ file: File; preview: string; name: string }[]>([]);
+  const [attachments, setAttachments] = useState<{ file: File; preview: string; name: string; tags: string[] }[]>([]);
 
   // Treated Confirmation Alert Dialog
   const [logToTreat, setLogToTreat] = useState<DailyLog | null>(null);
@@ -124,15 +129,31 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
   const [isViewDetailsOpen, setIsViewDetailsOpen] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<DailyLogAttachment | null>(null);
 
-  // Filing System State
+  // Filing & Routing System State
   const [logToFile, setLogToFile] = useState<DailyLog | null>(null);
   const [isFilingOpen, setIsFilingOpen] = useState(false);
+  const [routingDestination, setRoutingDestination] = useState<'folder' | 'job_order' | 'request' | 'inventory'>('folder');
+  const [filingTags, setFilingTags] = useState<string[]>([]);
+  const [filingTagInput, setFilingTagInput] = useState<string>("");
+
   const [availableFolders, setAvailableFolders] = useState<string[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<string>("");
   const [newFolderInput, setNewFolderInput] = useState<string>("");
   const [isCreatingNewFolder, setIsCreatingNewFolder] = useState(false);
+
+  // Entity lists for routing
+  const [jobOrdersList, setJobOrdersList] = useState<{ id: string; jobOrderNumber: string; customerName: string }[]>([]);
+  const [selectedJobOrderId, setSelectedJobOrderId] = useState<string>("");
+
+  const [requestsList, setRequestsList] = useState<{ id: string; requestNumber: string; title: string }[]>([]);
+  const [selectedRequestId, setSelectedRequestId] = useState<string>("");
+
+  const [inventoryList, setInventoryList] = useState<{ id: string; name: string }[]>([]);
+  const [selectedInventoryItemId, setSelectedInventoryItemId] = useState<string>("");
+
   const [isFiling, setIsFiling] = useState(false);
   const [loadingFolders, setLoadingFolders] = useState(false);
+  const [loadingEntities, setLoadingEntities] = useState(false);
 
   // Camera and File Manager Linking States
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -229,11 +250,11 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const newAttachments: { file: File; preview: string; name: string }[] = [];
+    const newAttachments: { file: File; preview: string; name: string; tags: string[] }[] = [];
     Array.from(files).forEach((file) => {
       const isImg = file.type.startsWith("image/");
       const preview = isImg ? URL.createObjectURL(file) : "";
-      newAttachments.push({ file, preview, name: file.name });
+      newAttachments.push({ file, preview, name: file.name, tags: [] });
     });
 
     setAttachments((prev) => [...prev, ...newAttachments]);
@@ -356,6 +377,15 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
             type: item.file.type || "application/octet-stream",
             size: item.file.size,
             path: relativePath,
+            tags: item.tags || [],
+          });
+
+          await saveFileMetadata(loggedInUser.businessId, relativePath, {
+            name: item.name,
+            type: 'file',
+            tags: item.tags || [],
+            linkedEntityType: 'daily_log',
+            user: { id: loggedInUser.id, name: loggedInUser.name },
           });
         }
       }
@@ -498,20 +528,25 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
     }
   };
 
-  // 8. Filing System: Open Modal to file document into File Manager
+  // 8. Filing System: Open Modal to file document into File Manager or Route to Job, Request, or Inventory
   const handleOpenFileModal = async (log: DailyLog) => {
     if (!loggedInUser?.businessId) return;
     setLogToFile(log);
     setIsFilingOpen(true);
     setLoadingFolders(true);
+    setLoadingEntities(true);
     setIsCreatingNewFolder(false);
     setNewFolderInput("");
+    setRoutingDestination("folder");
+    setFilingTags(log.tags && log.tags.length > 0 ? [...log.tags] : ["Daily Log"]);
+    setFilingTagInput("");
 
     const currentYear = new Date().getFullYear();
     const defaultSuggest = `Waybills/${currentYear}`;
     setSelectedFolder(defaultSuggest);
 
     try {
+      // 1. Load folders
       const paths = await listAllFolderPaths(loggedInUser.businessId);
       const defaults = [
         `Waybills/${currentYear}`,
@@ -523,53 +558,212 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
       ];
       const combined = Array.from(new Set([...defaults, ...paths]));
       setAvailableFolders(combined);
+
+      // 2. Load Job Orders, Requests, and Inventory Items in parallel
+      const [joSnap, reqSnap, invSnap] = await Promise.all([
+        getDocs(query(collection(db, "job_orders"), where("businessId", "==", loggedInUser.businessId))),
+        getDocs(query(collection(db, "requests"), where("businessId", "==", loggedInUser.businessId))),
+        getDocs(query(collection(db, "inventory_items"), where("businessId", "==", loggedInUser.businessId))),
+      ]);
+
+      const jobs = joSnap.docs.map(d => ({
+        id: d.id,
+        jobOrderNumber: d.data().jobOrderNumber || d.id,
+        customerName: d.data().customerName || 'Customer',
+      }));
+      setJobOrdersList(jobs);
+      if (jobs.length > 0) setSelectedJobOrderId(jobs[0].id);
+
+      const reqs = reqSnap.docs.map(d => ({
+        id: d.id,
+        requestNumber: d.data().requestNumber || d.id,
+        title: d.data().purpose || d.data().title || d.id,
+      }));
+      setRequestsList(reqs);
+      if (reqs.length > 0) setSelectedRequestId(reqs[0].id);
+
+      const items = invSnap.docs.map(d => ({
+        id: d.id,
+        name: d.data().name || 'Item',
+      }));
+      setInventoryList(items);
+      if (items.length > 0) setSelectedInventoryItemId(items[0].id);
     } catch (e) {
-      console.error("Error fetching folders:", e);
+      console.error("Error fetching routing destinations:", e);
       setAvailableFolders([`Waybills/${currentYear}`, "Waybills", "Material_Deliveries"]);
     } finally {
       setLoadingFolders(false);
+      setLoadingEntities(false);
     }
   };
 
   const handleConfirmFiling = async () => {
     if (!logToFile || !loggedInUser?.businessId) return;
 
-    const targetFolder = isCreatingNewFolder ? newFolderInput.trim() : selectedFolder.trim();
-    if (!targetFolder) {
-      toast({
-        title: "Folder Required",
-        description: "Please specify or select a folder in File Manager.",
-        variant: "destructive",
-      });
-      return;
-    }
-
     setIsFiling(true);
     try {
-      await createFolder(loggedInUser.businessId, targetFolder);
+      const businessId = loggedInUser.businessId;
+      const atts = logToFile.attachments || [];
 
-      // Copy each attachment into target folder
-      if (logToFile.attachments && logToFile.attachments.length > 0) {
-        for (const att of logToFile.attachments) {
+      if (routingDestination === "folder") {
+        const targetFolder = isCreatingNewFolder ? newFolderInput.trim() : selectedFolder.trim();
+        if (!targetFolder) {
+          toast({
+            title: "Folder Required",
+            description: "Please specify or select a folder in File Manager.",
+            variant: "destructive",
+          });
+          setIsFiling(false);
+          return;
+        }
+
+        await createFolder(businessId, targetFolder);
+
+        // Copy each attachment into target folder & save metadata with tags
+        for (const att of atts) {
           if (att.url) {
-            await copyUrlFileToFolder(loggedInUser.businessId, att.url, targetFolder, att.name);
+            await copyUrlFileToFolder(businessId, att.url, targetFolder, att.name);
+            const targetFilePath = `${targetFolder}/${att.name}`;
+            await saveFileMetadata(businessId, targetFilePath, {
+              name: att.name,
+              type: 'file',
+              tags: filingTags,
+              linkedEntityType: 'daily_log',
+              linkedEntityId: logToFile.id,
+              linkedEntityName: logToFile.title,
+              user: { id: loggedInUser.id, name: loggedInUser.name },
+            });
           }
         }
+
+        await updateDoc(doc(db, "daily_logs", logToFile.id), {
+          isFiled: true,
+          filedFolderPath: targetFolder,
+          filedAt: new Date().toISOString(),
+          filedByName: loggedInUser.name,
+          filedById: loggedInUser.id,
+          tags: filingTags,
+        });
+
+        toast({
+          title: "Filed Successfully!",
+          description: `Document(s) filed to "${targetFolder}" with tags: ${filingTags.join(', ') || 'None'}.`,
+        });
+      } else if (routingDestination === "job_order") {
+        const matchedJob = jobOrdersList.find(j => j.id === selectedJobOrderId);
+        if (!matchedJob) {
+          toast({ title: "Select a Job Order", variant: "destructive" });
+          setIsFiling(false);
+          return;
+        }
+
+        for (const att of atts) {
+          if (att.url) {
+            await routeDocumentToEntity({
+              businessId,
+              fileUrl: att.url,
+              filePath: att.path || `daily_logs/${att.name}`,
+              fileName: att.name,
+              tags: filingTags,
+              entityType: 'job_order',
+              entityId: matchedJob.id,
+              entityName: matchedJob.jobOrderNumber,
+              user: { id: loggedInUser.id, name: loggedInUser.name },
+            });
+          }
+        }
+
+        await updateDoc(doc(db, "daily_logs", logToFile.id), {
+          isFiled: true,
+          filedAt: new Date().toISOString(),
+          filedByName: loggedInUser.name,
+          filedById: loggedInUser.id,
+          linkedJobOrderId: matchedJob.id,
+          linkedJobOrderNumber: matchedJob.jobOrderNumber,
+          tags: filingTags,
+        });
+
+        toast({
+          title: "Routed to Job Order!",
+          description: `Attachments routed & linked to Job Order #${matchedJob.jobOrderNumber}.`,
+        });
+      } else if (routingDestination === "request") {
+        const matchedReq = requestsList.find(r => r.id === selectedRequestId);
+        if (!matchedReq) {
+          toast({ title: "Select a Request", variant: "destructive" });
+          setIsFiling(false);
+          return;
+        }
+
+        for (const att of atts) {
+          if (att.url) {
+            await routeDocumentToEntity({
+              businessId,
+              fileUrl: att.url,
+              filePath: att.path || `daily_logs/${att.name}`,
+              fileName: att.name,
+              tags: filingTags,
+              entityType: 'request',
+              entityId: matchedReq.id,
+              entityName: matchedReq.requestNumber,
+              user: { id: loggedInUser.id, name: loggedInUser.name },
+            });
+          }
+        }
+
+        await updateDoc(doc(db, "daily_logs", logToFile.id), {
+          isFiled: true,
+          filedAt: new Date().toISOString(),
+          filedByName: loggedInUser.name,
+          filedById: loggedInUser.id,
+          linkedRequestId: matchedReq.id,
+          linkedRequestNumber: matchedReq.requestNumber,
+          tags: filingTags,
+        });
+
+        toast({
+          title: "Routed to Request!",
+          description: `Attachments routed & linked to Request #${matchedReq.requestNumber}.`,
+        });
+      } else if (routingDestination === "inventory") {
+        const matchedInv = inventoryList.find(i => i.id === selectedInventoryItemId);
+        if (!matchedInv) {
+          toast({ title: "Select an Inventory Item", variant: "destructive" });
+          setIsFiling(false);
+          return;
+        }
+
+        for (const att of atts) {
+          if (att.url) {
+            await routeDocumentToEntity({
+              businessId,
+              fileUrl: att.url,
+              filePath: att.path || `daily_logs/${att.name}`,
+              fileName: att.name,
+              tags: filingTags,
+              entityType: 'inventory',
+              entityId: matchedInv.id,
+              entityName: matchedInv.name,
+              user: { id: loggedInUser.id, name: loggedInUser.name },
+            });
+          }
+        }
+
+        await updateDoc(doc(db, "daily_logs", logToFile.id), {
+          isFiled: true,
+          filedAt: new Date().toISOString(),
+          filedByName: loggedInUser.name,
+          filedById: loggedInUser.id,
+          linkedInventoryItemId: matchedInv.id,
+          linkedInventoryItemName: matchedInv.name,
+          tags: filingTags,
+        });
+
+        toast({
+          title: "Routed to Inventory!",
+          description: `Attachments routed & linked to Inventory Item "${matchedInv.name}".`,
+        });
       }
-
-      // Update DailyLog document in Firestore
-      await updateDoc(doc(db, "daily_logs", logToFile.id), {
-        isFiled: true,
-        filedFolderPath: targetFolder,
-        filedAt: new Date().toISOString(),
-        filedByName: loggedInUser.name,
-        filedById: loggedInUser.id,
-      });
-
-      toast({
-        title: "Filed Successfully!",
-        description: `Document(s) filed to "${targetFolder}" in File Manager.`,
-      });
 
       setIsFilingOpen(false);
       setLogToFile(null);
@@ -893,20 +1087,60 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                               <span>Link File</span>
                             </Button>
                           ) : log.isFiled ? (
-                            <div className="flex flex-col items-start gap-0.5">
-                              <Badge
-                                variant="outline"
-                                className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1"
-                              >
-                                <FolderCheck className="h-3 w-3 text-emerald-600" />
-                                <span>Filed</span>
-                              </Badge>
-                              <span
-                                className="text-[10px] text-muted-foreground truncate max-w-[120px]"
-                                title={log.filedFolderPath || ""}
-                              >
-                                {log.filedFolderPath}
-                              </span>
+                            <div className="flex flex-col items-start gap-1">
+                              {log.linkedJobOrderId ? (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1"
+                                >
+                                  <Briefcase className="h-3 w-3 text-blue-600" />
+                                  <span>Job #{log.linkedJobOrderNumber}</span>
+                                </Badge>
+                              ) : log.linkedRequestId ? (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 font-medium flex items-center gap-1"
+                                >
+                                  <FileText className="h-3 w-3 text-purple-600" />
+                                  <span>Req #{log.linkedRequestNumber}</span>
+                                </Badge>
+                              ) : log.linkedInventoryItemId ? (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1"
+                                >
+                                  <Package className="h-3 w-3 text-amber-600" />
+                                  <span>{log.linkedInventoryItemName}</span>
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1"
+                                >
+                                  <FolderCheck className="h-3 w-3 text-emerald-600" />
+                                  <span>Filed</span>
+                                </Badge>
+                              )}
+                              {log.filedFolderPath && (
+                                <span
+                                  className="text-[10px] text-muted-foreground truncate max-w-[120px]"
+                                  title={log.filedFolderPath}
+                                >
+                                  {log.filedFolderPath}
+                                </span>
+                              )}
+                              {log.tags && log.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-0.5 max-w-[130px]">
+                                  {log.tags.slice(0, 2).map((t) => (
+                                    <span key={t} className="text-[9px] text-muted-foreground bg-muted px-1 rounded">
+                                      #{t}
+                                    </span>
+                                  ))}
+                                  {log.tags.length > 2 && (
+                                    <span className="text-[9px] text-muted-foreground">+{log.tags.length - 2}</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <Button
@@ -914,10 +1148,10 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                               variant="outline"
                               onClick={() => handleOpenFileModal(log)}
                               className="h-6 text-[11px] px-2 text-primary border-primary/30 hover:bg-primary/10 gap-1 font-medium"
-                              title="File attached document(s) to File Manager"
+                              title="File or route document to Job, Request, Inventory, or Folder"
                             >
                               <FolderUp className="h-3 w-3" />
-                              <span>File Record</span>
+                              <span>File & Route</span>
                             </Button>
                           )}
                         </TableCell>
@@ -1174,34 +1408,97 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                 </div>
               )}
 
-              {/* Attachments preview list */}
+              {/* Attachments preview list with Renaming & Tags */}
               {attachments.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
-                  {attachments.map((att, idx) => (
-                    <div
-                      key={idx}
-                      className="relative border rounded-md p-2 bg-muted/40 flex items-center gap-2 text-xs group"
-                    >
-                      {att.preview ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={att.preview}
-                          alt={att.name}
-                          className="w-8 h-8 rounded object-cover shrink-0 border"
-                        />
-                      ) : (
-                        <FileText className="w-8 h-8 text-muted-foreground shrink-0 p-1 bg-background rounded border" />
-                      )}
-                      <span className="truncate flex-1 font-medium text-[11px]">{att.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveAttachment(idx)}
-                        className="text-muted-foreground hover:text-destructive p-0.5"
+                <div className="space-y-2 pt-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Attached Files ({attachments.length}): <span className="font-normal text-muted-foreground text-[10.5px]">Rename or tag files below</span>
+                  </Label>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {attachments.map((att, idx) => (
+                      <div
+                        key={idx}
+                        className="border rounded-md p-2 bg-card space-y-1.5 text-xs shadow-xs"
                       >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2">
+                          {att.preview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={att.preview}
+                              alt={att.name}
+                              className="w-7 h-7 rounded object-cover shrink-0 border"
+                            />
+                          ) : (
+                            <FileText className="w-7 h-7 text-muted-foreground shrink-0 p-1 bg-muted rounded border" />
+                          )}
+                          <Input
+                            value={att.name}
+                            onChange={(e) => {
+                              const newName = e.target.value;
+                              setAttachments(prev => prev.map((a, i) => i === idx ? { ...a, name: newName } : a));
+                            }}
+                            placeholder="File name"
+                            className="h-6 text-xs flex-1"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttachment(idx)}
+                            className="text-muted-foreground hover:text-destructive p-1 shrink-0"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Tag Chips for Attachment */}
+                        <div className="flex flex-wrap items-center gap-1 pl-8">
+                          <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
+                            <Tag className="h-2 w-2" /> Tags:
+                          </span>
+                          {att.tags.map((t) => (
+                            <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1 h-3.5 gap-0.5">
+                              #{t}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAttachments(prev => prev.map((a, i) =>
+                                    i === idx ? { ...a, tags: a.tags.filter(tag => tag !== t) } : a
+                                  ));
+                                }}
+                                className="hover:text-destructive"
+                              >
+                                <X className="h-2 w-2" />
+                              </button>
+                            </Badge>
+                          ))}
+                          {["Waybill", "Receipt", "Invoice", "Quote", "Stock Intake"].map((preset) => {
+                            const isSelected = att.tags.includes(preset);
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => {
+                                  setAttachments(prev => prev.map((a, i) => {
+                                    if (i !== idx) return a;
+                                    const newTags = isSelected
+                                      ? a.tags.filter(tag => tag !== preset)
+                                      : [...a.tags, preset];
+                                    return { ...a, tags: newTags };
+                                  }));
+                                }}
+                                className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
+                                  isSelected
+                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                    : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                }`}
+                              >
+                                {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1258,8 +1555,24 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
             <AlertDialogCancel disabled={isTreating}>Cancel</AlertDialogCancel>
+            {logToTreat && (logToTreat.attachments || []).length > 0 && !logToTreat.isFiled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const log = logToTreat;
+                  setIsTreatConfirmOpen(false);
+                  if (log) handleOpenFileModal(log);
+                }}
+                className="text-xs text-primary border-primary/40 hover:bg-primary/10 gap-1.5"
+              >
+                <FolderUp className="h-3.5 w-3.5" />
+                File & Route Attachments First
+              </Button>
+            )}
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();
@@ -1540,92 +1853,316 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
       </Dialog>
 
       {/* ========================================================================= */}
-      {/* 6. FILE RECORD INTO FILE MANAGER DIALOG                                   */}
+      {/* 6. FILE & ROUTE RECORD MODAL (Folders, Job Orders, Requests, Inventory)   */}
       {/* ========================================================================= */}
       <Dialog open={isFilingOpen} onOpenChange={setIsFilingOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-xl max-h-[90vh] flex flex-col p-6 overflow-hidden">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <FolderUp className="h-5 w-5 text-primary" />
-              File Record to File Manager
+              File & Route Attachments
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Select an existing folder in File Manager or create a new one to file attached document(s) for <strong>"{logToFile?.title}"</strong>.
+              File into File Manager or route directly to a Job Order, Request, or Inventory item for <strong>&quot;{logToFile?.title}&quot;</strong>.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
-            {/* Target Folder Selection Mode */}
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold text-muted-foreground uppercase">Target Folder</Label>
-              
-              <div className="flex items-center gap-3">
+          <div className="space-y-4 py-2 flex-1 overflow-y-auto pr-1">
+            {/* 1. Destination Category Tabs */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-muted-foreground uppercase">Routing Destination</Label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 <Button
                   type="button"
                   size="sm"
-                  variant={!isCreatingNewFolder ? "default" : "outline"}
-                  className="text-xs h-8 flex-1"
-                  onClick={() => setIsCreatingNewFolder(false)}
+                  variant={routingDestination === "folder" ? "default" : "outline"}
+                  className="text-xs h-8 gap-1.5"
+                  onClick={() => setRoutingDestination("folder")}
                 >
-                  <Folder className="h-3.5 w-3.5 mr-1" />
-                  Existing Folder
+                  <Folder className="h-3.5 w-3.5" />
+                  <span>Folder</span>
                 </Button>
                 <Button
                   type="button"
                   size="sm"
-                  variant={isCreatingNewFolder ? "default" : "outline"}
-                  className="text-xs h-8 flex-1"
-                  onClick={() => setIsCreatingNewFolder(true)}
+                  variant={routingDestination === "job_order" ? "default" : "outline"}
+                  className="text-xs h-8 gap-1.5"
+                  onClick={() => setRoutingDestination("job_order")}
                 >
-                  <FolderPlus className="h-3.5 w-3.5 mr-1" />
-                  Create New Folder
+                  <Briefcase className="h-3.5 w-3.5" />
+                  <span>Job Order</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={routingDestination === "request" ? "default" : "outline"}
+                  className="text-xs h-8 gap-1.5"
+                  onClick={() => setRoutingDestination("request")}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>Request</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={routingDestination === "inventory" ? "default" : "outline"}
+                  className="text-xs h-8 gap-1.5"
+                  onClick={() => setRoutingDestination("inventory")}
+                >
+                  <Package className="h-3.5 w-3.5" />
+                  <span>Inventory</span>
                 </Button>
               </div>
-
-              {!isCreatingNewFolder ? (
-                <div className="space-y-1 pt-1">
-                  <Label className="text-xs">Select Folder</Label>
-                  {loadingFolders ? (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading folders...
-                    </div>
-                  ) : (
-                    <Select value={selectedFolder} onValueChange={setSelectedFolder}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Select folder..." />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60">
-                        {availableFolders.map((folder) => (
-                          <SelectItem key={folder} value={folder} className="text-xs">
-                            📁 {folder}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-1 pt-1">
-                  <Label className="text-xs">New Folder Name or Path</Label>
-                  <Input
-                    value={newFolderInput}
-                    onChange={(e) => setNewFolderInput(e.target.value)}
-                    placeholder="e.g. Waybills/2026 or Material_Deliveries"
-                    className="h-9 text-xs"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Tip: You can use slashes (e.g. <code>Waybills/SupplierA</code>) to create subfolders.
-                  </p>
-                </div>
-              )}
             </div>
 
-            {/* Summary of documents being filed */}
-            <div className="p-3 bg-muted/40 rounded border space-y-1 text-xs">
+            {/* Destination Detail Picker */}
+            {routingDestination === "folder" && (
+              <div className="space-y-3 p-3 rounded-lg border bg-muted/20">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!isCreatingNewFolder ? "default" : "outline"}
+                    className="text-xs h-7 flex-1"
+                    onClick={() => setIsCreatingNewFolder(false)}
+                  >
+                    Existing Folder
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isCreatingNewFolder ? "default" : "outline"}
+                    className="text-xs h-7 flex-1"
+                    onClick={() => setIsCreatingNewFolder(true)}
+                  >
+                    New Folder
+                  </Button>
+                </div>
+
+                {!isCreatingNewFolder ? (
+                  <div className="space-y-1">
+                    <Label className="text-xs">Select Folder</Label>
+                    {loadingFolders ? (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading folders...
+                      </div>
+                    ) : (
+                      <Select value={selectedFolder} onValueChange={setSelectedFolder}>
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue placeholder="Select folder..." />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-56">
+                          {availableFolders.map((folder) => (
+                            <SelectItem key={folder} value={folder} className="text-xs">
+                              📁 {folder}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <Label className="text-xs">New Folder Name or Path</Label>
+                    <Input
+                      value={newFolderInput}
+                      onChange={(e) => setNewFolderInput(e.target.value)}
+                      placeholder="e.g. Waybills/2026 or Material_Deliveries"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {routingDestination === "job_order" && (
+              <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+                <Label className="text-xs font-medium flex items-center gap-1.5">
+                  <Briefcase className="h-3.5 w-3.5 text-blue-600" />
+                  Select Target Job Order
+                </Label>
+                {loadingEntities ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading jobs...
+                  </div>
+                ) : jobOrdersList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground italic">No job orders found.</p>
+                ) : (
+                  <Select value={selectedJobOrderId} onValueChange={setSelectedJobOrderId}>
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder="Select job order..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-56">
+                      {jobOrdersList.map((job) => (
+                        <SelectItem key={job.id} value={job.id} className="text-xs">
+                          Job #{job.jobOrderNumber} — {job.customerName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <p className="text-[10.5px] text-muted-foreground">
+                  Attachments will be linked into this Job Order&apos;s Customer Request Documents.
+                </p>
+              </div>
+            )}
+
+            {routingDestination === "request" && (
+              <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+                <Label className="text-xs font-medium flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-purple-600" />
+                  Select Target Request / Requisition
+                </Label>
+                {loadingEntities ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading requests...
+                  </div>
+                ) : requestsList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground italic">No requests found.</p>
+                ) : (
+                  <Select value={selectedRequestId} onValueChange={setSelectedRequestId}>
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder="Select request..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-56">
+                      {requestsList.map((req) => (
+                        <SelectItem key={req.id} value={req.id} className="text-xs">
+                          Req #{req.requestNumber} — {req.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <p className="text-[10.5px] text-muted-foreground">
+                  Attachments will be linked into this Requisition&apos;s Supporting Documents.
+                </p>
+              </div>
+            )}
+
+            {routingDestination === "inventory" && (
+              <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+                <Label className="text-xs font-medium flex items-center gap-1.5">
+                  <Package className="h-3.5 w-3.5 text-amber-600" />
+                  Select Target Inventory Item
+                </Label>
+                {loadingEntities ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading inventory...
+                  </div>
+                ) : inventoryList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground italic">No inventory items found.</p>
+                ) : (
+                  <Select value={selectedInventoryItemId} onValueChange={setSelectedInventoryItemId}>
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder="Select inventory item..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-56">
+                      {inventoryList.map((item) => (
+                        <SelectItem key={item.id} value={item.id} className="text-xs">
+                          📦 {item.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <p className="text-[10.5px] text-muted-foreground">
+                  Attachments will be linked into this Inventory Item&apos;s Documents (and image preview if image).
+                </p>
+              </div>
+            )}
+
+            {/* Tags for this filing/routing */}
+            <div className="space-y-2">
+              <Label className="text-xs font-medium flex items-center gap-1.5">
+                <Tag className="h-3.5 w-3.5 text-primary" />
+                Assign Tags
+              </Label>
+              {filingTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
+                  {filingTags.map((tag) => (
+                    <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
+                      #{tag}
+                      <button
+                        type="button"
+                        onClick={() => setFilingTags(prev => prev.filter(t => t !== tag))}
+                        className="hover:text-destructive"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick Preset Pills */}
+              <div className="flex flex-wrap gap-1">
+                {DEFAULT_FILE_TAGS.slice(0, 8).map((preset) => {
+                  const isAdded = filingTags.includes(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        if (isAdded) {
+                          setFilingTags(prev => prev.filter(t => t !== preset));
+                        } else {
+                          setFilingTags(prev => [...prev, preset]);
+                        }
+                      }}
+                      className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+                        isAdded
+                          ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                          : 'bg-muted/50 text-slate-700 dark:text-slate-300 hover:bg-muted border-transparent'
+                      }`}
+                    >
+                      {isAdded ? `✓ #${preset}` : `+ #${preset}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Add Custom Tag */}
+              <div className="flex items-center gap-2 pt-1">
+                <Input
+                  value={filingTagInput}
+                  onChange={(e) => setFilingTagInput(e.target.value)}
+                  placeholder="Add custom tag and press Enter..."
+                  className="h-8 text-xs"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const clean = filingTagInput.trim().replace(/^#/, '');
+                      if (clean && !filingTags.includes(clean)) {
+                        setFilingTags(prev => [...prev, clean]);
+                        setFilingTagInput('');
+                      }
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => {
+                    const clean = filingTagInput.trim().replace(/^#/, '');
+                    if (clean && !filingTags.includes(clean)) {
+                      setFilingTags(prev => [...prev, clean]);
+                      setFilingTagInput('');
+                    }
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Summary of documents being routed */}
+            <div className="p-2.5 bg-muted/40 rounded border space-y-1 text-xs">
               <p className="font-semibold text-foreground">
-                Document(s) to File: {logToFile?.attachments?.length || 0}
+                Document(s) to File & Route: {logToFile?.attachments?.length || 0}
               </p>
-              <ul className="text-muted-foreground text-[11px] space-y-0.5 list-disc pl-4 max-h-24 overflow-y-auto">
+              <ul className="text-muted-foreground text-[11px] space-y-0.5 list-disc pl-4 max-h-20 overflow-y-auto">
                 {logToFile?.attachments?.map((att, i) => (
                   <li key={i} className="truncate">{att.name}</li>
                 ))}
@@ -1633,7 +2170,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
             </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-0 mt-2">
             <Button
               variant="outline"
               size="sm"
@@ -1645,16 +2182,23 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
             <Button
               onClick={handleConfirmFiling}
               size="sm"
-              disabled={isFiling || (!isCreatingNewFolder && !selectedFolder) || (isCreatingNewFolder && !newFolderInput.trim())}
+              disabled={
+                isFiling ||
+                (routingDestination === "folder" && !isCreatingNewFolder && !selectedFolder) ||
+                (routingDestination === "folder" && isCreatingNewFolder && !newFolderInput.trim()) ||
+                (routingDestination === "job_order" && !selectedJobOrderId) ||
+                (routingDestination === "request" && !selectedRequestId) ||
+                (routingDestination === "inventory" && !selectedInventoryItemId)
+              }
               className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5"
             >
               {isFiling ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Filing...
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Filing & Routing...
                 </>
               ) : (
                 <>
-                  <FolderCheck className="h-3.5 w-3.5" /> File Document(s)
+                  <FolderCheck className="h-3.5 w-3.5" /> Confirm Filing & Routing
                 </>
               )}
             </Button>

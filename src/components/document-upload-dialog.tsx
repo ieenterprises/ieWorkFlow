@@ -30,6 +30,9 @@ import {
   Unlink,
   Eye,
   ExternalLink,
+  Tag,
+  Plus,
+  X,
 } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "./ui/scroll-area";
@@ -42,6 +45,7 @@ import FileIcon from "@/components/file-icon";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
+import { saveFileMetadata, DEFAULT_FILE_TAGS } from "@/lib/file-metadata-service";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
@@ -103,6 +107,7 @@ export function DocumentUploadDialog({
 
   // Upload state
   const [files, setFiles] = useState<File[]>([]);
+  const [stagedUploadFiles, setStagedUploadFiles] = useState<{ file: File; customName: string; tags: string[] }[]>([]);
   const [targetFolder, setTargetFolder] = useState("");
   const [newFolderName, setNewFolderName] = useState("");
   const [uploadMode, setUploadMode] = useState<"existing" | "new">("existing");
@@ -276,18 +281,37 @@ export function DocumentUploadDialog({
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      const staged = stagedUploadFiles[i];
+      const customName = staged?.customName?.trim() || file.name;
+      const fileToUpload = customName !== file.name
+        ? new File([file], customName, { type: file.type })
+        : file;
+      const tags = staged?.tags || [];
+
       setCurrentFileIndex(i);
       setUploadProgress(0);
       try {
-        const filePath = `${fullFolderPath}/${file.name}`;
-        await uploadFile(loggedInUser.businessId, fullFolderPath, file, setUploadProgress);
+        const filePath = `${fullFolderPath}/${fileToUpload.name}`;
+        await uploadFile(loggedInUser.businessId, fullFolderPath, fileToUpload, setUploadProgress);
         const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath).catch(() => "");
         uploadedPaths.push({
           path: filePath,
-          name: file.name,
+          name: fileToUpload.name,
           url: publicUrl,
           isPrivate: false,
           source: "upload",
+          tags,
+        });
+
+        // Save metadata record with tags
+        await saveFileMetadata(loggedInUser.businessId, filePath, {
+          name: fileToUpload.name,
+          type: 'file',
+          tags,
+          linkedEntityType: jobOrder?.id ? 'job_order' : requisition?.id ? 'request' : 'none',
+          linkedEntityId: jobOrder?.id || requisition?.id || null,
+          linkedEntityName: jobOrder?.jobOrderNumber || requisition?.requestNumber || null,
+          user: loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null,
         });
       } catch (error: any) {
         toast({ variant: "destructive", title: `Error uploading ${file.name}`, description: error.message });
@@ -803,21 +827,107 @@ export function DocumentUploadDialog({
                     id="file-upload"
                     type="file"
                     multiple
-                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                    onChange={(e) => {
+                      const newFiles = Array.from(e.target.files || []);
+                      setFiles(newFiles);
+                      setStagedUploadFiles(newFiles.map(f => ({ file: f, customName: f.name, tags: [] })));
+                    }}
                     className="text-xs"
                   />
                 </div>
 
-                {files.length > 0 && (
-                  <div className="space-y-1.5 text-xs text-muted-foreground bg-muted/20 p-2.5 rounded border">
-                    <p className="font-semibold text-foreground">Selected ({files.length}):</p>
-                    <ul className="list-disc pl-5 space-y-0.5">
-                      {files.map((file) => (
-                        <li key={file.name} className="truncate">
-                          {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                        </li>
+                {stagedUploadFiles.length > 0 && (
+                  <div className="space-y-2 text-xs bg-muted/20 p-2.5 rounded border">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-foreground">
+                        Files Staged for Upload ({stagedUploadFiles.length}):
+                      </p>
+                      <span className="text-[10px] text-muted-foreground">Rename or tag below</span>
+                    </div>
+
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {stagedUploadFiles.map((staged, idx) => (
+                        <div key={idx} className="p-2 rounded border bg-card space-y-1.5 shadow-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <FileText className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <Input
+                                value={staged.customName}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setStagedUploadFiles(prev => prev.map((s, i) => i === idx ? { ...s, customName: val } : s));
+                                }}
+                                placeholder="File name"
+                                className="h-6 text-xs"
+                              />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground shrink-0">
+                              {(staged.file.size / 1024).toFixed(0)} KB
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-5 w-5 text-destructive hover:bg-destructive/10 shrink-0"
+                              onClick={() => {
+                                setFiles(prev => prev.filter((_, i) => i !== idx));
+                                setStagedUploadFiles(prev => prev.filter((_, i) => i !== idx));
+                              }}
+                            >
+                              <X className="h-3 w-3" />
+                            </Button>
+                          </div>
+
+                          {/* Quick tag selector chips */}
+                          <div className="flex flex-wrap items-center gap-1 pl-5">
+                            <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
+                              <Tag className="h-2 w-2" /> Tags:
+                            </span>
+                            {staged.tags.map((t) => (
+                              <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1 h-3.5 gap-0.5">
+                                #{t}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setStagedUploadFiles(prev => prev.map((s, i) => 
+                                      i === idx ? { ...s, tags: s.tags.filter(tag => tag !== t) } : s
+                                    ));
+                                  }}
+                                  className="hover:text-destructive"
+                                >
+                                  <X className="h-2 w-2" />
+                                </button>
+                              </Badge>
+                            ))}
+                            {DEFAULT_FILE_TAGS.slice(0, 5).map((preset) => {
+                              const isSelected = staged.tags.includes(preset);
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => {
+                                    setStagedUploadFiles(prev => prev.map((s, i) => {
+                                      if (i !== idx) return s;
+                                      const newTags = isSelected
+                                        ? s.tags.filter(tag => tag !== preset)
+                                        : [...s.tags, preset];
+                                      return { ...s, tags: newTags };
+                                    }));
+                                  }}
+                                  className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
+                                    isSelected
+                                      ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                      : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                  }`}
+                                >
+                                  {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   </div>
                 )}
 

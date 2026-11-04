@@ -64,6 +64,7 @@ export type DailyLogAttachment = {
   type: string;
   size?: number;
   path?: string;
+  tags?: string[];
 };
 
 export type DailyLog = {
@@ -87,6 +88,13 @@ export type DailyLog = {
   filedAt?: string | null;
   filedById?: string | null;
   filedByName?: string | null;
+  tags?: string[];
+  linkedJobOrderId?: string | null;
+  linkedJobOrderNumber?: string | null;
+  linkedRequestId?: string | null;
+  linkedRequestNumber?: string | null;
+  linkedInventoryItemId?: string | null;
+  linkedInventoryItemName?: string | null;
 };
 
 export type Note = {
@@ -156,7 +164,13 @@ export interface FileItem {
     contentType?: string | undefined;
     updated: string;
     timeCreated: string;
+    customMetadata?: Record<string, string>;
   };
+  tags?: string[];
+  description?: string;
+  linkedEntityType?: 'job_order' | 'request' | 'inventory' | 'daily_log' | 'none';
+  linkedEntityId?: string | null;
+  linkedEntityName?: string | null;
 }
 
 export type DocumentReference = {
@@ -165,6 +179,25 @@ export type DocumentReference = {
     name?: string;
     url?: string;
     source?: 'upload' | 'file-manager' | 'camera' | string;
+    tags?: string[];
+    originalName?: string;
+}
+
+export interface FileMetadataRecord {
+  id: string;
+  businessId: string;
+  path: string;
+  name: string;
+  type: 'file' | 'folder';
+  tags: string[];
+  description?: string;
+  linkedEntityType?: 'job_order' | 'request' | 'inventory' | 'daily_log' | 'none';
+  linkedEntityId?: string | null;
+  linkedEntityName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  updatedById?: string | null;
+  updatedByName?: string | null;
 }
 
 export type RentalCharge = {
@@ -492,6 +525,7 @@ export type InventoryItem = {
     vendorName?: string | null;
     currency?: string;
     exchangeRate?: number;
+    documents?: DocumentReference[];
 }
 
 export type RequestItem = {

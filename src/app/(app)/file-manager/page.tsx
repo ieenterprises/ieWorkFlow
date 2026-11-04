@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle, Tag, Plus, Check } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -14,9 +14,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
-import { FileItem, DocumentReference, FileManagerTab } from '@/lib/types';
+import { FileItem, DocumentReference, FileManagerTab, FileMetadataRecord } from '@/lib/types';
 import { formatBytes } from '@/lib/utils';
 import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl, renameItem, moveItem, copyItem, listAllFolderPaths } from '@/lib/firebase-storage';
+import { DEFAULT_FILE_TAGS, getFileMetadataMap, getAllOrganizationTags, updateFileTags, saveFileMetadata } from '@/lib/file-metadata-service';
 import FileIcon from '@/components/file-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
@@ -95,10 +96,26 @@ export default function FileManagerPage() {
     const [error, setError] = useState<string | null>(null);
 
     const [createFolderName, setCreateFolderName] = useState('');
+    const [createFolderTags, setCreateFolderTags] = useState<string[]>([]);
+    const [createFolderTagInput, setCreateFolderTagInput] = useState('');
+
+    // Pre-upload renaming and tagging state
+    const [stagedFiles, setStagedFiles] = useState<{ id: string; file: File; customName: string; tags: string[] }[]>([]);
     const [uploadFiles, setUploadFiles] = useState<File[]>([]);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
+
+    // Tags & Filtering state
+    const [metadataMap, setMetadataMap] = useState<Record<string, FileMetadataRecord>>({});
+    const [orgTags, setOrgTags] = useState<string[]>(DEFAULT_FILE_TAGS);
+    const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
+
+    // Manage tags dialog state
+    const [itemToManageTags, setItemToManageTags] = useState<FileItem | null>(null);
+    const [editingTags, setEditingTags] = useState<string[]>([]);
+    const [editingTagInput, setEditingTagInput] = useState('');
+    const [isSavingTags, setIsSavingTags] = useState(false);
 
     const [selectedItems, setSelectedItems] = useState(new Set<string>());
     const [searchTerm, setSearchTerm] = useState('');
@@ -174,13 +191,34 @@ export default function FileManagerPage() {
         setIsLoading(true);
         setError(null);
         try {
-            let fetchedItems = await listItems(businessId, effectivePath);
+            const [fetchedItems, metaMap, allTags] = await Promise.all([
+                listItems(businessId, effectivePath),
+                getFileMetadataMap(businessId),
+                getAllOrganizationTags(businessId),
+            ]);
+
+            setMetadataMap(metaMap);
+            setOrgTags(allTags);
+
+            let processedItems = fetchedItems.map(item => {
+                const itemFullPath = [effectivePath, item.name].filter(Boolean).join('/');
+                const meta = metaMap[itemFullPath] || metaMap[item.name];
+                return {
+                    ...item,
+                    tags: meta?.tags || [],
+                    description: meta?.description,
+                    linkedEntityType: meta?.linkedEntityType,
+                    linkedEntityId: meta?.linkedEntityId,
+                    linkedEntityName: meta?.linkedEntityName,
+                };
+            });
+
             // If in the root 'Files' tab, hide folders that belong to other tabs
             if (currentTab.id === 'files' && path === '') {
                 const otherTabPaths = allTabs.filter(t => t.id !== 'files').map(t => t.path.toLowerCase());
-                fetchedItems = fetchedItems.filter(item => !otherTabPaths.includes(item.name.toLowerCase()));
+                processedItems = processedItems.filter(item => !otherTabPaths.includes(item.name.toLowerCase()));
             }
-            setItems(fetchedItems);
+            setItems(processedItems);
         } catch (err: any) {
               console.error("Application error:", err);
             setError(err.message);
@@ -217,11 +255,23 @@ export default function FileManagerPage() {
     };
 
     const handleCreateFolder = async () => {
-        if (!createFolderName || !businessId) return;
+        if (!createFolderName.trim() || !businessId) return;
+        const folderNameClean = createFolderName.trim();
         try {
-            await createFolder(businessId, `${effectivePath ? effectivePath + '/' : ''}${createFolderName}`);
-            toast({ title: 'Folder created', description: `Successfully created "${createFolderName}".` });
+            const folderFullPath = `${effectivePath ? effectivePath + '/' : ''}${folderNameClean}`;
+            await createFolder(businessId, folderFullPath);
+            if (createFolderTags.length > 0) {
+                await saveFileMetadata(businessId, folderFullPath, {
+                    name: folderNameClean,
+                    type: 'folder',
+                    tags: createFolderTags,
+                    user: loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null,
+                });
+            }
+            toast({ title: 'Folder created', description: `Successfully created "${folderNameClean}".` });
             setCreateFolderName('');
+            setCreateFolderTags([]);
+            setCreateFolderTagInput('');
             setDialogOpen({ ...dialogOpen, create: false });
             fetchItems();
         } catch (err: any) {
@@ -230,26 +280,56 @@ export default function FileManagerPage() {
         }
     };
 
+    const handleAddFilesToUpload = (newFiles: File[]) => {
+        const newStaged = newFiles.map(f => ({
+            id: `${f.name}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            file: f,
+            customName: f.name,
+            tags: [] as string[],
+        }));
+        setStagedFiles(prev => [...prev, ...newStaged]);
+        setUploadFiles(prev => [...prev, ...newFiles]);
+    };
+
     const handleUploadFiles = async () => {
         if (!canUploadFiles) {
             toast({ variant: 'destructive', title: 'Permission Denied', description: 'Your role does not have permission to upload files.' });
             return;
         }
-        if (!uploadFiles || uploadFiles.length === 0 || !businessId) return;
+
+        // Use stagedFiles if available, fallback to uploadFiles
+        const filesToProcess = stagedFiles.length > 0 
+            ? stagedFiles 
+            : uploadFiles.map(f => ({ id: f.name, file: f, customName: f.name, tags: [] as string[] }));
+
+        if (filesToProcess.length === 0 || !businessId) return;
         setIsUploading(true);
         setCurrentFileIndex(0);
 
-        for (let i = 0; i < uploadFiles.length; i++) {
-            const file = uploadFiles[i];
+        for (let i = 0; i < filesToProcess.length; i++) {
+            const staged = filesToProcess[i];
             setCurrentFileIndex(i);
             setUploadProgress(0);
             try {
+                const finalName = staged.customName.trim() || staged.file.name;
+                const fileToUpload = finalName !== staged.file.name
+                    ? new File([staged.file], finalName, { type: staged.file.type })
+                    : staged.file;
+
                 await uploadFile(
                     businessId,
                     effectivePath,
-                    file,
+                    fileToUpload,
                     (progress) => setUploadProgress(progress)
                 );
+
+                const uploadedFilePath = [effectivePath, fileToUpload.name].filter(Boolean).join('/');
+                await saveFileMetadata(businessId, uploadedFilePath, {
+                    name: fileToUpload.name,
+                    type: 'file',
+                    tags: staged.tags,
+                    user: loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null,
+                });
 
                 // Any custom tab (not 'files') gets the notification logic
                 if (currentTab.id !== 'files' && loggedInUser) {
@@ -257,7 +337,7 @@ export default function FileManagerPage() {
                     for (const m of managers) {
                         await addReminder({
                             assignedTo: m.id,
-                            message: `New Filing (${currentTab.name}): ${file.name} (uploaded by ${loggedInUser.name})`,
+                            message: `New Filing (${currentTab.name}): ${fileToUpload.name} (uploaded by ${loggedInUser.name})`,
                             dueDate: new Date().toISOString(),
                             status: 'Pending',
                             createdBy: loggedInUser.id,
@@ -266,14 +346,15 @@ export default function FileManagerPage() {
                     }
                 }
 
-                toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded` });
+                toast({ title: `File ${i + 1}/${filesToProcess.length} uploaded` });
             } catch (err: any) {
                   console.error("Application error:", err);
-                toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: err.message });
+                toast({ variant: 'destructive', title: `Error uploading ${staged.file.name}`, description: err.message });
             }
         }
 
         setIsUploading(false);
+        setStagedFiles([]);
         setUploadFiles([]);
         setDialogOpen({ ...dialogOpen, upload: false });
         fetchItems();
@@ -327,7 +408,25 @@ export default function FileManagerPage() {
         }
         setIsRenaming(true);
         try {
+            const oldPath = [effectivePath, itemToRename.name].filter(Boolean).join('/');
+            const newPath = [effectivePath, renameName.trim()].filter(Boolean).join('/');
             await renameItem(businessId, itemToRename, renameName.trim(), effectivePath);
+
+            // Transfer metadata if present
+            const oldMeta = metadataMap[oldPath] || metadataMap[itemToRename.name];
+            if (oldMeta) {
+                await saveFileMetadata(businessId, newPath, {
+                    name: renameName.trim(),
+                    type: itemToRename.type,
+                    tags: oldMeta.tags || [],
+                    description: oldMeta.description,
+                    linkedEntityType: oldMeta.linkedEntityType,
+                    linkedEntityId: oldMeta.linkedEntityId,
+                    linkedEntityName: oldMeta.linkedEntityName,
+                    user: loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null,
+                });
+            }
+
             toast({ title: 'Item Renamed', description: `Successfully renamed to "${renameName.trim()}".` });
             setItemToRename(null);
             fetchItems();
@@ -336,6 +435,37 @@ export default function FileManagerPage() {
             toast({ variant: 'destructive', title: 'Rename Failed', description: err.message });
         } finally {
             setIsRenaming(false);
+        }
+    };
+
+    // Manage Tags handlers
+    const handleOpenManageTags = (item: FileItem) => {
+        setItemToManageTags(item);
+        setEditingTags([...(item.tags || [])]);
+        setEditingTagInput('');
+    };
+
+    const handleSaveTags = async () => {
+        if (!itemToManageTags || !businessId) return;
+        setIsSavingTags(true);
+        try {
+            const itemFullPath = [effectivePath, itemToManageTags.name].filter(Boolean).join('/');
+            await updateFileTags(
+                businessId,
+                itemFullPath,
+                itemToManageTags.name,
+                itemToManageTags.type,
+                editingTags,
+                loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null
+            );
+            toast({ title: 'Tags updated', description: `Tags saved for "${itemToManageTags.name}".` });
+            setItemToManageTags(null);
+            fetchItems();
+        } catch (err: any) {
+            console.error("Error saving tags:", err);
+            toast({ variant: 'destructive', title: 'Error saving tags', description: err.message });
+        } finally {
+            setIsSavingTags(false);
         }
     };
 
@@ -497,56 +627,11 @@ export default function FileManagerPage() {
         else setSelectedItems(new Set());
     };
 
-    const handleCameraCapturedFile = async (file: File) => {
+    const handleCameraCapturedFile = (file: File) => {
         setIsCameraCaptureOpen(false);
-        if (!businessId) return;
-
-        // If upload modal is currently open, queue it into uploadFiles
-        if (dialogOpen.upload) {
-            setUploadFiles(prev => [...prev, file]);
-            toast({ title: "Document Scanned", description: `"${file.name}" added to upload queue.` });
-            return;
-        }
-
-        // Directly upload scanned document to the current folder
-        setIsUploading(true);
+        handleAddFilesToUpload([file]);
         setDialogOpen(prev => ({ ...prev, upload: true }));
-        setUploadFiles([file]);
-        setCurrentFileIndex(0);
-        setUploadProgress(0);
-
-        try {
-            await uploadFile(
-                businessId,
-                effectivePath,
-                file,
-                (progress) => setUploadProgress(progress)
-            );
-
-            if (currentTab.id !== 'files' && loggedInUser) {
-                const managers = users.filter(u => ['Owner', 'Administrator', 'Manager', 'Workshop Manager', 'Accountant'].includes(u.department));
-                for (const m of managers) {
-                    await addReminder({
-                        assignedTo: m.id,
-                        message: `New Filing (${currentTab.name}): ${file.name} (uploaded by ${loggedInUser.name})`,
-                        dueDate: new Date().toISOString(),
-                        status: 'Pending',
-                        createdBy: loggedInUser.id,
-                        createdAt: new Date().toISOString(),
-                    });
-                }
-            }
-
-            toast({ title: "Document Scanned & Uploaded", description: `"${file.name}" saved in ${currentTab.name}.` });
-            setUploadFiles([]);
-            setDialogOpen(prev => ({ ...prev, upload: false }));
-            fetchItems();
-        } catch (err: any) {
-            console.error("Error uploading scanned document:", err);
-            toast({ variant: 'destructive', title: "Upload Failed", description: err.message });
-        } finally {
-            setIsUploading(false);
-        }
+        toast({ title: "Document Scanned", description: `"${file.name}" staged. You can rename and add tags before uploading.` });
     };
 
     const handleAddTab = () => {
@@ -578,16 +663,24 @@ export default function FileManagerPage() {
     }, [path]);
 
     const filteredAndSortedItems = useMemo(() => {
-        const filtered = searchTerm
-            ? items.filter(item => item.name.toLowerCase().includes(searchTerm.toLowerCase()))
-            : items;
+        let filtered = items;
+        if (searchTerm) {
+            const term = searchTerm.toLowerCase();
+            filtered = filtered.filter(item => 
+                item.name.toLowerCase().includes(term) ||
+                (item.tags || []).some(t => t.toLowerCase().includes(term))
+            );
+        }
+        if (selectedTagFilter) {
+            filtered = filtered.filter(item => (item.tags || []).includes(selectedTagFilter));
+        }
 
         return [...filtered].sort((a, b) => {
             if (a.type === 'folder' && b.type !== 'folder') return -1;
             if (a.type !== 'folder' && b.type === 'folder') return 1;
             return a.name.localeCompare(b.name);
         });
-    }, [items, searchTerm]);
+    }, [items, searchTerm, selectedTagFilter]);
 
     const isAllSelected = filteredAndSortedItems.length > 0 && selectedItems.size === filteredAndSortedItems.length;
     const showLoading = isLoading || loadingUser;
@@ -656,7 +749,7 @@ export default function FileManagerPage() {
 
                 <Card className="w-full shadow-lg flex-1 flex flex-col">
                     <CardContent className="flex-1 flex flex-col pt-6">
-                        <div className="flex items-center justify-between gap-4 mb-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
                             <div className="flex items-center gap-2 text-sm text-muted-foreground overflow-x-auto whitespace-nowrap">
                                 <button onClick={() => setPath('')} className="flex items-center gap-1 hover:text-primary" disabled={showLoading}><Home className="h-4 w-4" /></button>
                                 {pathSegments.length > 0 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
@@ -670,13 +763,47 @@ export default function FileManagerPage() {
                             <div className="relative flex-1 sm:flex-auto max-w-sm">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                 <Input
-                                    placeholder="Search in folder..."
+                                    placeholder="Search in folder or #tag..."
                                     className="pl-9"
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                 />
                             </div>
                         </div>
+
+                        {/* Quick Tag Filter Bar */}
+                        {orgTags.length > 0 && (
+                            <div className="flex items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5 text-xs no-scrollbar mb-2 border-b border-border/40">
+                                <span className="text-muted-foreground text-[11px] font-medium flex items-center gap-1 shrink-0">
+                                    <Tag className="h-3 w-3 text-primary" /> Filter:
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedTagFilter(null)}
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors shrink-0 border ${
+                                        selectedTagFilter === null
+                                            ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                                            : 'bg-muted/60 text-muted-foreground hover:bg-muted border-transparent'
+                                    }`}
+                                >
+                                    All
+                                </button>
+                                {orgTags.map((tag) => (
+                                    <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => setSelectedTagFilter(selectedTagFilter === tag ? null : tag)}
+                                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors shrink-0 border ${
+                                            selectedTagFilter === tag
+                                                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                                                : 'bg-muted/60 text-slate-700 dark:text-slate-300 hover:bg-muted border-transparent'
+                                        }`}
+                                    >
+                                        #{tag}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
 
                         <div className="rounded-lg border flex-1 overflow-auto">
                             <Table>
@@ -728,9 +855,24 @@ export default function FileManagerPage() {
                                                             />
                                                         </TableCell>
                                                     )}
-                                                    <TableCell className="font-medium flex items-center gap-2 cursor-pointer hover:text-primary" onClick={() => handleItemClick(item)}>
-                                                        <FileIcon item={item} />
-                                                        <span>{item.name}</span>
+                                                    <TableCell className="font-medium cursor-pointer hover:text-primary" onClick={() => handleItemClick(item)}>
+                                                        <div className="flex items-center gap-2">
+                                                            <FileIcon item={item} />
+                                                            <span className="font-medium truncate max-w-xs">{item.name}</span>
+                                                        </div>
+                                                        {item.tags && item.tags.length > 0 && (
+                                                            <div className="flex flex-wrap gap-1 mt-1 pl-6">
+                                                                {item.tags.map((tag) => (
+                                                                    <Badge
+                                                                        key={tag}
+                                                                        variant="outline"
+                                                                        className="text-[10px] py-0 px-1.5 h-4 bg-muted/60 text-slate-700 dark:text-slate-300 border-border/80"
+                                                                    >
+                                                                        #{tag}
+                                                                    </Badge>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </TableCell>
                                                     <TableCell>{item.type === 'file' ? formatBytes(item.metadata.size) : '-'}</TableCell>
                                                     <TableCell>{new Date(item.metadata.updated || item.metadata.timeCreated).toLocaleDateString()}</TableCell>
@@ -763,6 +905,9 @@ export default function FileManagerPage() {
                                                                 {item.type === 'file' && <DropdownMenuItem onSelect={() => handlePreview(item)}><ExternalLink className="mr-2 h-4 w-4" /> Preview</DropdownMenuItem>}
                                                                 {item.type === 'file' && <DropdownMenuItem onSelect={() => handleDownload(item)}><Download className="mr-2 h-4 w-4" /> Download</DropdownMenuItem>}
                                                                 <DropdownMenuSeparator />
+                                                                <DropdownMenuItem onSelect={() => handleOpenManageTags(item)}>
+                                                                    <Tag className="mr-2 h-4 w-4" /> Manage Tags
+                                                                </DropdownMenuItem>
                                                                 <DropdownMenuItem onSelect={() => handleOpenRename(item)}>
                                                                     <Edit className="mr-2 h-4 w-4" /> Rename
                                                                 </DropdownMenuItem>
@@ -803,21 +948,137 @@ export default function FileManagerPage() {
     </Tabs>
 
             {/* Dialogs */}
+            {/* Create Folder Dialog with Tags */}
             <Dialog open={dialogOpen.create} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, create: open })}>
-                <DialogContent>
-                    <DialogHeader><DialogTitle>Create New Folder</DialogTitle></DialogHeader>
-                    <div className="grid gap-4 py-4"><Input value={createFolderName} onChange={(e) => setCreateFolderName(e.target.value)} placeholder="Folder name" onKeyDown={(e) => e.key === 'Enter' && handleCreateFolder()} /></div>
-                    <DialogFooter><Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: false })}>Cancel</Button><Button onClick={handleCreateFolder}>Create</Button></DialogFooter>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <FolderPlus className="h-5 w-5 text-primary" />
+                            Create New Folder
+                        </DialogTitle>
+                        <DialogDescription>
+                            Create a new folder in {effectivePath ? `"${effectivePath}"` : 'the root directory'}.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-3">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="folder-name-input" className="text-xs font-medium">Folder Name</Label>
+                            <Input
+                                id="folder-name-input"
+                                value={createFolderName}
+                                onChange={(e) => setCreateFolderName(e.target.value)}
+                                placeholder="e.g. Invoices_2026 or Inspection_Reports"
+                                onKeyDown={(e) => e.key === 'Enter' && handleCreateFolder()}
+                            />
+                        </div>
+
+                        {/* Folder Tags */}
+                        <div className="space-y-2">
+                            <Label className="text-xs font-medium flex items-center gap-1.5">
+                                <Tag className="h-3.5 w-3.5 text-primary" />
+                                Folder Tags (Optional)
+                            </Label>
+                            {createFolderTags.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
+                                    {createFolderTags.map((tag) => (
+                                        <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
+                                            #{tag}
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreateFolderTags(prev => prev.filter(t => t !== tag))}
+                                                className="hover:text-destructive"
+                                            >
+                                                <X className="h-3 w-3" />
+                                            </button>
+                                        </Badge>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Quick Org Tag Suggestions */}
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                                {orgTags.slice(0, 8).map((preset) => {
+                                    const isAdded = createFolderTags.includes(preset);
+                                    return (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            onClick={() => {
+                                                if (isAdded) {
+                                                    setCreateFolderTags(prev => prev.filter(t => t !== preset));
+                                                } else {
+                                                    setCreateFolderTags(prev => [...prev, preset]);
+                                                }
+                                            }}
+                                            className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+                                                isAdded
+                                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                                    : 'bg-muted/50 text-slate-700 dark:text-slate-300 hover:bg-muted border-transparent'
+                                            }`}
+                                        >
+                                            {isAdded ? `✓ #${preset}` : `+ #${preset}`}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Custom Tag Input */}
+                            <div className="flex items-center gap-2 pt-1">
+                                <Input
+                                    value={createFolderTagInput}
+                                    onChange={(e) => setCreateFolderTagInput(e.target.value)}
+                                    placeholder="Add tag and press Enter..."
+                                    className="h-8 text-xs"
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            const tagClean = createFolderTagInput.trim().replace(/^#/, '');
+                                            if (tagClean && !createFolderTags.includes(tagClean)) {
+                                                setCreateFolderTags(prev => [...prev, tagClean]);
+                                                setCreateFolderTagInput('');
+                                            }
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 px-2.5 text-xs"
+                                    onClick={() => {
+                                        const tagClean = createFolderTagInput.trim().replace(/^#/, '');
+                                        if (tagClean && !createFolderTags.includes(tagClean)) {
+                                            setCreateFolderTags(prev => [...prev, tagClean]);
+                                            setCreateFolderTagInput('');
+                                        }
+                                    }}
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: false })}>Cancel</Button>
+                        <Button onClick={handleCreateFolder} disabled={!createFolderName.trim()}>Create Folder</Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 
+            {/* Upload Dialog with Pre-upload Renaming & Tagging */}
             <Dialog open={dialogOpen.upload} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, upload: open })}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col p-6 overflow-hidden">
                     <DialogHeader>
-                        <DialogTitle>Upload Files & Documents</DialogTitle>
-                        <DialogDescription>Select files from your device or use the document scanner to snap and crop.</DialogDescription>
+                        <DialogTitle className="flex items-center gap-2">
+                            <UploadCloud className="h-5 w-5 text-primary" />
+                            Upload Files & Documents
+                        </DialogTitle>
+                        <DialogDescription>
+                            Select files from your device or scan with camera. You can rename files and assign tags before uploading.
+                        </DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-4 py-2">
+
+                    <div className="space-y-4 py-2 flex-1 overflow-y-auto pr-1">
                         <div className="space-y-2">
                             <Label htmlFor="file-upload">Choose Files</Label>
                             <Input 
@@ -826,7 +1087,7 @@ export default function FileManagerPage() {
                                 multiple 
                                 onChange={(e) => {
                                     const files = Array.from(e.target.files || []);
-                                    setUploadFiles(prev => [...prev, ...files]);
+                                    handleAddFilesToUpload(files);
                                 }} 
                             />
                         </div>
@@ -846,43 +1107,125 @@ export default function FileManagerPage() {
                             </Button>
                         </div>
 
-                        {/* Selected files preview list */}
-                        {uploadFiles.length > 0 && (
-                            <div className="space-y-1.5 max-h-48 overflow-y-auto border rounded-md p-2">
-                                <Label className="text-xs text-muted-foreground">Files to Upload ({uploadFiles.length})</Label>
-                                {uploadFiles.map((file, idx) => (
-                                    <div key={idx} className="flex items-center justify-between text-xs p-1.5 rounded bg-muted/50">
-                                        <div className="truncate flex-1 font-medium">{file.name}</div>
-                                        <span className="text-[10px] text-muted-foreground mx-2">{(file.size / 1024).toFixed(0)} KB</span>
-                                        <Button 
-                                            type="button" 
-                                            variant="ghost" 
-                                            size="icon" 
-                                            className="h-5 w-5 text-destructive hover:bg-destructive/10" 
-                                            onClick={() => setUploadFiles(prev => prev.filter((_, i) => i !== idx))}
-                                        >
-                                            <X className="h-3 w-3" />
-                                        </Button>
-                                    </div>
-                                ))}
+                        {/* Staged files preview list with Pre-upload Renaming and Tagging */}
+                        {stagedFiles.length > 0 && (
+                            <div className="space-y-3 border rounded-lg p-3 bg-muted/20">
+                                <div className="flex items-center justify-between">
+                                    <Label className="text-xs font-semibold text-foreground">
+                                        Files Staged for Upload ({stagedFiles.length})
+                                    </Label>
+                                    <span className="text-[11px] text-muted-foreground">
+                                        Rename or add tags to any file below
+                                    </span>
+                                </div>
+
+                                <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                                    {stagedFiles.map((staged, idx) => (
+                                        <div key={staged.id} className="p-2.5 rounded-md border bg-card space-y-2 shadow-xs">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                                    <FileText className="h-4 w-4 text-primary shrink-0" />
+                                                    <Input
+                                                        value={staged.customName}
+                                                        onChange={(e) => {
+                                                            const newName = e.target.value;
+                                                            setStagedFiles(prev => prev.map((f, i) => i === idx ? { ...f, customName: newName } : f));
+                                                        }}
+                                                        placeholder="File name"
+                                                        className="h-7 text-xs font-medium"
+                                                    />
+                                                </div>
+                                                <span className="text-[10px] text-muted-foreground shrink-0">
+                                                    {(staged.file.size / 1024).toFixed(0)} KB
+                                                </span>
+                                                <Button 
+                                                    type="button" 
+                                                    variant="ghost" 
+                                                    size="icon" 
+                                                    className="h-6 w-6 text-destructive hover:bg-destructive/10 shrink-0" 
+                                                    onClick={() => {
+                                                        setStagedFiles(prev => prev.filter((_, i) => i !== idx));
+                                                        setUploadFiles(prev => prev.filter((_, i) => i !== idx));
+                                                    }}
+                                                >
+                                                    <X className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </div>
+
+                                            {/* Tag selector chips for this staged file */}
+                                            <div className="space-y-1 pl-5">
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    <span className="text-[10px] text-muted-foreground mr-1 flex items-center gap-0.5">
+                                                        <Tag className="h-2.5 w-2.5" /> Tags:
+                                                    </span>
+                                                    {staged.tags.map((t) => (
+                                                        <Badge key={t} variant="secondary" className="text-[10px] py-0 px-1.5 h-4 gap-1">
+                                                            #{t}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setStagedFiles(prev => prev.map((f, i) => 
+                                                                        i === idx ? { ...f, tags: f.tags.filter(tag => tag !== t) } : f
+                                                                    ));
+                                                                }}
+                                                                className="hover:text-destructive"
+                                                            >
+                                                                <X className="h-2.5 w-2.5" />
+                                                            </button>
+                                                        </Badge>
+                                                    ))}
+                                                </div>
+
+                                                {/* Preset tag pills for quick assignment */}
+                                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                                    {orgTags.slice(0, 6).map((preset) => {
+                                                        const isSelected = staged.tags.includes(preset);
+                                                        return (
+                                                            <button
+                                                                key={preset}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setStagedFiles(prev => prev.map((f, i) => {
+                                                                        if (i !== idx) return f;
+                                                                        const newTags = isSelected 
+                                                                            ? f.tags.filter(tag => tag !== preset) 
+                                                                            : [...f.tags, preset];
+                                                                        return { ...f, tags: newTags };
+                                                                    }));
+                                                                }}
+                                                                className={`text-[9.5px] px-1.5 py-0.5 rounded border transition-colors ${
+                                                                    isSelected
+                                                                        ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                                                        : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                                                }`}
+                                                            >
+                                                                {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                         )}
 
-                        {isUploading && uploadFiles.length > 0 && (
+                        {isUploading && stagedFiles.length > 0 && (
                             <div className="space-y-2">
                                 <p className="text-xs text-muted-foreground">
-                                    Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex]?.name}"
+                                    Uploading file {currentFileIndex + 1} of {stagedFiles.length}: "{stagedFiles[currentFileIndex]?.customName}"
                                 </p>
                                 <Progress value={uploadProgress} />
                             </div>
                         )}
                     </div>
-                    <DialogFooter>
+                    <DialogFooter className="mt-2">
                         <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, upload: false })} disabled={isUploading}>
                             Cancel
                         </Button>
-                        <Button onClick={handleUploadFiles} disabled={uploadFiles.length === 0 || isUploading}>
-                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : `Upload (${uploadFiles.length})`}
+                        <Button onClick={handleUploadFiles} disabled={stagedFiles.length === 0 || isUploading}>
+                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : `Upload (${stagedFiles.length})`}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1008,6 +1351,132 @@ export default function FileManagerPage() {
                         <Button size="sm" onClick={handleConfirmRename} disabled={!renameName.trim() || isRenaming}>
                             {isRenaming ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
                             {isRenaming ? 'Renaming...' : 'Rename'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Manage Tags Dialog for Existing Files / Folders */}
+            <Dialog open={Boolean(itemToManageTags)} onOpenChange={(open) => { if (!open) setItemToManageTags(null); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Tag className="h-4 w-4 text-primary" />
+                            Manage Tags for {itemToManageTags?.type === 'folder' ? 'Folder' : 'File'}
+                        </DialogTitle>
+                        <DialogDescription className="truncate">
+                            Assign or update tags for "{itemToManageTags?.name}".
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 py-3">
+                        {/* Current Tags */}
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">Assigned Tags</Label>
+                            {editingTags.length === 0 ? (
+                                <p className="text-xs text-muted-foreground italic">No tags assigned yet.</p>
+                            ) : (
+                                <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
+                                    {editingTags.map((tag) => (
+                                        <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
+                                            #{tag}
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditingTags(prev => prev.filter(t => t !== tag))}
+                                                className="hover:text-destructive"
+                                            >
+                                                <X className="h-3 w-3" />
+                                            </button>
+                                        </Badge>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Popular / Org Tags */}
+                        <div className="space-y-1.5">
+                            <Label className="text-xs text-muted-foreground">Quick Suggestions</Label>
+                            <div className="flex flex-wrap gap-1.5">
+                                {orgTags.map((preset) => {
+                                    const isAdded = editingTags.includes(preset);
+                                    return (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            onClick={() => {
+                                                if (isAdded) {
+                                                    setEditingTags(prev => prev.filter(t => t !== preset));
+                                                } else {
+                                                    setEditingTags(prev => [...prev, preset]);
+                                                }
+                                            }}
+                                            className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
+                                                isAdded
+                                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                                                    : 'bg-muted/50 text-slate-700 dark:text-slate-300 hover:bg-muted border-transparent'
+                                            }`}
+                                        >
+                                            {isAdded ? `✓ #${preset}` : `+ #${preset}`}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Add Custom Tag */}
+                        <div className="space-y-1.5">
+                            <Label htmlFor="custom-tag-input" className="text-xs font-medium">Add Custom Tag</Label>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    id="custom-tag-input"
+                                    value={editingTagInput}
+                                    onChange={(e) => setEditingTagInput(e.target.value)}
+                                    placeholder="Type tag name..."
+                                    className="h-8 text-xs"
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            const clean = editingTagInput.trim().replace(/^#/, '');
+                                            if (clean && !editingTags.includes(clean)) {
+                                                setEditingTags(prev => [...prev, clean]);
+                                                setEditingTagInput('');
+                                            }
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 px-3 text-xs"
+                                    onClick={() => {
+                                        const clean = editingTagInput.trim().replace(/^#/, '');
+                                        if (clean && !editingTags.includes(clean)) {
+                                            setEditingTags(prev => [...prev, clean]);
+                                            setEditingTagInput('');
+                                        }
+                                    }}
+                                >
+                                    Add
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setItemToManageTags(null)}
+                            disabled={isSavingTags}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            size="sm"
+                            onClick={handleSaveTags}
+                            disabled={isSavingTags}
+                        >
+                            {isSavingTags ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : 'Save Tags'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
