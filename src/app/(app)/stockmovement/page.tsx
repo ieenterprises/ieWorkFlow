@@ -2064,8 +2064,8 @@ export default function StockInAndStockOutPage() {
       {/* DIALOG: STOCK IN FULFILLMENT MODAL (Confirming restock intake)            */}
       {/* ========================================================================= */}
       <Dialog open={isStockInDialogOpen} onOpenChange={setIsStockInDialogOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
-          <DialogHeader>
+        <DialogContent className="max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Warehouse className="h-5 w-5 text-emerald-600" />
               Stock In to Warehouse Inventory
@@ -2080,7 +2080,7 @@ export default function StockInAndStockOutPage() {
           </DialogHeader>
 
           {selectedStockInReq && (
-            <div className="space-y-4 py-2 flex-1 overflow-hidden flex flex-col">
+            <div className="space-y-4 py-2 flex-1 overflow-y-auto pr-2 min-h-0">
               <div className="p-3 bg-muted/30 rounded-lg border flex flex-wrap justify-between items-center text-xs gap-2">
                 <div>
                   <span className="text-muted-foreground">Vendor: </span>
@@ -2178,11 +2178,11 @@ export default function StockInAndStockOutPage() {
                 )}
               </div>
 
-              <Label className="text-sm font-semibold">Items Being Stocked In:</Label>
-              <ScrollArea className="flex-1 pr-3 max-h-[50vh]">
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold">Items Being Stocked In:</Label>
                 <div className="space-y-3">
                   {stockInMovingItems.map((item) => (
-                    <div key={item.id} className="p-3.5 border rounded-lg bg-card space-y-3">
+                    <div key={item.id} className="p-3.5 border rounded-lg bg-card space-y-3 shadow-xs">
                       <div className="flex items-center justify-between">
                         <h4 className="font-semibold text-sm">{item.name}</h4>
                         <span className="text-xs text-muted-foreground font-mono">
@@ -2239,11 +2239,11 @@ export default function StockInAndStockOutPage() {
                     </div>
                   ))}
                 </div>
-              </ScrollArea>
+              </div>
             </div>
           )}
 
-          <DialogFooter className="mt-4 pt-3 border-t">
+          <DialogFooter className="mt-3 pt-3 border-t shrink-0 flex items-center justify-end gap-2">
             <Button variant="outline" onClick={() => setIsStockInDialogOpen(false)}>
               Cancel
             </Button>
@@ -2267,8 +2267,8 @@ export default function StockInAndStockOutPage() {
       {/* DIALOG: STOCK OUT (ISSUANCE) FULFILLMENT MODAL                            */}
       {/* ========================================================================= */}
       <Dialog open={isIssuanceDialogOpen} onOpenChange={setIsIssuanceDialogOpen}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <HandHelping className="h-5 w-5 text-blue-600" />
               Issue Materials for Request #{selectedRequest?.id.substring(0, 5)}
@@ -2279,7 +2279,7 @@ export default function StockInAndStockOutPage() {
           </DialogHeader>
 
           {selectedRequest && (
-            <div className="py-4 space-y-6">
+            <div className="py-2 space-y-4 flex-1 overflow-y-auto pr-2 min-h-0">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-muted-foreground">Requester (Staff Who Requested):</Label>
@@ -2381,7 +2381,7 @@ export default function StockInAndStockOutPage() {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="mt-3 pt-3 border-t shrink-0 flex items-center justify-end gap-2">
             <Button variant="outline" onClick={() => setIsIssuanceDialogOpen(false)}>
               Cancel
             </Button>
