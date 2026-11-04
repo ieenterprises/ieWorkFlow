@@ -1266,20 +1266,7 @@ export default function FileManagerPage() {
                                                         <span className="hidden sm:inline">Preview</span>
                                                     </Button>
 
-                                                    {/* Crop Button for Images */}
-                                                    {staged.file.type.startsWith('image/') && (
-                                                        <Button 
-                                                            type="button" 
-                                                            variant="outline" 
-                                                            size="sm" 
-                                                            className="h-8 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200" 
-                                                            onClick={() => setCropTargetFile({ ...staged, index: idx })}
-                                                            title="Crop & deskew with Adobe Scan studio"
-                                                        >
-                                                            <Crop className="h-3.5 w-3.5" />
-                                                            <span className="hidden sm:inline">Crop</span>
-                                                        </Button>
-                                                    )}
+                                                    
 
                                                     {/* Remove Button */}
                                                     <Button 
@@ -1475,7 +1462,7 @@ export default function FileManagerPage() {
                                 </DialogDescription>
                             </DialogHeader>
                             <div className="flex-1 overflow-auto my-3 p-2 bg-muted/20 rounded-md border flex items-center justify-center min-h-[300px]">
-                                {stagedPreviewFile.type.startsWith('image/') ? (
+                                {(stagedPreviewFile.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(stagedPreviewFile.name)) ? (
                                     <img 
                                         src={stagedPreviewFile.url} 
                                         alt={stagedPreviewFile.name} 

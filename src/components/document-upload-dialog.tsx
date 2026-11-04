@@ -1062,20 +1062,7 @@ export function DocumentUploadDialog({
                                 <span className="hidden sm:inline">Preview</span>
                               </Button>
 
-                              {/* Crop Button for Images */}
-                              {staged.file.type.startsWith("image/") && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200"
-                                  onClick={() => setCropTarget({ index: idx, file: staged.file, customName: staged.customName, previewUrl: staged.previewUrl })}
-                                  title="Crop & deskew with Adobe Scan studio"
-                                >
-                                  <Crop className="h-3 w-3" />
-                                  <span className="hidden sm:inline">Crop</span>
-                                </Button>
-                              )}
+                              
 
                               <Button
                                 type="button"
@@ -1597,6 +1584,75 @@ export function DocumentUploadDialog({
               )}
             </Tabs>
           </div>
+      </DialogContent>
+    </Dialog>
+
+        {/* Staged File Pre-Upload Preview Modal */}
+    <Dialog open={Boolean(stagedPreviewFile)} onOpenChange={(open) => !open && setStagedPreviewFile(null)}>
+      <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] flex flex-col p-4 sm:p-6 z-[70]">
+        {stagedPreviewFile && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base truncate">
+                <Eye className="h-4 w-4 text-primary shrink-0" />
+                <span>Pre-Upload Preview: {stagedPreviewFile.name}</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                {(stagedPreviewFile.size / 1024).toFixed(0)} KB &middot; Ready to upload
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex-1 overflow-auto my-3 p-2 bg-muted/20 rounded-md border flex items-center justify-center min-h-[300px]">
+              {(stagedPreviewFile.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(stagedPreviewFile.name)) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={stagedPreviewFile.url}
+                  alt={stagedPreviewFile.name}
+                  className="max-h-[65vh] max-w-full object-contain rounded"
+                />
+              ) : stagedPreviewFile.type === 'application/pdf' || stagedPreviewFile.name.toLowerCase().endsWith('.pdf') ? (
+                <iframe
+                  src={stagedPreviewFile.url}
+                  title={stagedPreviewFile.name}
+                  className="w-full h-[65vh] rounded border-0"
+                />
+              ) : (
+                <div className="text-center py-10 space-y-3">
+                  <FileText className="h-16 w-16 mx-auto text-muted-foreground/60" />
+                  <p className="text-sm font-medium">{stagedPreviewFile.name}</p>
+                  <p className="text-xs text-muted-foreground">Standard preview not supported directly in-browser for this file type.</p>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={stagedPreviewFile.url} target="_blank" rel="noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                      Open in Tab
+                    </a>
+                  </Button>
+                </div>
+              )}
+            </div>
+            <DialogFooter className="flex items-center justify-between sm:justify-between">
+              {(stagedPreviewFile.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(stagedPreviewFile.name)) ? (
+                <Button
+                  size="sm"
+                  className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs"
+                  onClick={() => {
+                    const idx = stagedUploadFiles.findIndex(f => (f.customName || f.file.name) === stagedPreviewFile.name || f.file === stagedPreviewFile.file);
+                    if (idx !== -1) {
+                      const matched = stagedUploadFiles[idx];
+                      setStagedPreviewFile(null);
+                      setCropTarget({ index: idx, file: matched.file, customName: matched.customName, previewUrl: matched.previewUrl });
+                    }
+                  }}
+                >
+                  <Crop className="h-3.5 w-3.5" />
+                  <span>Crop / Deskew</span>
+                </Button>
+              ) : <div />}
+              <Button variant="outline" size="sm" onClick={() => setStagedPreviewFile(null)}>
+                Close Preview
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
 

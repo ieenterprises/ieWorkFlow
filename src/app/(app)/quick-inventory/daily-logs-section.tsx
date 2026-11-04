@@ -1514,20 +1514,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                               <span className="hidden sm:inline">Preview</span>
                             </Button>
 
-                            {/* Crop Button for Images */}
-                            {att.file.type.startsWith("image/") && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200"
-                                onClick={() => setCropTargetAttachment({ index: idx, file: att.file, name: att.name, preview: att.preview || URL.createObjectURL(att.file) })}
-                                title="Crop & deskew with Adobe Scan studio"
-                              >
-                                <Crop className="h-3 w-3" />
-                                <span className="hidden sm:inline">Crop</span>
-                              </Button>
-                            )}
+                            
 
                             <button
                               type="button"
@@ -1991,17 +1978,47 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               <Camera className="h-4 w-4 text-primary" />
               {previewAttachment?.name}
             </DialogTitle>
-            {previewAttachment && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs gap-1 mr-6"
-                onClick={() => handleDownloadFile(previewAttachment.url, previewAttachment.name)}
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download
-              </Button>
-            )}
+            <div className="flex items-center gap-2 mr-6">
+              {previewAttachment && (() => {
+                const stagedIdx = attachments.findIndex(
+                  (a) => a.name === previewAttachment.name || a.preview === previewAttachment.url
+                );
+                if (stagedIdx !== -1 && (attachments[stagedIdx].file.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|gif)$/i.test(attachments[stagedIdx].name))) {
+                  return (
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
+                      onClick={() => {
+                        const target = attachments[stagedIdx];
+                        setPreviewAttachment(null);
+                        setCropTargetAttachment({
+                          index: stagedIdx,
+                          file: target.file,
+                          name: target.name,
+                          preview: target.preview || URL.createObjectURL(target.file),
+                        });
+                      }}
+                      title="Crop & deskew with Adobe Scan studio"
+                    >
+                      <Crop className="h-3.5 w-3.5" />
+                      <span>Crop / Deskew</span>
+                    </Button>
+                  );
+                }
+                return null;
+              })()}
+              {previewAttachment && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs gap-1"
+                  onClick={() => handleDownloadFile(previewAttachment.url, previewAttachment.name)}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </Button>
+              )}
+            </div>
           </DialogHeader>
           <div className="p-4 flex items-center justify-center max-h-[75vh] overflow-auto bg-black/5 dark:bg-black/40">
             {previewAttachment && (

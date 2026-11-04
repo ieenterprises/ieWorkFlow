@@ -49,6 +49,7 @@ import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
+import { SmartDocumentPreviewContent } from '@/components/smart-document-preview';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -2175,12 +2176,20 @@ export default function JobOrdersPage() {
             if (!url) {
                 url = await getPublicUrl(loggedInUser.businessId, pathStr);
             }
-            const ext = pathStr.split('.').pop()?.toLowerCase();
-            let fileType = 'application/octet-stream';
-            if (ext === 'pdf') fileType = 'application/pdf';
-            else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext || '')) fileType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
-            else if (['doc', 'docx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-            else if (['xls', 'xlsx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            const knownType = typeof docRef === 'object' ? ((docRef as any).type || (docRef as any).contentType) : undefined;
+            const getExt = (s: string) => {
+                const parts = s.split('?')[0].split('.');
+                return parts.length > 1 ? parts.pop()?.toLowerCase() : '';
+            };
+            const ext = getExt(nameStr) || getExt(pathStr) || getExt(url);
+            let fileType = knownType || '';
+            if (!fileType) {
+                if (ext === 'pdf') fileType = 'application/pdf';
+                else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext || '')) fileType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+                else if (['doc', 'docx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+                else if (['xls', 'xlsx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+                else fileType = 'image/jpeg';
+            }
 
             setPreviewFile({ url, name: nameStr, type: fileType });
             setIsDocPreviewOpen(true);
@@ -7586,34 +7595,7 @@ export default function JobOrdersPage() {
                                 <DialogDescription>Document Preview</DialogDescription>
                             </DialogHeader>
                             <div className="mt-4 flex-1 overflow-auto flex items-center justify-center p-2 bg-muted/20 rounded-md">
-                                {previewFile.type.startsWith("image/") ? (
-                                    <img
-                                        src={previewFile.url}
-                                        alt={previewFile.name}
-                                        className="max-w-full max-h-[75vh] object-contain rounded shadow-xs"
-                                    />
-                                ) : previewFile.type === "application/pdf" ? (
-                                    <iframe
-                                        src={previewFile.url}
-                                        className="w-full h-full min-h-[70vh] border-0 rounded"
-                                        title={previewFile.name}
-                                    />
-                                ) : previewFile.type.includes("officedocument") || previewFile.type.includes("msword") || previewFile.type.includes("msexcel") ? (
-                                    <iframe
-                                        src={`https://docs.google.com/gview?url=${encodeURIComponent(previewFile.url)}&embedded=true`}
-                                        className="w-full h-full min-h-[70vh] border-0 rounded"
-                                        title={previewFile.name}
-                                    />
-                                ) : (
-                                    <div className="text-center p-6 space-y-3">
-                                        <p className="text-sm font-semibold">Preview not directly available for this format.</p>
-                                        <Button asChild size="sm">
-                                            <a href={previewFile.url} target="_blank" rel="noopener noreferrer">
-                                                <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
-                                            </a>
-                                        </Button>
-                                    </div>
-                                )}
+                                <SmartDocumentPreviewContent doc={previewFile} />
                             </div>
                             <DialogFooter className="mt-4 flex justify-between items-center">
                                 <Button variant="outline" size="sm" asChild>
