@@ -1971,40 +1971,33 @@ export function AccountantWorkflowDesk() {
   const handleGrantDisbursal = async () => {
     if (!expenseToDisburse) return;
 
-    const enteredAmount = Number(disbursalAmount);
-    if (!enteredAmount || enteredAmount <= 0) {
+    // Calculate updated total cost from updated items or direct total
+    let updatedTotalCost = disbursalDirectTotal;
+    if (disbursalItems.length > 0) {
+      const itemSum = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+      if (itemSum > 0) {
+        updatedTotalCost = itemSum;
+      }
+    }
+
+    const alreadyPaid = (expenseToDisburse.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const enteredAmount = Number(disbursalAmount) || 0;
+
+    if (updatedTotalCost <= 0) {
+      updatedTotalCost = alreadyPaid > 0 ? alreadyPaid : enteredAmount;
+    }
+
+    // Check if management capped the budget to what was already disbursed,
+    // and user adjusted the market pricing/quantity down to match that disbursed amount
+    const isPriceAdjustedToDisbursed = alreadyPaid > 0 && updatedTotalCost <= alreadyPaid;
+
+    if (!isPriceAdjustedToDisbursed && (!enteredAmount || enteredAmount <= 0)) {
       toast({ title: "Amount Required", description: "Please enter a valid disbursement amount greater than 0.", variant: "destructive" });
       return;
     }
 
     setIsDisbursing(true);
     try {
-      // Calculate updated total cost from updated items or direct total
-      let updatedTotalCost = disbursalDirectTotal;
-      if (disbursalItems.length > 0) {
-        const itemSum = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-        if (itemSum > 0) {
-          updatedTotalCost = itemSum;
-        }
-      }
-      if (updatedTotalCost <= 0) {
-        updatedTotalCost = enteredAmount;
-      }
-
-      const alreadyPaid = (expenseToDisburse.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const newTotalPaid = alreadyPaid + enteredAmount;
-      const isFullySettled = newTotalPaid >= updatedTotalCost;
-      const newPaymentStatus: PaymentStatus = isFullySettled ? "Fully Paid" : "Partially Paid";
-
-      const newPayment: Payment = {
-        id: uid(),
-        amount: enteredAmount,
-        date: new Date(disbursalDate).toISOString(),
-        method: disbursalMethod,
-      };
-
-      const updatedPayments = [...(expenseToDisburse.payments || []), newPayment];
-
       const appCurr = expenseToDisburse.currency || (expenseToDisburse.jobOrderId ? jobOrders.find((j) => j.id === expenseToDisburse.jobOrderId)?.currency : undefined) || currency || "NGN";
       const appSym = getCurrencySymbol(appCurr);
 
@@ -2013,6 +2006,30 @@ export function AccountantWorkflowDesk() {
         expenseToDisburse.jobOrderId === "FOR_STOCK" ||
         Boolean(expenseToDisburse.isPurchaseForStock);
 
+      let updatedPayments = expenseToDisburse.payments || [];
+      let isFullySettled = false;
+      let newPaymentStatus: PaymentStatus = "Partially Paid";
+
+      if (isPriceAdjustedToDisbursed) {
+        // Management capped budget to what was already disbursed.
+        // User adjusted pricing down so total cost equals already disbursed amount.
+        isFullySettled = true;
+        newPaymentStatus = "Fully Paid";
+        updatedTotalCost = alreadyPaid; // Exactly align total cost with what was paid
+      } else {
+        const newTotalPaid = alreadyPaid + enteredAmount;
+        isFullySettled = newTotalPaid >= updatedTotalCost;
+        newPaymentStatus = isFullySettled ? "Fully Paid" : "Partially Paid";
+
+        const newPayment: Payment = {
+          id: uid(),
+          amount: enteredAmount,
+          date: new Date(disbursalDate).toISOString(),
+          method: disbursalMethod,
+        };
+        updatedPayments = [...updatedPayments, newPayment];
+      }
+
       // Save update to Request
       await updateRequest(expenseToDisburse.id, sanitizeFirestoreData({
         totalCost: updatedTotalCost,
@@ -2020,16 +2037,26 @@ export function AccountantWorkflowDesk() {
         paymentStatus: newPaymentStatus,
         payments: updatedPayments,
         isDisbursed: isFullySettled,
-        operationsAccountStatus: disbursalPostToOps ? 'Added' : (expenseToDisburse.operationsAccountStatus || undefined),
-        description: (expenseToDisburse.description?.replace("[APPROVED - AWAITING DISBURSAL]", isFullySettled ? "[FUNDS DISBURSED]" : "[PARTIALLY DISBURSED]") || "") +
-          ` (Disbursed ${appSym}${enteredAmount.toLocaleString()} via ${disbursalMethod})`,
+        isPartiallyPaid: !isFullySettled,
+        operationsAccountStatus: (!isPriceAdjustedToDisbursed && disbursalPostToOps) ? 'Added' : (expenseToDisburse.operationsAccountStatus || undefined),
+        description: isPriceAdjustedToDisbursed
+          ? (expenseToDisburse.description?.replace(/\[PARTIALLY DISBURSED\]|\[APPROVED - AWAITING DISBURSAL\]/g, "[FUNDS DISBURSED - PRICE ADJUSTED]") || "") +
+            ` (Pricing capped to disbursed amount of ${appSym}${alreadyPaid.toLocaleString()})`
+          : (expenseToDisburse.description?.replace("[APPROVED - AWAITING DISBURSAL]", isFullySettled ? "[FUNDS DISBURSED]" : "[PARTIALLY DISBURSED]") || "") +
+            ` (Disbursed ${appSym}${enteredAmount.toLocaleString()} via ${disbursalMethod})`,
       }));
 
       toast({
-        title: isFullySettled ? "Funds Disbursed in Full!" : "Part Payment Disbursed!",
-        description: isForStock
-          ? `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Buyer confirms funds received & goods purchased.`
-          : `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Recipient confirms receiving funds.`,
+        title: isPriceAdjustedToDisbursed
+          ? "Pricing Adjusted & Marked Fully Disbursed!"
+          : isFullySettled
+          ? "Funds Disbursed in Full!"
+          : "Part Payment Disbursed!",
+        description: isPriceAdjustedToDisbursed
+          ? `Order total capped at ${appSym}${alreadyPaid.toLocaleString()}. Now ready for Phase 3 confirmation.`
+          : isForStock
+          ? `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Buyer confirms funds received & goods purchased in Phase 3.`
+          : `Disbursed ${appSym}${enteredAmount.toLocaleString()}. Next: Recipient confirms receiving funds in Phase 3.`,
       });
 
       setIsDisbursalModalOpen(false);
@@ -9890,7 +9917,8 @@ export function AccountantWorkflowDesk() {
             const itemsTotal = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
             const effectiveTotal = itemsTotal > 0 ? itemsTotal : disbursalDirectTotal;
             const outstandingToPay = Math.max(0, effectiveTotal - alreadyPaid);
-            const balanceRemaining = Math.max(0, effectiveTotal - (alreadyPaid + enteredDisbAmt));
+            const isPriceAdjustedToDisbursed = alreadyPaid > 0 && effectiveTotal <= alreadyPaid;
+            const balanceRemaining = isPriceAdjustedToDisbursed ? 0 : Math.max(0, effectiveTotal - (alreadyPaid + enteredDisbAmt));
 
             return (
               <div className="flex flex-col gap-3 py-2 text-xs">
@@ -9909,12 +9937,21 @@ export function AccountantWorkflowDesk() {
                         <span>Already Disbursed:</span>
                         <span className="font-mono text-foreground font-semibold">{appSym} {alreadyPaid.toLocaleString()}</span>
                       </div>
-                      <div className="flex justify-between text-xs font-semibold bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20">
-                        <span className="text-amber-800 dark:text-amber-300">Remaining Balance to Disburse:</span>
-                        <span className="font-mono text-amber-700 dark:text-amber-400 font-bold">
-                          {appSym} {outstandingToPay.toLocaleString()}
-                        </span>
-                      </div>
+                      {isPriceAdjustedToDisbursed ? (
+                        <div className="flex justify-between text-xs font-semibold bg-blue-500/10 px-2 py-1 rounded border border-blue-500/20">
+                          <span className="text-blue-900 dark:text-blue-300">Total Adjusted to Disbursed Amount:</span>
+                          <span className="font-mono text-blue-700 dark:text-blue-400 font-bold">
+                            {appSym} {effectiveTotal.toLocaleString()} (Fully Covered)
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex justify-between text-xs font-semibold bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20">
+                          <span className="text-amber-800 dark:text-amber-300">Remaining Balance to Disburse:</span>
+                          <span className="font-mono text-amber-700 dark:text-amber-400 font-bold">
+                            {appSym} {outstandingToPay.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="flex justify-between text-xs pt-1.5 border-t font-semibold bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20">
@@ -10070,94 +10107,135 @@ export function AccountantWorkflowDesk() {
                   )}
                 </div>
 
-                {/* Disbursement Details */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Amount to Disburse Now ({appSym}) *</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={disbursalAmount}
-                      onChange={(e) => setDisbursalAmount(e.target.value === "" ? "" : Number(e.target.value))}
-                      className="h-9 text-xs font-bold font-mono text-emerald-700"
-                      placeholder="0.00"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Payment Method</Label>
-                    <Select value={disbursalMethod} onValueChange={setDisbursalMethod}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                        <SelectItem value="Cash">Cash (Petty Cash)</SelectItem>
-                        <SelectItem value="Operations Account">Operations Float</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Disbursal Date</Label>
-                    <Input
-                      type="date"
-                      value={disbursalDate}
-                      onChange={(e) => setDisbursalDate(e.target.value)}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-col justify-end">
-                    <div
-                      className={`text-[11px] p-2 rounded-md border flex items-center justify-between font-medium ${
-                        balanceRemaining === 0
-                          ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
-                          : "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
-                      }`}
-                    >
-                      <span className="font-semibold">
-                        {balanceRemaining === 0 ? "✓ Full Settlement:" : "Remaining After Disbursal:"}
-                      </span>
-                      <span className="font-mono font-bold text-xs">
-                        {appSym} {balanceRemaining.toLocaleString()}
-                      </span>
+                {isPriceAdjustedToDisbursed ? (
+                  <div className="p-3 bg-blue-50/70 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900/60 space-y-1.5">
+                    <div className="font-semibold text-xs text-blue-900 dark:text-blue-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      Price Capped to Disbursed Amount ({appSym} {alreadyPaid.toLocaleString()})
                     </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      The market price or quantity has been adjusted to match what management already disbursed ({appSym} {alreadyPaid.toLocaleString()}).
+                      No additional payment is required. Click &quot;Accept Adjusted Price & Settle as Fully Disbursed&quot; below to finish Phase 2 and advance to Phase 3.
+                    </p>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    {/* Disbursement Details */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Amount to Disburse Now ({appSym}) *</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={disbursalAmount}
+                          onChange={(e) => setDisbursalAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="h-9 text-xs font-bold font-mono text-emerald-700"
+                          placeholder="0.00"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Payment Method</Label>
+                        <Select value={disbursalMethod} onValueChange={setDisbursalMethod}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                            <SelectItem value="Cash">Cash (Petty Cash)</SelectItem>
+                            <SelectItem value="Operations Account">Operations Float</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
 
-                {/* Automated Postings */}
-                <div className="p-2.5 bg-muted/30 rounded-lg space-y-1.5 border">
-                  <Label className="text-[11px] font-semibold text-muted-foreground">Automated Postings:</Label>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="disbursal-post-ops"
-                      checked={disbursalPostToOps}
-                      onCheckedChange={(c) => setDisbursalPostToOps(!!c)}
-                    />
-                    <label htmlFor="disbursal-post-ops" className="text-xs cursor-pointer font-medium">
-                      Auto-post to Operations Account ({appSym} {enteredDisbAmt.toLocaleString()})
-                    </label>
-                  </div>
-                </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Disbursal Date</Label>
+                        <Input
+                          type="date"
+                          value={disbursalDate}
+                          onChange={(e) => setDisbursalDate(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <div
+                          className={`text-[11px] p-2 rounded-md border flex items-center justify-between font-medium ${
+                            balanceRemaining === 0
+                              ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                              : "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                          }`}
+                        >
+                          <span className="font-semibold">
+                            {balanceRemaining === 0 ? "✓ Full Settlement:" : "Remaining After Disbursal:"}
+                          </span>
+                          <span className="font-mono font-bold text-xs">
+                            {appSym} {balanceRemaining.toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Automated Postings */}
+                    <div className="p-2.5 bg-muted/30 rounded-lg space-y-1.5 border">
+                      <Label className="text-[11px] font-semibold text-muted-foreground">Automated Postings:</Label>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="disbursal-post-ops"
+                          checked={disbursalPostToOps}
+                          onCheckedChange={(c) => setDisbursalPostToOps(!!c)}
+                        />
+                        <label htmlFor="disbursal-post-ops" className="text-xs cursor-pointer font-medium">
+                          Auto-post to Operations Account ({appSym} {enteredDisbAmt.toLocaleString()})
+                        </label>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })()}
 
-          <DialogFooter className="pt-2 border-t">
-            <Button variant="outline" size="sm" onClick={() => setIsDisbursalModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleGrantDisbursal}
-              disabled={isDisbursing || !disbursalAmount || Number(disbursalAmount) <= 0}
-              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
-            >
-              {isDisbursing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Coins className="h-4 w-4" />}
-              <span>Confirm & Disburse Funds</span>
-            </Button>
-          </DialogFooter>
+          {(() => {
+            const alreadyPaid = (expenseToDisburse?.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            const itemsTotal = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+            const effectiveTotal = itemsTotal > 0 ? itemsTotal : disbursalDirectTotal;
+            const isPriceAdjustedToDisbursed = alreadyPaid > 0 && effectiveTotal <= alreadyPaid;
+
+            return (
+              <DialogFooter className="pt-2 border-t">
+                <Button variant="outline" size="sm" onClick={() => setIsDisbursalModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleGrantDisbursal}
+                  disabled={
+                    isDisbursing ||
+                    (!isPriceAdjustedToDisbursed && (!disbursalAmount || Number(disbursalAmount) <= 0))
+                  }
+                  className={`gap-1.5 ${
+                    isPriceAdjustedToDisbursed
+                      ? "bg-blue-600 hover:bg-blue-700 text-white"
+                      : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  }`}
+                >
+                  {isDisbursing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : isPriceAdjustedToDisbursed ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Coins className="h-4 w-4" />
+                  )}
+                  <span>
+                    {isPriceAdjustedToDisbursed
+                      ? "Accept Adjusted Price & Settle as Fully Disbursed"
+                      : "Confirm & Disburse Funds"}
+                  </span>
+                </Button>
+              </DialogFooter>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
