@@ -370,6 +370,78 @@ export default function JobOrdersPage() {
       from: startOfMonth(new Date()),
       to: endOfMonth(new Date()),
     });
+    const [isDatePinned, setIsDatePinned] = useState<boolean>(false);
+
+    // Restore pinned date range across page refreshes
+    useEffect(() => {
+        try {
+            const isPinned = localStorage.getItem('ieworkflow_job_orders_date_pinned') === 'true';
+            const savedRange = localStorage.getItem('ieworkflow_job_orders_pinned_range');
+            if (isPinned && savedRange) {
+                const parsed = JSON.parse(savedRange);
+                if (parsed.from) {
+                    setDate({
+                        from: new Date(parsed.from),
+                        to: parsed.to ? new Date(parsed.to) : undefined,
+                    });
+                    setIsDatePinned(true);
+                }
+            }
+        } catch (e) {
+            console.error("Error reading pinned date range:", e);
+        }
+    }, []);
+
+    const togglePinDateRange = () => {
+        if (isDatePinned) {
+            try {
+                localStorage.removeItem('ieworkflow_job_orders_date_pinned');
+                localStorage.removeItem('ieworkflow_job_orders_pinned_range');
+            } catch (e) {}
+            setIsDatePinned(false);
+            setDate({
+                from: startOfMonth(new Date()),
+                to: endOfMonth(new Date()),
+            });
+            toast({
+                title: "Date Range Unlocked",
+                description: "Returned to current month default.",
+            });
+        } else {
+            if (!date?.from) {
+                toast({
+                    title: "No Date Range Selected",
+                    description: "Please pick a date range first before pinning.",
+                    variant: "destructive",
+                });
+                return;
+            }
+            try {
+                localStorage.setItem('ieworkflow_job_orders_date_pinned', 'true');
+                localStorage.setItem('ieworkflow_job_orders_pinned_range', JSON.stringify({
+                    from: date.from.toISOString(),
+                    to: date.to ? date.to.toISOString() : undefined,
+                }));
+            } catch (e) {}
+            setIsDatePinned(true);
+            toast({
+                title: "Date Range Pinned & Locked",
+                description: "This date range will stay locked across refreshes until unlocked.",
+            });
+        }
+    };
+
+    const handleDateSelect = (newDate: DateRange | undefined) => {
+        setDate(newDate);
+        if (isDatePinned && newDate?.from) {
+            try {
+                localStorage.setItem('ieworkflow_job_orders_pinned_range', JSON.stringify({
+                    from: newDate.from.toISOString(),
+                    to: newDate.to ? newDate.to.toISOString() : undefined,
+                }));
+            } catch (e) {}
+        }
+    };
 
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [isMultiCustomer, setIsMultiCustomer] = useState(false);
@@ -5101,42 +5173,95 @@ export default function JobOrdersPage() {
                 )}
             </CardHeader>
                         <div className="px-4 pb-3 space-y-3">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                <Button
-                                    id="date"
-                                    variant={"outline"}
-                                    className={cn(
-                                        "w-full justify-start text-left font-normal",
-                                        !date && "text-muted-foreground"
-                                    )}
-                                >
-                                    <CalendarIcon className="mr-2 h-4 w-4" />
-                                    {date?.from ? (
-                                        date.to ? (
-                                            <>
-                                            {format(date.from, "LLL dd, y")} -{" "}
-                                            {format(date.to, "LLL dd, y")}
-                                            </>
-                                        ) : (
-                                            format(date.from, "LLL dd, y")
-                                        )
-                                        ) : (
-                                        <span>Pick a date</span>
+                            <div className="flex items-center gap-1.5 w-full">
+                                <Popover>
+                                    <PopoverTrigger asChild>
+                                    <Button
+                                        id="date"
+                                        variant={"outline"}
+                                        className={cn(
+                                            "flex-1 justify-start text-left font-normal truncate",
+                                            !date && "text-muted-foreground",
+                                            isDatePinned && "border-amber-500/60 bg-amber-50/50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200 font-medium"
                                         )}
+                                    >
+                                        <CalendarIcon className={cn("mr-2 h-4 w-4 shrink-0", isDatePinned && "text-amber-600")} />
+                                        <span className="truncate">
+                                            {date?.from ? (
+                                                date.to ? (
+                                                    <>
+                                                    {format(date.from, "LLL dd, y")} -{" "}
+                                                    {format(date.to, "LLL dd, y")}
+                                                    </>
+                                                ) : (
+                                                    format(date.from, "LLL dd, y")
+                                                )
+                                                ) : (
+                                                <span>Pick a date</span>
+                                                )}
+                                        </span>
+                                    </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-auto p-0" align="start">
+                                    <div className="p-2 border-b flex items-center justify-between bg-muted/30">
+                                        <span className="text-xs font-medium text-muted-foreground">Filter by Date</span>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={isDatePinned ? "default" : "outline"}
+                                            className={cn(
+                                                "h-7 text-xs gap-1.5",
+                                                isDatePinned && "bg-amber-600 hover:bg-amber-700 text-white"
+                                            )}
+                                            onClick={togglePinDateRange}
+                                        >
+                                            {isDatePinned ? (
+                                                <>
+                                                    <Pin className="h-3.5 w-3.5 fill-current rotate-45" />
+                                                    <span>Pinned (Locked)</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <PinOff className="h-3.5 w-3.5" />
+                                                    <span>Pin Date</span>
+                                                </>
+                                            )}
+                                        </Button>
+                                    </div>
+                                    <Calendar
+                                        initialFocus
+                                        mode="range"
+                                        defaultMonth={date?.from}
+                                        selected={date}
+                                        onSelect={handleDateSelect}
+                                        numberOfMonths={2}
+                                    />
+                                    </PopoverContent>
+                                </Popover>
+                                <Button
+                                    type="button"
+                                    variant={isDatePinned ? "default" : "outline"}
+                                    size="icon"
+                                    className={cn(
+                                        "h-9 w-9 shrink-0 transition-colors",
+                                        isDatePinned
+                                            ? "bg-amber-600 hover:bg-amber-700 text-white shadow-xs"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                    onClick={togglePinDateRange}
+                                    title={
+                                        isDatePinned
+                                            ? "Date range is locked/pinned. Stays on refresh. Click to unlock & return to current month."
+                                            : "Pin this date range so it does not reset on page refresh"
+                                    }
+                                >
+                                    {isDatePinned ? (
+                                        <Pin className="h-4 w-4 fill-current rotate-45" />
+                                    ) : (
+                                        <PinOff className="h-4 w-4" />
+                                    )}
                                 </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0" align="start">
-                                <Calendar
-                                    initialFocus
-                                    mode="range"
-                                    defaultMonth={date?.from}
-                                    selected={date}
-                                    onSelect={setDate}
-                                    numberOfMonths={2}
-                                />
-                                </PopoverContent>
-                            </Popover>
+                            </div>
                             <div className="relative">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                 <Input
