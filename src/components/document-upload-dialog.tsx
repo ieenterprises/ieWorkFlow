@@ -33,6 +33,7 @@ import {
   Tag,
   Plus,
   X,
+  Crop,
 } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "./ui/scroll-area";
@@ -85,6 +86,86 @@ const dataURLtoFile = (dataurl: string, filename: string): File => {
   return new File([u8arr], filename, { type: mime });
 };
 
+function SmartDocumentPreviewContent({ doc }: { doc: { url: string; name: string; type: string } }) {
+  const isDirectImage =
+    doc.type.startsWith("image/") ||
+    /\.(jpe?g|png|webp|gif|bmp|svg)$/i.test(doc.name) ||
+    /\.(jpe?g|png|webp|gif|bmp|svg)/i.test(doc.url);
+  const isDirectPdf =
+    doc.type === "application/pdf" ||
+    doc.name.toLowerCase().endsWith(".pdf") ||
+    doc.url.toLowerCase().includes(".pdf");
+  const isOffice =
+    doc.type.includes("officedocument") ||
+    doc.type.includes("msword") ||
+    doc.type.includes("msexcel") ||
+    /\.(docx?|xlsx?|pptx?)$/i.test(doc.name);
+
+  // Default to image if not explicitly PDF or Office, since routed photos/documents are overwhelmingly images
+  const initialMode = isDirectPdf ? "pdf" : isOffice ? "office" : "image";
+  const [mode, setMode] = useState<"image" | "pdf" | "office" | "fallback">(initialMode);
+
+  if (mode === "image") {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={doc.url}
+        alt={doc.name}
+        className="max-w-full max-h-[75vh] object-contain rounded shadow-xs"
+        onError={() => {
+          if (isDirectPdf) setMode("pdf");
+          else setMode("fallback");
+        }}
+      />
+    );
+  }
+
+  if (mode === "pdf") {
+    return (
+      <iframe
+        src={doc.url}
+        className="w-full h-full min-h-[70vh] border-0 rounded"
+        title={doc.name}
+      />
+    );
+  }
+
+  if (mode === "office") {
+    return (
+      <iframe
+        src={`https://docs.google.com/gview?url=${encodeURIComponent(doc.url)}&embedded=true`}
+        className="w-full h-full min-h-[70vh] border-0 rounded"
+        title={doc.name}
+      />
+    );
+  }
+
+  return (
+    <div className="text-center p-6 space-y-4 max-w-sm">
+      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mx-auto text-muted-foreground">
+        <FileText className="h-6 w-6" />
+      </div>
+      <div>
+        <p className="text-sm font-semibold">{doc.name}</p>
+        <p className="text-xs text-muted-foreground mt-1">Direct preview could not be rendered automatically.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 justify-center">
+        <Button variant="outline" size="sm" className="text-xs" onClick={() => setMode("image")}>
+          Try as Image
+        </Button>
+        <Button variant="outline" size="sm" className="text-xs" onClick={() => setMode("pdf")}>
+          Try as PDF
+        </Button>
+        <Button asChild size="sm" className="text-xs">
+          <a href={doc.url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open in New Tab
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function DocumentUploadDialog({
   isOpen,
   onOpenChange,
@@ -135,8 +216,9 @@ export function DocumentUploadDialog({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
 
-  // Camera state
+  // Camera & Crop state
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cropTarget, setCropTarget] = useState<{ index: number; file: File; customName: string; previewUrl?: string } | null>(null);
 
   // File Manager Linking state
   const [fmCurrentPath, setFmCurrentPath] = useState<string>("");
@@ -630,16 +712,30 @@ export function DocumentUploadDialog({
         url = await getPublicUrl(loggedInUser.businessId, pathStr);
       }
 
-      const ext = pathStr.split(".").pop()?.toLowerCase();
-      let fileType = "application/octet-stream";
-      if (ext === "pdf") {
-        fileType = "application/pdf";
-      } else if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"].includes(ext || "")) {
-        fileType = `image/${ext === "jpg" ? "jpeg" : ext}`;
-      } else if (["doc", "docx"].includes(ext || "")) {
-        fileType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-      } else if (["xls", "xlsx"].includes(ext || "")) {
-        fileType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      // 1. Check explicit type on docRef if present
+      let fileType = typeof docRef === "object" ? (docRef.type || docRef.contentType || "") : "";
+
+      // 2. Check extensions from name, path, or url
+      const extFromPath = pathStr.split("?")[0].split(".").pop()?.toLowerCase();
+      const extFromName = nameStr.split("?")[0].split(".").pop()?.toLowerCase();
+      const ext = (extFromName && extFromName !== nameStr.toLowerCase() && extFromName.length <= 5)
+        ? extFromName
+        : (extFromPath && extFromPath.length <= 5 ? extFromPath : "");
+
+      if (!fileType || fileType === "application/octet-stream") {
+        if (ext === "pdf" || url.toLowerCase().includes(".pdf")) {
+          fileType = "application/pdf";
+        } else if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"].includes(ext || "")) {
+          fileType = `image/${ext === "jpg" ? "jpeg" : ext}`;
+        } else if (["doc", "docx"].includes(ext || "")) {
+          fileType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        } else if (["xls", "xlsx"].includes(ext || "")) {
+          fileType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        } else if (pathStr.includes("daily_logs") || (typeof docRef === "object" && (docRef.source === "camera" || docRef.source === "daily_log"))) {
+          fileType = "image/jpeg";
+        } else {
+          fileType = "application/octet-stream";
+        }
       }
 
       setPreviewDoc({ url, name: nameStr, type: fileType });
@@ -718,17 +814,38 @@ export function DocumentUploadDialog({
         </DialogHeader>
 
         <CameraCaptureDialog
-          open={isCameraOpen}
-          onOpenChange={setIsCameraOpen}
-          title="Document Scanner"
-          description="Position your document within the A4 frame to scan."
+          open={isCameraOpen || Boolean(cropTarget)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setIsCameraOpen(false);
+              setCropTarget(null);
+            }
+          }}
+          title={cropTarget ? "Crop & Deskew Document" : "Document Scanner"}
+          description={cropTarget ? "Adjust the 4 corner pins with live loupe to crop & deskew." : "Position your document within the A4 frame to scan."}
           defaultOrientation="portrait"
+          initialImage={cropTarget ? (cropTarget.previewUrl || URL.createObjectURL(cropTarget.file)) : null}
+          initialFileName={cropTarget?.customName}
           onCapture={(file) => {
-            setFiles((prev) => [...prev, file]);
-            setStagedUploadFiles((prev) => [
-              ...prev,
-              { file, customName: file.name, tags: [], previewUrl: URL.createObjectURL(file) }
-            ]);
+            if (cropTarget) {
+              const targetIdx = cropTarget.index;
+              const newPreview = URL.createObjectURL(file);
+              setFiles((prev) => prev.map((f, i) => (i === targetIdx ? file : f)));
+              setStagedUploadFiles((prev) =>
+                prev.map((s, i) =>
+                  i === targetIdx
+                    ? { ...s, file, previewUrl: newPreview }
+                    : s
+                )
+              );
+              setCropTarget(null);
+            } else {
+              setFiles((prev) => [...prev, file]);
+              setStagedUploadFiles((prev) => [
+                ...prev,
+                { file, customName: file.name, tags: [], previewUrl: URL.createObjectURL(file) }
+              ]);
+            }
           }}
         />
 
@@ -944,6 +1061,21 @@ export function DocumentUploadDialog({
                                 <Eye className="h-3 w-3 text-primary" />
                                 <span className="hidden sm:inline">Preview</span>
                               </Button>
+
+                              {/* Crop Button for Images */}
+                              {staged.file.type.startsWith("image/") && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200"
+                                  onClick={() => setCropTarget({ index: idx, file: staged.file, customName: staged.customName, previewUrl: staged.previewUrl })}
+                                  title="Crop & deskew with Adobe Scan studio"
+                                >
+                                  <Crop className="h-3 w-3" />
+                                  <span className="hidden sm:inline">Crop</span>
+                                </Button>
+                              )}
 
                               <Button
                                 type="button"
@@ -1478,34 +1610,7 @@ export function DocumentUploadDialog({
               <DialogDescription>Document Preview</DialogDescription>
             </DialogHeader>
             <div className="mt-4 flex-1 overflow-auto flex items-center justify-center p-2 bg-muted/20 rounded-md">
-              {previewDoc.type.startsWith("image/") ? (
-                <img
-                  src={previewDoc.url}
-                  alt={previewDoc.name}
-                  className="max-w-full max-h-[75vh] object-contain rounded shadow-xs"
-                />
-              ) : previewDoc.type === "application/pdf" ? (
-                <iframe
-                  src={previewDoc.url}
-                  className="w-full h-full min-h-[70vh] border-0 rounded"
-                  title={previewDoc.name}
-                />
-              ) : previewDoc.type.includes("officedocument") || previewDoc.type.includes("msword") || previewDoc.type.includes("msexcel") ? (
-                <iframe
-                  src={`https://docs.google.com/gview?url=${encodeURIComponent(previewDoc.url)}&embedded=true`}
-                  className="w-full h-full min-h-[70vh] border-0 rounded"
-                  title={previewDoc.name}
-                />
-              ) : (
-                <div className="text-center p-6 space-y-3">
-                  <p className="text-sm font-semibold">Preview not directly available for this format.</p>
-                  <Button asChild size="sm">
-                    <a href={previewDoc.url} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
-                    </a>
-                  </Button>
-                </div>
-              )}
+              <SmartDocumentPreviewContent doc={previewDoc} />
             </div>
             <DialogFooter className="mt-4 flex justify-between items-center">
               <Button variant="outline" size="sm" asChild>

@@ -26,6 +26,7 @@ import {
   Wand2,
   Palette,
   Upload,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
@@ -52,6 +53,8 @@ export interface CameraCaptureDialogProps {
   description?: string;
   defaultOrientation?: "portrait" | "landscape";
   onCapture: (file: File) => void;
+  initialImage?: string | null;
+  initialFileName?: string | null;
 }
 
 type CropPreset = "a4-portrait" | "a4-landscape" | "full" | "free";
@@ -108,6 +111,8 @@ export function CameraCaptureDialog({
   description = "Scan documents with professional Adobe Scan & CamScanner tools.",
   defaultOrientation = "portrait",
   onCapture,
+  initialImage = null,
+  initialFileName = null,
 }: CameraCaptureDialogProps) {
   // Phase: 'live' (camera viewfinder) | 'adjust' (review, crop, rotate & enhance studio)
   const [phase, setPhase] = useState<"live" | "adjust">("live");
@@ -252,18 +257,34 @@ export function CameraCaptureDialog({
   // Handle open / close lifecycle
   useEffect(() => {
     if (open) {
-      setPhase("live");
-      setRawCapturedImage(null);
-      setLiveOrientation(defaultOrientation);
-      setCropPreset(defaultOrientation === "portrait" ? "a4-portrait" : "a4-landscape");
-      setFilterMode("magic-color");
-      setLoupe(null);
-      startCamera();
+      if (initialImage) {
+        setRawCapturedImage(initialImage);
+        const img = new Image();
+        img.onload = () => {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          setImageNaturalSize({ width: w, height: h });
+          const preset: CropPreset = w >= h ? "a4-landscape" : "a4-portrait";
+          setCropPreset(preset);
+          setQuad(computeA4Quad(preset, w, h));
+          setPhase("adjust");
+          stopCamera();
+        };
+        img.src = initialImage;
+      } else {
+        setPhase("live");
+        setRawCapturedImage(null);
+        setLiveOrientation(defaultOrientation);
+        setCropPreset(defaultOrientation === "portrait" ? "a4-portrait" : "a4-landscape");
+        setFilterMode("magic-color");
+        setLoupe(null);
+        startCamera();
+      }
     } else {
       stopCamera();
     }
     return () => stopCamera();
-  }, [open, defaultOrientation, startCamera, stopCamera]);
+  }, [open, defaultOrientation, initialImage, startCamera, stopCamera, computeA4Quad]);
 
   // Sync rendered image geometry in workbench container
   const updateDisplayGeometry = useCallback(() => {
@@ -759,7 +780,11 @@ export function CameraCaptureDialog({
 
       const finalDataUrl = canvas.toDataURL("image/jpeg", 0.95);
       const prefix = cropPreset === "a4-landscape" ? "landscape" : "portrait";
-      const file = dataURLtoFile(finalDataUrl, `scan_a4_${prefix}_${Date.now()}.jpg`);
+      let outName = initialFileName || `scan_a4_${prefix}_${Date.now()}.jpg`;
+      if (!outName.toLowerCase().endsWith(".jpg") && !outName.toLowerCase().endsWith(".jpeg") && !outName.toLowerCase().endsWith(".png")) {
+        outName = `${outName.replace(/\.[^/.]+$/, "")}.jpg`;
+      }
+      const file = dataURLtoFile(finalDataUrl, outName);
 
       onCapture(file);
       onOpenChange(false);
@@ -807,7 +832,7 @@ export function CameraCaptureDialog({
             <div>
               <DialogTitle className="flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base font-bold text-foreground">
                 <Scan className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
-                {phase === "live" ? title : "Adobe Scan & CamScanner Studio"}
+                {phase === "live" ? title : initialImage ? "Adobe Scan & Crop Studio" : "Adobe Scan & CamScanner Studio"}
               </DialogTitle>
               <DialogDescription className="text-[11px] sm:text-xs">
                 {phase === "live"
@@ -1296,11 +1321,18 @@ export function CameraCaptureDialog({
         <DialogFooter className="p-2.5 sm:p-3.5 border-t bg-muted/25 flex flex-row items-center justify-between sm:justify-between">
           {phase === "adjust" ? (
             <>
-              <Button onClick={handleRetake} variant="outline" size="sm" className="h-8 text-xs gap-1">
-                <RefreshCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Retake Photo</span>
-                <span className="sm:hidden">Retake</span>
-              </Button>
+              {initialImage ? (
+                <Button onClick={() => onOpenChange(false)} variant="outline" size="sm" className="h-8 text-xs gap-1">
+                  <X className="h-3.5 w-3.5" />
+                  <span>Cancel</span>
+                </Button>
+              ) : (
+                <Button onClick={handleRetake} variant="outline" size="sm" className="h-8 text-xs gap-1">
+                  <RefreshCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Retake Photo</span>
+                  <span className="sm:hidden">Retake</span>
+                </Button>
+              )}
 
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <Button

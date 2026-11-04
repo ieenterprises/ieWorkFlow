@@ -181,6 +181,9 @@ export type DocumentReference = {
     source?: 'upload' | 'file-manager' | 'camera' | string;
     tags?: string[];
     originalName?: string;
+    type?: string;
+    contentType?: string;
+    size?: number;
 }
 
 export interface FileMetadataRecord {

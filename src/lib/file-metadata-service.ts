@@ -207,20 +207,44 @@ export async function routeDocumentToEntity(params: {
   fileUrl: string;
   filePath: string;
   fileName: string;
+  fileType?: string;
+  fileSize?: number;
   tags?: string[];
   entityType: 'job_order' | 'request' | 'inventory';
   entityId: string;
   entityName?: string;
   user?: { id?: string; name?: string } | null;
 }): Promise<void> {
-  const { businessId, fileUrl, filePath, fileName, tags = [], entityType, entityId, entityName, user } = params;
+  const { businessId, fileUrl, filePath, fileName, fileType, fileSize, tags = [], entityType, entityId, entityName, user } = params;
+
+  // Infer or preserve extension if user named the file without extension
+  let resolvedName = fileName;
+  let resolvedPath = filePath;
+  if (!resolvedName.includes('.') && fileType) {
+    const ext = fileType.includes('pdf')
+      ? 'pdf'
+      : fileType.includes('png')
+      ? 'png'
+      : fileType.includes('jpeg') || fileType.includes('jpg')
+      ? 'jpg'
+      : fileType.includes('webp')
+      ? 'webp'
+      : '';
+    if (ext) {
+      resolvedName = `${fileName}.${ext}`;
+      if (!resolvedPath.includes('.')) resolvedPath = `${filePath}.${ext}`;
+    }
+  }
 
   const docRefPayload: DocumentReference = {
-    path: filePath,
+    path: resolvedPath,
     url: fileUrl,
-    name: fileName,
+    name: resolvedName,
     source: 'file-manager',
     tags,
+    type: fileType || (resolvedName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+    contentType: fileType,
+    size: fileSize,
   };
 
   // 1. Update target collection

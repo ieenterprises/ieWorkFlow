@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle, Tag, Plus, Check, Eye } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle, Tag, Plus, Check, Eye, Crop } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -108,6 +108,7 @@ export default function FileManagerPage() {
     const [isUploading, setIsUploading] = useState(false);
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
     const [stagedPreviewFile, setStagedPreviewFile] = useState<{ file: File; name: string; url: string; type: string; size: number } | null>(null);
+    const [cropTargetFile, setCropTargetFile] = useState<{ id: string; file: File; customName: string; index: number; previewUrl?: string } | null>(null);
 
     // Staged files tag input state
     const [stagedTagTypes, setStagedTagTypes] = useState<Record<string, string>>({});
@@ -1265,6 +1266,21 @@ export default function FileManagerPage() {
                                                         <span className="hidden sm:inline">Preview</span>
                                                     </Button>
 
+                                                    {/* Crop Button for Images */}
+                                                    {staged.file.type.startsWith('image/') && (
+                                                        <Button 
+                                                            type="button" 
+                                                            variant="outline" 
+                                                            size="sm" 
+                                                            className="h-8 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200" 
+                                                            onClick={() => setCropTargetFile({ ...staged, index: idx })}
+                                                            title="Crop & deskew with Adobe Scan studio"
+                                                        >
+                                                            <Crop className="h-3.5 w-3.5" />
+                                                            <span className="hidden sm:inline">Crop</span>
+                                                        </Button>
+                                                    )}
+
                                                     {/* Remove Button */}
                                                     <Button 
                                                         type="button" 
@@ -1485,7 +1501,24 @@ export default function FileManagerPage() {
                                     </div>
                                 )}
                             </div>
-                            <DialogFooter>
+                            <DialogFooter className="flex items-center justify-between sm:justify-between">
+                                {stagedPreviewFile.type.startsWith('image/') ? (
+                                    <Button
+                                        size="sm"
+                                        className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                                        onClick={() => {
+                                            const idx = stagedFiles.findIndex(f => f.customName === stagedPreviewFile.name || f.file.name === stagedPreviewFile.name);
+                                            if (idx !== -1) {
+                                                const matched = stagedFiles[idx];
+                                                setStagedPreviewFile(null);
+                                                setCropTargetFile({ ...matched, index: idx });
+                                            }
+                                        }}
+                                    >
+                                        <Crop className="h-3.5 w-3.5" />
+                                        <span>Crop / Deskew</span>
+                                    </Button>
+                                ) : <div />}
                                 <Button variant="outline" size="sm" onClick={() => setStagedPreviewFile(null)}>
                                     Close Preview
                                 </Button>
@@ -1563,11 +1596,28 @@ export default function FileManagerPage() {
             </Dialog>
 
             <CameraCaptureDialog
-                open={isCameraCaptureOpen}
-                onOpenChange={setIsCameraCaptureOpen}
-                title="Capture & Scan Document"
-                description="Position the document within the A4 guide, snap, crop/warp perspective, and apply document enhancements."
-                onCapture={handleCameraCapturedFile}
+                open={isCameraCaptureOpen || Boolean(cropTargetFile)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setIsCameraCaptureOpen(false);
+                        setCropTargetFile(null);
+                    }
+                }}
+                title={cropTargetFile ? "Crop & Deskew Document" : "Capture & Scan Document"}
+                description={cropTargetFile ? "Drag the 4 corner pins with live zoom loupe to crop & deskew." : "Position the document within the A4 guide, snap, crop/warp perspective, and apply document enhancements."}
+                initialImage={cropTargetFile ? (cropTargetFile.previewUrl || URL.createObjectURL(cropTargetFile.file)) : null}
+                initialFileName={cropTargetFile?.customName}
+                onCapture={(file) => {
+                    if (cropTargetFile) {
+                        const targetIdx = cropTargetFile.index;
+                        const newPreview = URL.createObjectURL(file);
+                        setStagedFiles(prev => prev.map((f, i) => i === targetIdx ? { ...f, file, previewUrl: newPreview } : f));
+                        setUploadFiles(prev => prev.map((f, i) => i === targetIdx ? file : f));
+                        setCropTargetFile(null);
+                    } else {
+                        handleCameraCapturedFile(file);
+                    }
+                }}
             />
 
             {/* Rename Dialog */}

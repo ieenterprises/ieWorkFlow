@@ -36,6 +36,7 @@ import {
   ArrowRight,
   Share2,
   Plus,
+  Crop,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -143,6 +144,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
   const [stagedAttachmentTagTypes, setStagedAttachmentTagTypes] = useState<Record<number, string>>({});
   const [stagedAttachmentCustomTagTypes, setStagedAttachmentCustomTagTypes] = useState<Record<number, string>>({});
   const [stagedAttachmentTagInputs, setStagedAttachmentTagInputs] = useState<Record<number, string>>({});
+  const [cropTargetAttachment, setCropTargetAttachment] = useState<{ index: number; file: File; name: string; preview: string } | null>(null);
 
   const [availableFolders, setAvailableFolders] = useState<string[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<string>("");
@@ -672,6 +674,8 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               fileUrl: att.url,
               filePath: att.path || `daily_logs/${att.name}`,
               fileName: att.name,
+              fileType: att.type,
+              fileSize: att.size,
               tags: filingTags,
               entityType: 'job_order',
               entityId: matchedJob.id,
@@ -710,6 +714,8 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               fileUrl: att.url,
               filePath: att.path || `daily_logs/${att.name}`,
               fileName: att.name,
+              fileType: att.type,
+              fileSize: att.size,
               tags: filingTags,
               entityType: 'request',
               entityId: matchedReq.id,
@@ -748,6 +754,8 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               fileUrl: att.url,
               filePath: att.path || `daily_logs/${att.name}`,
               fileName: att.name,
+              fileType: att.type,
+              fileSize: att.size,
               tags: filingTags,
               entityType: 'inventory',
               entityId: matchedInv.id,
@@ -1505,6 +1513,21 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                               <Eye className="h-3 w-3 text-primary" />
                               <span className="hidden sm:inline">Preview</span>
                             </Button>
+
+                            {/* Crop Button for Images */}
+                            {att.file.type.startsWith("image/") && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1 shrink-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 border-blue-200"
+                                onClick={() => setCropTargetAttachment({ index: idx, file: att.file, name: att.name, preview: att.preview || URL.createObjectURL(att.file) })}
+                                title="Crop & deskew with Adobe Scan studio"
+                              >
+                                <Crop className="h-3 w-3" />
+                                <span className="hidden sm:inline">Crop</span>
+                              </Button>
+                            )}
 
                             <button
                               type="button"
@@ -2400,14 +2423,32 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
       {/* 7. DOCUMENT CAMERA SCANNER (TRUE A4 PORTRAIT / LANDSCAPE)                 */}
       {/* ========================================================================= */}
       <CameraCaptureDialog
-        open={isCameraOpen}
-        onOpenChange={setIsCameraOpen}
-        title="Snap Document / Waybill"
-        description="Position your waybill or paper document within the A4 frame to capture."
+        open={isCameraOpen || Boolean(cropTargetAttachment)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsCameraOpen(false);
+            setCropTargetAttachment(null);
+          }
+        }}
+        title={cropTargetAttachment ? "Crop & Deskew Document" : "Snap Document / Waybill"}
+        description={cropTargetAttachment ? "Drag the 4 corner pins with live zoom loupe to crop & deskew." : "Position your waybill or paper document within the A4 frame to capture."}
         defaultOrientation="portrait"
+        initialImage={cropTargetAttachment?.preview || (cropTargetAttachment ? URL.createObjectURL(cropTargetAttachment.file) : null)}
+        initialFileName={cropTargetAttachment?.name}
         onCapture={(file) => {
-          const preview = URL.createObjectURL(file);
-          setAttachments((prev) => [...prev, { file, preview, name: `snap_${Date.now()}.jpg`, tags: ['Daily Log'] }]);
+          if (cropTargetAttachment) {
+            const targetIdx = cropTargetAttachment.index;
+            const newPreview = URL.createObjectURL(file);
+            setAttachments((prev) =>
+              prev.map((a, i) =>
+                i === targetIdx ? { ...a, file, preview: newPreview } : a
+              )
+            );
+            setCropTargetAttachment(null);
+          } else {
+            const preview = URL.createObjectURL(file);
+            setAttachments((prev) => [...prev, { file, preview, name: `snap_${Date.now()}.jpg`, tags: ['Daily Log'] }]);
+          }
         }}
       />
 
