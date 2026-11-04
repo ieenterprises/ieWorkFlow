@@ -69,7 +69,7 @@ import { doc, collection, runTransaction, updateDoc, setDoc, deleteDoc } from "f
 import { db } from "@/lib/firebase";
 import { Request, RequestItem, MovingItem } from "@/lib/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
+import { cn, sanitizeFirestoreData } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Textarea } from "@/components/ui/textarea";
@@ -786,18 +786,19 @@ export default function StockInAndStockOutPage() {
           note: `Physical Store Release: Requested by ${requester?.name || "Staff"}, Authorized by ${authorizer?.name || "Manager"}, Received by ${recipient?.name || "Staff"}. Released from store by ${loggedInUser.name}.`,
         };
 
-        // Update Request
-        transaction.update(requestRef, {
+        // Update Request (Sanitize payload to strip any undefined values that Firestore rejects)
+        const updatePayload = sanitizeFirestoreData({
           items: updatedItems,
           status: "Completed",
-          approvedById: authorizer?.id || authorizerId,
-          receivedById: issueRecipientId,
+          approvedById: authorizer?.id || authorizerId || null,
+          receivedById: issueRecipientId || null,
           receivedByName: recipient?.name || "Staff Member",
           receivedDate: new Date().toISOString(),
-          issuedById: loggedInUser.id,
-          issuedByName: loggedInUser.name,
+          issuedById: loggedInUser?.id || null,
+          issuedByName: loggedInUser?.name || "Storekeeper",
           approvals: [...(currentRequest.approvals || []), newApproval],
         });
+        transaction.update(requestRef, updatePayload);
 
         // Update Inventory (Allow negative deficit stock if physical store had stock that was unrecorded)
         const defaultInvCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
@@ -805,17 +806,18 @@ export default function StockInAndStockOutPage() {
           const invInfo = inventoryRefs[item.id];
           if (invInfo && item.utilizedQuantity! > 0) {
             if (invInfo.isNew && invInfo.newRef) {
-              transaction.set(invInfo.newRef, {
+              const newInvPayload = sanitizeFirestoreData({
                 name: (item.name || "").trim() || "Item",
                 quantity: -item.utilizedQuantity!,
                 price: item.price || 0,
                 inventoryCategoryId: defaultInvCatId,
-                businessId: loggedInUser.businessId,
+                businessId: loggedInUser?.businessId || "",
                 createdAt: new Date().toISOString(),
                 isNonCurrentAsset: false,
                 imageUrl: null,
                 invoicePath: null,
               });
+              transaction.set(invInfo.newRef, newInvPayload);
             } else if (invInfo.ref && invInfo.doc) {
               const invRef = invInfo.ref;
               const invData = invInfo.doc.data();
@@ -888,7 +890,7 @@ export default function StockInAndStockOutPage() {
           utilizedQuantity: undefined,
         }));
 
-        transaction.update(reqRef, {
+        const resetPayload = sanitizeFirestoreData({
           status: "Approved",
           isMovedFromStock: false,
           receivedById: null,
@@ -898,6 +900,7 @@ export default function StockInAndStockOutPage() {
           issuedByName: null,
           items: cleanedItems,
         });
+        transaction.update(reqRef, resetPayload);
       });
 
       toast({
@@ -1064,7 +1067,8 @@ export default function StockInAndStockOutPage() {
           ],
         };
 
-        transaction.set(newReqRef, newReqData);
+        const safeReqData = sanitizeFirestoreData(newReqData);
+        transaction.set(newReqRef, safeReqData);
 
         // Deduct inventory
         if (!isDirectAmount) {
@@ -1073,17 +1077,18 @@ export default function StockInAndStockOutPage() {
             const invInfo = inventoryRefs[item.id];
             if (invInfo) {
               if (invInfo.isNew && invInfo.newRef) {
-                transaction.set(invInfo.newRef, {
+                const newInvPayload = sanitizeFirestoreData({
                   name: (item.name || "").trim() || "Item",
                   quantity: -item.quantity,
                   price: item.price || 0,
                   inventoryCategoryId: defaultInvCatId,
-                  businessId: loggedInUser.businessId,
+                  businessId: loggedInUser?.businessId || "",
                   createdAt: new Date().toISOString(),
                   isNonCurrentAsset: false,
                   imageUrl: null,
                   invoicePath: null,
                 });
+                transaction.set(invInfo.newRef, newInvPayload);
               } else if (invInfo.ref && invInfo.doc) {
                 const invData = invInfo.doc.data();
                 const newQty = (invData.quantity || 0) - item.quantity;

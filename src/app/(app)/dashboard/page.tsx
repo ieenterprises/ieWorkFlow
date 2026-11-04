@@ -48,7 +48,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Progress } from "@/components/ui/progress";
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { cn } from '@/lib/utils';
+import { cn, sanitizeFirestoreData } from '@/lib/utils';
 
 
 const EMPTY_REMINDER: Partial<Reminder> = {
@@ -430,10 +430,10 @@ export default function DashboardPage() {
                 // --- End of Read Phase ---
 
                 // --- Start of Write Phase ---
-                transaction.update(requestRef, {
+                transaction.update(requestRef, sanitizeFirestoreData({
                     items: updatedItems,
                     status: newStatus,
-                });
+                }));
 
                 inventoryAdjustments.forEach(adj => {
                     transaction.update(adj.ref, { quantity: adj.newQuantity });
