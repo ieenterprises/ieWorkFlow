@@ -445,6 +445,7 @@ export function AccountantWorkflowDesk() {
   const [recipientDate, setRecipientDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
   const [recipientChannel, setRecipientChannel] = useState<string>("Bank Transfer");
   const [recipientNote, setRecipientNote] = useState<string>("");
+  const [recipientInvoiceFile, setRecipientInvoiceFile] = useState<File | null>(null);
   const [isConfirmingRecipient, setIsConfirmingRecipient] = useState(false);
 
   // Partial / Installment Alert Confirmation Modal States
@@ -1674,6 +1675,7 @@ export function AccountantWorkflowDesk() {
     setRecipientDate(new Date().toISOString().split("T")[0]);
     setRecipientChannel(exp.payments?.[0]?.method || (exp.requestAssociation === "FROM_STOCK" ? "Physical Store Issuance" : "Bank Transfer"));
     setRecipientNote("");
+    setRecipientInvoiceFile(null);
     setIsConfirmRecipientModalOpen(true);
   };
 
@@ -1694,6 +1696,22 @@ export function AccountantWorkflowDesk() {
       const recipientUser = users.find((u) => u.id === recipientUserId);
       const recipientName = recipientUser ? recipientUser.name : "Staff Member";
 
+      // Handle upload of receipt / invoice if selected
+      let invoicePathToSave = expenseToConfirmRecipient.invoicePath;
+      let updatedDocs = expenseToConfirmRecipient.requestDocuments || [];
+
+      if (recipientInvoiceFile && loggedInUser?.businessId) {
+        try {
+          const folder = `receipts/${expenseToConfirmRecipient.id}`;
+          await uploadFile(loggedInUser.businessId, folder, recipientInvoiceFile, () => {});
+          const filePath = `${folder}/${recipientInvoiceFile.name}`;
+          invoicePathToSave = filePath;
+          updatedDocs = [...updatedDocs, { path: filePath, isPrivate: false }];
+        } catch (uploadErr) {
+          console.warn("Could not upload receipt file:", uploadErr);
+        }
+      }
+
       if (isForStock) {
         // For Stock: Buyer confirms funds received & restocking goods purchased
         // Retains status: "Approved" with isPurchased: true so it enters Stock In & Stock Out under Approved Awaiting Intake!
@@ -1702,6 +1720,8 @@ export function AccountantWorkflowDesk() {
           receivedByName: recipientName,
           receivedDate: new Date(recipientDate).toISOString(),
           receiptNote: recipientNote || undefined,
+          invoicePath: invoicePathToSave || undefined,
+          requestDocuments: updatedDocs,
           isPurchased: true,
           isReceived: true,
         }));
@@ -1717,6 +1737,8 @@ export function AccountantWorkflowDesk() {
           receivedByName: recipientName,
           receivedDate: new Date(recipientDate).toISOString(),
           receiptNote: recipientNote || undefined,
+          invoicePath: invoicePathToSave || undefined,
+          requestDocuments: updatedDocs,
           isReceived: true,
           isTreated: true,
           treatedAt: new Date().toISOString(),
@@ -1731,6 +1753,7 @@ export function AccountantWorkflowDesk() {
 
       setIsConfirmRecipientModalOpen(false);
       setExpenseToConfirmRecipient(null);
+      setRecipientInvoiceFile(null);
     } catch (error: any) {
       console.error("Error confirming recipient:", error);
       toast({
@@ -8255,6 +8278,53 @@ export function AccountantWorkflowDesk() {
                         onChange={(e) => setRecipientNote(e.target.value)}
                       />
                     </div>
+
+                    {/* Invoice / Receipt Upload Section */}
+                    <div className="p-3 border rounded-lg bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300">
+                          <FileText className="w-4 h-4 text-emerald-600" />
+                          {isForStock ? "Upload Vendor Receipt / Invoice for Restock" : "Upload Receipt / Proof of Payment (Optional)"}
+                        </Label>
+                        {recipientInvoiceFile && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 text-xs text-destructive hover:bg-destructive/10 px-2"
+                            onClick={() => setRecipientInvoiceFile(null)}
+                          >
+                            <Trash2 className="w-3 h-3 mr-1" /> Remove
+                          </Button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {isForStock
+                          ? "Attach the vendor receipt or invoice for the items bought. This attaches to the order and transfers to the warehouse for Stock In."
+                          : "Attach vendor invoice, receipt, or payment voucher slip."}
+                      </p>
+                      <Input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        className="text-xs file:text-xs file:h-7 file:mr-2 bg-background"
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) {
+                            setRecipientInvoiceFile(e.target.files[0]);
+                          }
+                        }}
+                      />
+                      {recipientInvoiceFile && (
+                        <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-100/60 dark:bg-emerald-900/40 px-2.5 py-1.5 rounded border border-emerald-300 dark:border-emerald-800">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Selected: {recipientInvoiceFile.name} ({(recipientInvoiceFile.size / 1024).toFixed(1)} KB)</span>
+                        </div>
+                      )}
+                      {!recipientInvoiceFile && expenseToConfirmRecipient.invoicePath && (
+                        <div className="text-[11px] text-muted-foreground italic flex items-center gap-1">
+                          <Paperclip className="w-3 h-3" /> Existing Document on record: {expenseToConfirmRecipient.invoicePath.split("/").pop()}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -9749,6 +9819,7 @@ export function AccountantWorkflowDesk() {
 
             const itemsTotal = disbursalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
             const effectiveTotal = itemsTotal > 0 ? itemsTotal : disbursalDirectTotal;
+            const outstandingToPay = Math.max(0, effectiveTotal - alreadyPaid);
             const balanceRemaining = Math.max(0, effectiveTotal - (alreadyPaid + enteredDisbAmt));
 
             return (
@@ -9762,10 +9833,25 @@ export function AccountantWorkflowDesk() {
                     </span>
                   </div>
                   <div className="text-muted-foreground">{expenseToDisburse.description}</div>
-                  {alreadyPaid > 0 && (
-                    <div className="flex justify-between text-[11px] text-muted-foreground pt-1 border-t">
-                      <span>Already Disbursed:</span>
-                      <span className="font-mono text-foreground font-semibold">{appSym} {alreadyPaid.toLocaleString()}</span>
+                  {alreadyPaid > 0 ? (
+                    <div className="space-y-1 pt-1.5 border-t">
+                      <div className="flex justify-between text-[11px] text-muted-foreground">
+                        <span>Already Disbursed:</span>
+                        <span className="font-mono text-foreground font-semibold">{appSym} {alreadyPaid.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-xs font-semibold bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20">
+                        <span className="text-amber-800 dark:text-amber-300">Remaining Balance to Disburse:</span>
+                        <span className="font-mono text-amber-700 dark:text-amber-400 font-bold">
+                          {appSym} {outstandingToPay.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex justify-between text-xs pt-1.5 border-t font-semibold bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20">
+                      <span className="text-emerald-900 dark:text-emerald-300">Remaining Balance to Disburse:</span>
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                        {appSym} {outstandingToPay.toLocaleString()}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -9811,7 +9897,7 @@ export function AccountantWorkflowDesk() {
                                     setDisbursalItems(updated);
                                     const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
                                     setDisbursalDirectTotal(newSum);
-                                    setDisbursalAmount(newSum);
+                                    setDisbursalAmount(Math.max(0, newSum - alreadyPaid));
                                   }}
                                   className="h-7 text-xs font-mono"
                                   placeholder="Qty"
@@ -9833,7 +9919,7 @@ export function AccountantWorkflowDesk() {
                                     setDisbursalItems(updated);
                                     const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
                                     setDisbursalDirectTotal(newSum);
-                                    setDisbursalAmount(newSum);
+                                    setDisbursalAmount(Math.max(0, newSum - alreadyPaid));
                                   }}
                                   className="h-7 text-xs font-mono"
                                   placeholder="0.00"
@@ -9857,7 +9943,7 @@ export function AccountantWorkflowDesk() {
                                     setDisbursalItems(updated);
                                     const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
                                     setDisbursalDirectTotal(newSum);
-                                    setDisbursalAmount(newSum);
+                                    setDisbursalAmount(Math.max(0, newSum - alreadyPaid));
                                   }}
                                   className="h-7 text-xs font-mono font-semibold text-emerald-700"
                                   placeholder="0.00"
@@ -9889,7 +9975,7 @@ export function AccountantWorkflowDesk() {
                           onChange={(e) => {
                             const val = Number(e.target.value) || 0;
                             setDisbursalDirectTotal(val);
-                            setDisbursalAmount(val);
+                            setDisbursalAmount(Math.max(0, val - alreadyPaid));
                           }}
                           className="h-7 text-xs font-mono"
                           placeholder="0.00"
@@ -9904,7 +9990,7 @@ export function AccountantWorkflowDesk() {
                           onChange={(e) => {
                             const val = Number(e.target.value) || 0;
                             setDisbursalDirectTotal(val);
-                            setDisbursalAmount(val);
+                            setDisbursalAmount(Math.max(0, val - alreadyPaid));
                           }}
                           className="h-7 text-xs font-mono font-semibold text-emerald-700"
                           placeholder="0.00"
@@ -9953,9 +10039,17 @@ export function AccountantWorkflowDesk() {
                     />
                   </div>
                   <div className="flex flex-col justify-end">
-                    <div className="text-[11px] p-2 bg-muted/40 rounded border flex items-center justify-between">
-                      <span className="text-muted-foreground">Remaining Bal:</span>
-                      <span className="font-mono font-semibold text-foreground">
+                    <div
+                      className={`text-[11px] p-2 rounded-md border flex items-center justify-between font-medium ${
+                        balanceRemaining === 0
+                          ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                          : "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                      }`}
+                    >
+                      <span className="font-semibold">
+                        {balanceRemaining === 0 ? "✓ Full Settlement:" : "Remaining After Disbursal:"}
+                      </span>
+                      <span className="font-mono font-bold text-xs">
                         {appSym} {balanceRemaining.toLocaleString()}
                       </span>
                     </div>
