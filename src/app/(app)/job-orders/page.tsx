@@ -562,7 +562,19 @@ export default function JobOrdersPage() {
         const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
             typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
 
-        const jobDocuments = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct', jobOrderId: selectedJobOrder.id }));
+        // Combine all direct Job Order documents (requestDocuments and customerRequestDocuments)
+        const directList = [
+            ...(selectedJobOrder.requestDocuments || []),
+            ...(selectedJobOrder.customerRequestDocuments || [])
+        ];
+        const seenPaths = new Set<string>();
+        const uniqueDirect = directList.filter(d => {
+            const p = typeof d === 'string' ? d : (d.path || d.url || d.name);
+            if (!p || seenPaths.has(p)) return false;
+            seenPaths.add(p);
+            return true;
+        });
+        const jobDocuments = uniqueDirect.map(doc => ({ ...normalizeDoc(doc), source: 'Direct', jobOrderId: selectedJobOrder.id }));
         
         const requestDocuments = jobOrderRequests.flatMap(req => 
             (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...`, jobOrderId: selectedJobOrder.id }))

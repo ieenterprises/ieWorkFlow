@@ -253,13 +253,18 @@ export async function routeDocumentToEntity(params: {
     const snap = await getDoc(targetRef);
     if (snap.exists()) {
       const current = snap.data();
-      const existing = (current.customerRequestDocuments || current.requestDocuments || []) as DocumentReference[];
-      // Avoid duplicate path
-      const filtered = existing.filter(d => (d.path || d.url) !== filePath && (d.path || d.url) !== fileUrl);
-      const updated = [...filtered, docRefPayload];
+      const existingReq = (current.requestDocuments || []) as DocumentReference[];
+      const filteredReq = existingReq.filter(d => (d.path || d.url) !== filePath && (d.path || d.url) !== fileUrl);
+      const updatedReq = [...filteredReq, docRefPayload];
+
+      const existingCust = (current.customerRequestDocuments || []) as DocumentReference[];
+      const filteredCust = existingCust.filter(d => (d.path || d.url) !== filePath && (d.path || d.url) !== fileUrl);
+      const updatedCust = [...filteredCust, docRefPayload];
+
       await updateDoc(targetRef, {
-        customerRequestDocuments: updated,
-        requestDocuments: updated,
+        requestDocuments: updatedReq,
+        customerRequestDocuments: updatedCust,
+        isFiled: true,
       });
     }
   } else if (entityType === 'request') {
@@ -267,11 +272,13 @@ export async function routeDocumentToEntity(params: {
     const snap = await getDoc(targetRef);
     if (snap.exists()) {
       const current = snap.data();
-      const existing = (current.requestDocuments || []) as DocumentReference[];
+      const existing = (current.requestDocuments || current.documents || []) as DocumentReference[];
       const filtered = existing.filter(d => (d.path || d.url) !== filePath && (d.path || d.url) !== fileUrl);
       const updated = [...filtered, docRefPayload];
       await updateDoc(targetRef, {
         requestDocuments: updated,
+        documents: updated,
+        isFiled: true,
       });
     }
   } else if (entityType === 'inventory') {

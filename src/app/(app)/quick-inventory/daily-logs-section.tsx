@@ -155,7 +155,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
   const [jobOrdersList, setJobOrdersList] = useState<{ id: string; jobOrderNumber: string; customerName: string }[]>([]);
   const [selectedJobOrderId, setSelectedJobOrderId] = useState<string>("");
 
-  const [requestsList, setRequestsList] = useState<{ id: string; requestNumber: string; title: string }[]>([]);
+  const [requestsList, setRequestsList] = useState<{ id: string; requestNumber: string; title: string; displayLabel?: string }[]>([]);
   const [selectedRequestId, setSelectedRequestId] = useState<string>("");
 
   const [inventoryList, setInventoryList] = useState<{ id: string; name: string }[]>([]);
@@ -584,11 +584,20 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
       setJobOrdersList(jobs);
       if (jobs.length > 0) setSelectedJobOrderId(jobs[0].id);
 
-      const reqs = reqSnap.docs.map(d => ({
-        id: d.id,
-        requestNumber: d.data().requestNumber || d.id,
-        title: d.data().purpose || d.data().title || d.id,
-      }));
+      const reqs = reqSnap.docs.map(d => {
+        const data = d.data();
+        const poNum = data.purchaseOrderNumber || data.requestNumber || data.poNumber || (d.id.length > 8 ? `REQ-${d.id.slice(0, 6).toUpperCase()}` : d.id);
+        const desc = data.description || (data.vendorName ? `Vendor: ${data.vendorName}` : (data.items?.[0]?.name ? `${data.items[0].name}${data.items.length > 1 ? ` (+${data.items.length - 1} items)` : ''}` : 'Requisition'));
+        const dateStr = data.date ? ` (${data.date})` : '';
+        const costStr = typeof data.totalCost === 'number' && data.totalCost > 0 ? ` [${data.currency || 'NGN'} ${data.totalCost.toLocaleString()}]` : '';
+        return {
+          id: d.id,
+          requestNumber: poNum,
+          title: `${desc}${dateStr}${costStr}`,
+          displayLabel: `PO #${poNum} — ${desc}${costStr}`,
+        };
+      });
+      reqs.sort((a, b) => b.requestNumber.localeCompare(a.requestNumber));
       setRequestsList(reqs);
       if (reqs.length > 0) setSelectedRequestId(reqs[0].id);
 
@@ -736,8 +745,8 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
         });
 
         toast({
-          title: "Routed to Request!",
-          description: `Attachments routed & linked to Request #${matchedReq.requestNumber}.`,
+          title: "Routed to Requisition / PO!",
+          description: `Attachments routed & linked to PO #${matchedReq.requestNumber}.`,
         });
       } else if (routingDestination === "inventory") {
         const matchedInv = inventoryList.find(i => i.id === selectedInventoryItemId);
@@ -2191,7 +2200,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                   </Select>
                 )}
                 <p className="text-[10.5px] text-muted-foreground">
-                  Attachments will be linked into this Job Order&apos;s Customer Request Documents.
+                  Attachments will be linked into this Job Order&apos;s Documents (All Documents).
                 </p>
               </div>
             )}
@@ -2200,30 +2209,33 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
                 <Label className="text-xs font-medium flex items-center gap-1.5">
                   <FileText className="h-3.5 w-3.5 text-purple-600" />
-                  Select Target Request / Requisition
+                  Select Target Requisition (PO Number)
                 </Label>
                 {loadingEntities ? (
                   <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading requests...
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading Requisitions & POs...
                   </div>
                 ) : requestsList.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic">No requests found.</p>
+                  <p className="text-xs text-muted-foreground italic">No requisitions found.</p>
                 ) : (
                   <Select value={selectedRequestId} onValueChange={setSelectedRequestId}>
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue placeholder="Select request..." />
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Select PO / Requisition..." />
                     </SelectTrigger>
-                    <SelectContent className="max-h-56">
+                    <SelectContent className="max-h-64">
                       {requestsList.map((req) => (
                         <SelectItem key={req.id} value={req.id} className="text-xs">
-                          Req #{req.requestNumber} — {req.title}
+                          <div className="flex flex-col text-left py-0.5">
+                            <span className="font-semibold font-mono text-foreground">PO #{req.requestNumber}</span>
+                            <span className="text-[11px] text-muted-foreground truncate max-w-[340px]">{req.title}</span>
+                          </div>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 )}
                 <p className="text-[10.5px] text-muted-foreground">
-                  Attachments will be linked into this Requisition&apos;s Supporting Documents.
+                  Attachments will be linked into this Requisition / PO&apos;s Supporting Documents.
                 </p>
               </div>
             )}
