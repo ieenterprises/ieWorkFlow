@@ -177,7 +177,9 @@ import {
   Coins,
   PackageMinus,
   Warehouse,
+  Camera,
 } from "lucide-react";
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -446,6 +448,8 @@ export function AccountantWorkflowDesk() {
   const [recipientChannel, setRecipientChannel] = useState<string>("Bank Transfer");
   const [recipientNote, setRecipientNote] = useState<string>("");
   const [recipientInvoiceFile, setRecipientInvoiceFile] = useState<File | null>(null);
+  const [isRecipientCameraOpen, setIsRecipientCameraOpen] = useState(false);
+  const recipientFileInputRef = useRef<HTMLInputElement>(null);
   const [isConfirmingRecipient, setIsConfirmingRecipient] = useState(false);
 
   // Partial / Installment Alert Confirmation Modal States
@@ -8279,12 +8283,12 @@ export function AccountantWorkflowDesk() {
                       />
                     </div>
 
-                    {/* Invoice / Receipt Upload Section */}
-                    <div className="p-3 border rounded-lg bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50 space-y-2">
+                    {/* Invoice / Receipt Upload & Camera Snap Section */}
+                    <div className="p-3 border rounded-lg bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <Label className="text-xs font-semibold flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300">
                           <FileText className="w-4 h-4 text-emerald-600" />
-                          {isForStock ? "Upload Vendor Receipt / Invoice for Restock" : "Upload Receipt / Proof of Payment (Optional)"}
+                          {isForStock ? "Attach / Snap Vendor Receipt for Restock" : "Attach / Snap Receipt / Invoice (Optional)"}
                         </Label>
                         {recipientInvoiceFile && (
                           <Button
@@ -8300,25 +8304,75 @@ export function AccountantWorkflowDesk() {
                       </div>
                       <p className="text-[11px] text-muted-foreground">
                         {isForStock
-                          ? "Attach the vendor receipt or invoice for the items bought. This attaches to the order and transfers to the warehouse for Stock In."
-                          : "Attach vendor invoice, receipt, or payment voucher slip."}
+                          ? "Take a photo or upload the vendor receipt/invoice for items purchased from the market. Automatically transferred to Warehouse for stock intake."
+                          : "Take a photo or upload vendor invoice, receipt, or payment voucher slip."}
                       </p>
-                      <Input
+
+                      <input
+                        ref={recipientFileInputRef}
                         type="file"
                         accept="image/*,application/pdf"
-                        className="text-xs file:text-xs file:h-7 file:mr-2 bg-background"
+                        className="hidden"
                         onChange={(e) => {
                           if (e.target.files?.[0]) {
                             setRecipientInvoiceFile(e.target.files[0]);
                           }
                         }}
                       />
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs gap-1.5 bg-background border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/50"
+                          onClick={() => recipientFileInputRef.current?.click()}
+                        >
+                          <Upload className="w-3.5 h-3.5 text-emerald-600" />
+                          {recipientInvoiceFile ? "Change File" : "Upload File / PDF"}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs gap-1.5 bg-background border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/50"
+                          onClick={() => setIsRecipientCameraOpen(true)}
+                        >
+                          <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                          Snap Photo
+                        </Button>
+                      </div>
+
                       {recipientInvoiceFile && (
-                        <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-100/60 dark:bg-emerald-900/40 px-2.5 py-1.5 rounded border border-emerald-300 dark:border-emerald-800">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">Selected: {recipientInvoiceFile.name} ({(recipientInvoiceFile.size / 1024).toFixed(1)} KB)</span>
+                        <div className="flex items-center justify-between p-2 rounded-md border bg-emerald-100/70 dark:bg-emerald-900/40 border-emerald-300 dark:border-emerald-800">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {recipientInvoiceFile.type.startsWith("image/") ? (
+                              <div className="w-10 h-10 rounded overflow-hidden shrink-0 border border-emerald-400 bg-black/10">
+                                <img
+                                  src={URL.createObjectURL(recipientInvoiceFile)}
+                                  alt="Snapped Receipt"
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            ) : (
+                              <FileText className="w-7 h-7 text-emerald-600 shrink-0" />
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100 truncate">
+                                {recipientInvoiceFile.name}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground font-mono">
+                                {(recipientInvoiceFile.size / 1024).toFixed(1)} KB &bull; {recipientInvoiceFile.type.startsWith("image/") ? "Photo / Image" : "Document"}
+                              </p>
+                            </div>
+                          </div>
+                          <Badge variant="outline" className="text-[10px] bg-emerald-200/60 dark:bg-emerald-800/60 text-emerald-900 dark:text-emerald-100 shrink-0 ml-2">
+                            Ready to Save
+                          </Badge>
                         </div>
                       )}
+
                       {!recipientInvoiceFile && expenseToConfirmRecipient.invoicePath && (
                         <div className="text-[11px] text-muted-foreground italic flex items-center gap-1">
                           <Paperclip className="w-3 h-3" /> Existing Document on record: {expenseToConfirmRecipient.invoicePath.split("/").pop()}
@@ -8356,6 +8410,22 @@ export function AccountantWorkflowDesk() {
           })()}
         </DialogContent>
       </Dialog>
+
+      {/* Camera Capture Dialog for snapping receipt / invoice */}
+      <CameraCaptureDialog
+        open={isRecipientCameraOpen}
+        onOpenChange={setIsRecipientCameraOpen}
+        title="Snap Receipt or Invoice"
+        description="Position the receipt or invoice in front of the camera, take the shot, crop or adjust perspective as needed, then click Use This Photo."
+        onCapture={(file) => {
+          setRecipientInvoiceFile(file);
+          setIsRecipientCameraOpen(false);
+          toast({
+            title: "Receipt Photo Captured!",
+            description: `Captured "${file.name}" ready to attach.`,
+          });
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* DIALOG: CONFIRM BOSS ALERT (MARK PAID / PARTIAL PAYMENT)                  */}

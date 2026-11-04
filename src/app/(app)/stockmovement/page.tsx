@@ -40,7 +40,10 @@ import {
   Sparkles,
   Layers,
   Paperclip,
+  Camera,
+  Upload,
 } from "lucide-react";
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { uploadFile } from "@/lib/firebase-storage";
 import {
   Dialog,
@@ -122,6 +125,8 @@ export default function StockInAndStockOutPage() {
   const [selectedStockInReq, setSelectedStockInReq] = useState<Request | null>(null);
   const [stockInMovingItems, setStockInMovingItems] = useState<MovingItem[]>([]);
   const [stockInInvoiceFile, setStockInInvoiceFile] = useState<File | null>(null);
+  const [isStockInCameraOpen, setIsStockInCameraOpen] = useState(false);
+  const stockInFileInputRef = useRef<HTMLInputElement>(null);
   const [stockInRecipientId, setStockInRecipientId] = useState<string>("");
   const [isStockInSaving, setIsStockInSaving] = useState(false);
 
@@ -2131,12 +2136,12 @@ export default function StockInAndStockOutPage() {
                 </div>
               </div>
 
-              {/* Invoice / Receipt Upload Section */}
+              {/* Invoice / Receipt Upload & Camera Snap Section */}
               <div className="p-3.5 border rounded-lg bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300">
                     <FileText className="w-4 h-4 text-emerald-600" />
-                    Upload Invoice / Receipt for Stocked In Item(s)
+                    Attach / Snap Invoice or Receipt for Stocked In Item(s)
                   </Label>
                   {stockInInvoiceFile && (
                     <Button
@@ -2151,26 +2156,74 @@ export default function StockInAndStockOutPage() {
                   )}
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Attach the vendor receipt or supplier invoice. This single invoice will be automatically attached to all item(s) being stocked into the inventory.
+                  Snap a photo or upload the vendor receipt or supplier invoice. This document will be attached to all item(s) being stocked into the inventory.
                 </p>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <Input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="text-xs file:text-xs file:h-7 file:mr-2 bg-background"
-                    onChange={(e) => {
-                      if (e.target.files?.[0]) {
-                        setStockInInvoiceFile(e.target.files[0]);
-                      }
-                    }}
-                  />
+
+                <input
+                  ref={stockInFileInputRef}
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) {
+                      setStockInInvoiceFile(e.target.files[0]);
+                    }
+                  }}
+                />
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5 bg-background border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/50"
+                    onClick={() => stockInFileInputRef.current?.click()}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-emerald-600" />
+                    {stockInInvoiceFile ? "Change File" : "Upload File / PDF"}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5 bg-background border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/50"
+                    onClick={() => setIsStockInCameraOpen(true)}
+                  >
+                    <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                    Snap Photo
+                  </Button>
                 </div>
+
                 {stockInInvoiceFile && (
-                  <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-100/60 dark:bg-emerald-900/40 px-2.5 py-1.5 rounded border border-emerald-300 dark:border-emerald-800">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Selected: {stockInInvoiceFile.name} ({(stockInInvoiceFile.size / 1024).toFixed(1)} KB)</span>
+                  <div className="flex items-center justify-between p-2 rounded-md border bg-emerald-100/70 dark:bg-emerald-900/40 border-emerald-300 dark:border-emerald-800">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {stockInInvoiceFile.type.startsWith("image/") ? (
+                        <div className="w-10 h-10 rounded overflow-hidden shrink-0 border border-emerald-400 bg-black/10">
+                          <img
+                            src={URL.createObjectURL(stockInInvoiceFile)}
+                            alt="Snapped Receipt"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <FileText className="w-7 h-7 text-emerald-600 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100 truncate">
+                          {stockInInvoiceFile.name}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground font-mono">
+                          {(stockInInvoiceFile.size / 1024).toFixed(1)} KB &bull; {stockInInvoiceFile.type.startsWith("image/") ? "Photo / Image" : "Document"}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] bg-emerald-200/60 dark:bg-emerald-800/60 text-emerald-900 dark:text-emerald-100 shrink-0 ml-2">
+                      Ready to Save
+                    </Badge>
                   </div>
                 )}
+
                 {!stockInInvoiceFile && selectedStockInReq.invoicePath && (
                   <div className="text-[11px] text-muted-foreground italic flex items-center gap-1">
                     <Paperclip className="w-3 h-3" /> Existing PO Document on record: {selectedStockInReq.invoicePath.split("/").pop()}
@@ -2262,6 +2315,22 @@ export default function StockInAndStockOutPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Camera Capture Dialog for snapping stock in receipt / invoice */}
+      <CameraCaptureDialog
+        open={isStockInCameraOpen}
+        onOpenChange={setIsStockInCameraOpen}
+        title="Snap Stock In Receipt or Invoice"
+        description="Position the vendor receipt or delivery waybill in front of the camera, take the shot, crop or adjust perspective as needed, then click Use This Photo."
+        onCapture={(file) => {
+          setStockInInvoiceFile(file);
+          setIsStockInCameraOpen(false);
+          toast({
+            title: "Receipt Photo Captured!",
+            description: `Captured "${file.name}" ready to attach to inventory intake.`,
+          });
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* DIALOG: STOCK OUT (ISSUANCE) FULFILLMENT MODAL                            */}
