@@ -264,7 +264,8 @@ export function CameraCaptureDialog({
           const w = img.naturalWidth || img.width;
           const h = img.naturalHeight || img.height;
           setImageNaturalSize({ width: w, height: h });
-          const preset: CropPreset = w >= h ? "a4-landscape" : "a4-portrait";
+          // Default existing documents to full page crop so the entire document is selected initially
+          const preset: CropPreset = "full";
           setCropPreset(preset);
           setQuad(computeA4Quad(preset, w, h));
           setPhase("adjust");
@@ -304,10 +305,12 @@ export function CameraCaptureDialog({
   useEffect(() => {
     if (phase === "adjust") {
       window.addEventListener("resize", updateDisplayGeometry);
-      const timer = setTimeout(updateDisplayGeometry, 100);
+      const timer1 = setTimeout(updateDisplayGeometry, 50);
+      const timer2 = setTimeout(updateDisplayGeometry, 200);
       return () => {
         window.removeEventListener("resize", updateDisplayGeometry);
-        clearTimeout(timer);
+        clearTimeout(timer1);
+        clearTimeout(timer2);
       };
     }
   }, [phase, updateDisplayGeometry]);
@@ -1004,7 +1007,7 @@ export function CameraCaptureDialog({
         {/* ================================================================= */}
         {/* MAIN DISPLAY AREA: CAMERA VIEWFINDER OR REVIEW & CROP WORKBENCH  */}
         {/* ================================================================= */}
-        <div className="flex-1 flex flex-col items-center justify-center bg-black/95 min-h-[260px] sm:min-h-[380px] max-h-[58vh] sm:max-h-[64vh] p-2 sm:p-3 overflow-hidden select-none">
+        <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center bg-black/95 p-1 sm:p-2 overflow-hidden select-none">
           {/* Hidden Canvas for High-Resolution Processing */}
           <canvas ref={hiddenCanvasRef} className="hidden" />
 
@@ -1032,7 +1035,7 @@ export function CameraCaptureDialog({
           {/* PHASE 1: LIVE CAMERA VIEWFINDER                               */}
           {/* ------------------------------------------------------------- */}
           {phase === "live" && (
-            <div className="relative w-full h-full min-h-[260px] sm:min-h-[380px] bg-neutral-950 rounded-lg overflow-hidden flex items-center justify-center">
+            <div className="relative w-full h-[62vh] sm:h-[70vh] max-h-[74vh] bg-neutral-950 rounded-lg overflow-hidden flex items-center justify-center">
               <video
                 ref={videoRef}
                 className="w-full h-full object-contain"
@@ -1101,16 +1104,21 @@ export function CameraCaptureDialog({
           {phase === "adjust" && rawCapturedImage && (
             <div
               ref={workbenchContainerRef}
-              className="relative w-full h-full min-h-[260px] sm:min-h-[380px] flex items-center justify-center bg-neutral-950 rounded-lg overflow-hidden select-none"
+              className="relative w-full h-[62vh] sm:h-[70vh] max-h-[74vh] flex items-center justify-center bg-neutral-950 rounded-lg overflow-hidden select-none p-1 sm:p-2"
             >
-              {/* Display Image */}
+              {/* Display Image - Guaranteed 100% contained within workbench height & width */}
               <img
                 ref={displayImgRef}
                 src={rawCapturedImage}
                 alt="Captured Document"
-                className="max-w-full max-h-full object-contain pointer-events-none transition-all duration-150"
+                className="pointer-events-none transition-all duration-150 select-none block"
                 onLoad={updateDisplayGeometry}
                 style={{
+                  maxHeight: "100%",
+                  maxWidth: "100%",
+                  width: "auto",
+                  height: "auto",
+                  objectFit: "contain",
                   filter:
                     filterMode === "magic-color"
                       ? "contrast(1.25) brightness(1.06) saturate(1.1)"
