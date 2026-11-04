@@ -20,6 +20,45 @@ export const DEFAULT_FILE_TAGS = [
   "Supplier"
 ];
 
+export const DEFAULT_TAG_TYPES = [
+  "Document",
+  "Department",
+  "Status",
+  "Client / Vendor",
+  "Project",
+  "Custom",
+];
+
+/**
+ * Parse a tag string that may be in format "Type: Name" or simply "Name".
+ */
+export function parseTag(tag: string): { type?: string; name: string } {
+  if (!tag) return { name: "" };
+  const trimmed = tag.trim().replace(/^#/, "");
+  if (trimmed.includes(":")) {
+    const idx = trimmed.indexOf(":");
+    const typePart = trimmed.slice(0, idx).trim();
+    const namePart = trimmed.slice(idx + 1).trim();
+    if (typePart && namePart) {
+      return { type: typePart, name: namePart };
+    }
+  }
+  return { name: trimmed };
+}
+
+/**
+ * Format a tag name and optional type into a standardized tag string.
+ */
+export function formatTag(name: string, type?: string): string {
+  const cleanName = name.trim().replace(/^#/, "");
+  if (!cleanName) return "";
+  const cleanType = type?.trim();
+  if (cleanType && cleanType !== "General" && cleanType !== "None" && cleanType !== "Custom") {
+    return `${cleanType}: ${cleanName}`;
+  }
+  return cleanName;
+}
+
 // Helper to create a deterministic document ID for Firestore
 export function getMetadataDocId(businessId: string, filePath: string): string {
   const cleanPath = filePath.replace(/^\/+|\/+$/g, "");

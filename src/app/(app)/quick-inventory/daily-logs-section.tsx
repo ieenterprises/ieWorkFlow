@@ -82,7 +82,7 @@ import { useToast } from "@/hooks/use-toast";
 import { collection, addDoc, deleteDoc, doc, query, where, onSnapshot, updateDoc, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, createFolder, getPublicUrl, listAllFolderPaths, copyUrlFileToFolder } from "@/lib/firebase-storage";
-import { routeDocumentToEntity, saveFileMetadata, DEFAULT_FILE_TAGS } from "@/lib/file-metadata-service";
+import { routeDocumentToEntity, saveFileMetadata, DEFAULT_FILE_TAGS, DEFAULT_TAG_TYPES, parseTag, formatTag } from "@/lib/file-metadata-service";
 import { cn } from "@/lib/utils";
 import { DailyLog, DailyLogAttachment, User } from "@/lib/types";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
@@ -136,6 +136,13 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
   const [routingDestination, setRoutingDestination] = useState<'folder' | 'job_order' | 'request' | 'inventory'>('folder');
   const [filingTags, setFilingTags] = useState<string[]>([]);
   const [filingTagInput, setFilingTagInput] = useState<string>("");
+  const [filingTagType, setFilingTagType] = useState<string>("Document");
+  const [filingCustomTagType, setFilingCustomTagType] = useState<string>("");
+
+  // Staged attachments tag states
+  const [stagedAttachmentTagTypes, setStagedAttachmentTagTypes] = useState<Record<number, string>>({});
+  const [stagedAttachmentCustomTagTypes, setStagedAttachmentCustomTagTypes] = useState<Record<number, string>>({});
+  const [stagedAttachmentTagInputs, setStagedAttachmentTagInputs] = useState<Record<number, string>>({});
 
   const [availableFolders, setAvailableFolders] = useState<string[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<string>("");
@@ -1413,92 +1420,225 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               {attachments.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <Label className="text-xs font-semibold text-foreground">
-                    Attached Files ({attachments.length}): <span className="font-normal text-muted-foreground text-[10.5px]">Rename or tag files below</span>
+                    Attached Files ({attachments.length}): <span className="font-normal text-muted-foreground text-[10.5px]">Preview, rename, or tag files below</span>
                   </Label>
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {attachments.map((att, idx) => (
-                      <div
-                        key={idx}
-                        className="border rounded-md p-2 bg-card space-y-1.5 text-xs shadow-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          {att.preview ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={att.preview}
-                              alt={att.name}
-                              className="w-7 h-7 rounded object-cover shrink-0 border"
-                            />
-                          ) : (
-                            <FileText className="w-7 h-7 text-muted-foreground shrink-0 p-1 bg-muted rounded border" />
-                          )}
-                          <Input
-                            value={att.name}
-                            onChange={(e) => {
-                              const newName = e.target.value;
-                              setAttachments(prev => prev.map((a, i) => i === idx ? { ...a, name: newName } : a));
-                            }}
-                            placeholder="File name"
-                            className="h-6 text-xs flex-1"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAttachment(idx)}
-                            className="text-muted-foreground hover:text-destructive p-1 shrink-0"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                  <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                    {attachments.map((att, idx) => {
+                      const currentTagType = stagedAttachmentTagTypes[idx] || "Document";
+                      const currentCustomType = stagedAttachmentCustomTagTypes[idx] || "";
+                      const currentInput = stagedAttachmentTagInputs[idx] || "";
 
-                        {/* Tag Chips for Attachment */}
-                        <div className="flex flex-wrap items-center gap-1 pl-8">
-                          <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
-                            <Tag className="h-2 w-2" /> Tags:
-                          </span>
-                          {att.tags.map((t) => (
-                            <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1 h-3.5 gap-0.5">
-                              #{t}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAttachments(prev => prev.map((a, i) =>
-                                    i === idx ? { ...a, tags: a.tags.filter(tag => tag !== t) } : a
-                                  ));
-                                }}
-                                className="hover:text-destructive"
-                              >
-                                <X className="h-2 w-2" />
-                              </button>
-                            </Badge>
-                          ))}
-                          {["Waybill", "Receipt", "Invoice", "Quote", "Stock Intake"].map((preset) => {
-                            const isSelected = att.tags.includes(preset);
-                            return (
-                              <button
-                                key={preset}
-                                type="button"
-                                onClick={() => {
-                                  setAttachments(prev => prev.map((a, i) => {
-                                    if (i !== idx) return a;
-                                    const newTags = isSelected
-                                      ? a.tags.filter(tag => tag !== preset)
-                                      : [...a.tags, preset];
-                                    return { ...a, tags: newTags };
-                                  }));
-                                }}
-                                className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
-                                  isSelected
-                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                    : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
-                                }`}
-                              >
-                                {isSelected ? `✓ ${preset}` : `+ ${preset}`}
-                              </button>
-                            );
-                          })}
+                      const handleAddAttTag = () => {
+                        const effectiveType = currentTagType === "Custom" ? currentCustomType.trim() : currentTagType;
+                        const formatted = formatTag(currentInput, effectiveType);
+                        if (formatted && !att.tags.includes(formatted)) {
+                          setAttachments(prev => prev.map((a, i) =>
+                            i === idx ? { ...a, tags: [...a.tags, formatted] } : a
+                          ));
+                          setStagedAttachmentTagInputs(prev => ({ ...prev, [idx]: "" }));
+                        }
+                      };
+
+                      const handlePreviewThis = () => {
+                        const url = att.preview || URL.createObjectURL(att.file);
+                        setPreviewAttachment({
+                          name: att.name,
+                          url,
+                          type: att.file.type || "application/octet-stream",
+                        });
+                      };
+
+                      return (
+                        <div
+                          key={idx}
+                          className="border rounded-lg p-2.5 bg-card space-y-2 text-xs shadow-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            {/* Thumbnail or Icon with Preview click */}
+                            <div 
+                              className="relative cursor-pointer group shrink-0" 
+                              onClick={handlePreviewThis}
+                              title="Click to preview attachment"
+                            >
+                              {att.preview ? (
+                                <div className="relative w-8 h-8 rounded border overflow-hidden bg-muted">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={att.preview}
+                                    alt={att.name}
+                                    className="w-full h-full object-cover group-hover:opacity-80 transition"
+                                  />
+                                  <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                    <Eye className="h-3 w-3 text-white" />
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="w-8 h-8 rounded bg-muted/60 border flex items-center justify-center text-primary group-hover:bg-primary/10 transition">
+                                  <FileText className="h-4 w-4" />
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Attachment Name */}
+                            <Input
+                              value={att.name}
+                              onChange={(e) => {
+                                const newName = e.target.value;
+                                setAttachments(prev => prev.map((a, i) => i === idx ? { ...a, name: newName } : a));
+                              }}
+                              placeholder="File name"
+                              className="h-7 text-xs flex-1"
+                            />
+
+                            <span className="text-[10px] text-muted-foreground shrink-0 hidden sm:inline">
+                              {(att.file.size / 1024).toFixed(0)} KB
+                            </span>
+
+                            {/* Preview Button */}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs gap-1 shrink-0"
+                              onClick={handlePreviewThis}
+                            >
+                              <Eye className="h-3 w-3 text-primary" />
+                              <span className="hidden sm:inline">Preview</span>
+                            </Button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAttachment(idx)}
+                              className="text-muted-foreground hover:text-destructive p-1 shrink-0"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          {/* Tag Section */}
+                          <div className="space-y-1.5 pl-1 sm:pl-10 pt-1 border-t border-border/50">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
+                                <Tag className="h-2 w-2" /> Tags:
+                              </span>
+                              {att.tags.length === 0 ? (
+                                <span className="text-[9.5px] text-muted-foreground italic">None added</span>
+                              ) : (
+                                att.tags.map((t) => {
+                                  const parsed = parseTag(t);
+                                  return (
+                                    <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1.5 h-4 gap-1 font-normal">
+                                      {parsed.type ? (
+                                        <>
+                                          <span className="font-semibold text-primary">{parsed.type}:</span>
+                                          <span>{parsed.name}</span>
+                                        </>
+                                      ) : (
+                                        <span>#{parsed.name}</span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAttachments(prev => prev.map((a, i) =>
+                                            i === idx ? { ...a, tags: a.tags.filter(tag => tag !== t) } : a
+                                          ));
+                                        }}
+                                        className="hover:text-destructive"
+                                      >
+                                        <X className="h-2 w-2" />
+                                      </button>
+                                    </Badge>
+                                  );
+                                })
+                              )}
+                            </div>
+
+                            {/* Preset tags */}
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {["Waybill", "Receipt", "Invoice", "Quote", "Stock Intake"].map((preset) => {
+                                const isSelected = att.tags.includes(preset);
+                                return (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => {
+                                      setAttachments(prev => prev.map((a, i) => {
+                                        if (i !== idx) return a;
+                                        const newTags = isSelected
+                                          ? a.tags.filter(tag => tag !== preset)
+                                          : [...a.tags, preset];
+                                        return { ...a, tags: newTags };
+                                      }));
+                                    }}
+                                    className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
+                                      isSelected
+                                        ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                        : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                    }`}
+                                  >
+                                    {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Tag Type + Custom Name Input */}
+                            <div className="pt-0.5">
+                              <div className="flex flex-col sm:flex-row gap-1 items-stretch sm:items-center">
+                                <div className="w-full sm:w-28 shrink-0">
+                                  <Select 
+                                    value={currentTagType} 
+                                    onValueChange={(val) => setStagedAttachmentTagTypes(prev => ({ ...prev, [idx]: val }))}
+                                  >
+                                    <SelectTrigger className="h-6 text-[10.5px]">
+                                      <SelectValue placeholder="Tag Type" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {DEFAULT_TAG_TYPES.map((type) => (
+                                        <SelectItem key={type} value={type} className="text-xs">
+                                          {type}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                {currentTagType === "Custom" && (
+                                  <Input
+                                    value={currentCustomType}
+                                    onChange={(e) => setStagedAttachmentCustomTagTypes(prev => ({ ...prev, [idx]: e.target.value }))}
+                                    placeholder="Custom type..."
+                                    className="h-6 text-[11px] w-full sm:w-24 shrink-0"
+                                  />
+                                )}
+                                <div className="flex items-center gap-1 flex-1">
+                                  <Input
+                                    value={currentInput}
+                                    onChange={(e) => setStagedAttachmentTagInputs(prev => ({ ...prev, [idx]: e.target.value }))}
+                                    placeholder="Tag name (any name you want)..."
+                                    className="h-6 text-[11px] flex-1"
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        handleAddAttTag();
+                                      }
+                                    }}
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 px-2 text-xs"
+                                    onClick={handleAddAttTag}
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1842,12 +1982,20 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
           </DialogHeader>
           <div className="p-4 flex items-center justify-center max-h-[75vh] overflow-auto bg-black/5 dark:bg-black/40">
             {previewAttachment && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={previewAttachment.url}
-                alt={previewAttachment.name}
-                className="max-h-[70vh] max-w-full rounded object-contain shadow-md"
-              />
+              previewAttachment.type === 'application/pdf' || previewAttachment.name.toLowerCase().endsWith('.pdf') ? (
+                <iframe
+                  src={previewAttachment.url}
+                  className="w-full h-[70vh] rounded border-0"
+                  title={previewAttachment.name}
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewAttachment.url}
+                  alt={previewAttachment.name}
+                  className="max-h-[70vh] max-w-full rounded object-contain shadow-md"
+                />
+              )
             )}
           </div>
         </DialogContent>
@@ -2080,18 +2228,28 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
               </Label>
               {filingTags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
-                  {filingTags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
-                      #{tag}
-                      <button
-                        type="button"
-                        onClick={() => setFilingTags(prev => prev.filter(t => t !== tag))}
-                        className="hover:text-destructive"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
+                  {filingTags.map((tag) => {
+                    const parsed = parseTag(tag);
+                    return (
+                      <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5 font-normal">
+                        {parsed.type ? (
+                          <>
+                            <span className="font-semibold text-primary">{parsed.type}:</span>
+                            <span>{parsed.name}</span>
+                          </>
+                        ) : (
+                          <span>#{parsed.name}</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setFilingTags(prev => prev.filter(t => t !== tag))}
+                          className="hover:text-destructive"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    );
+                  })}
                 </div>
               )}
 
@@ -2122,39 +2280,70 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
                 })}
               </div>
 
-              {/* Add Custom Tag */}
-              <div className="flex items-center gap-2 pt-1">
-                <Input
-                  value={filingTagInput}
-                  onChange={(e) => setFilingTagInput(e.target.value)}
-                  placeholder="Add custom tag and press Enter..."
-                  className="h-8 text-xs"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const clean = filingTagInput.trim().replace(/^#/, '');
-                      if (clean && !filingTags.includes(clean)) {
-                        setFilingTags(prev => [...prev, clean]);
-                        setFilingTagInput('');
-                      }
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2.5 text-xs"
-                  onClick={() => {
-                    const clean = filingTagInput.trim().replace(/^#/, '');
-                    if (clean && !filingTags.includes(clean)) {
-                      setFilingTags(prev => [...prev, clean]);
-                      setFilingTagInput('');
-                    }
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
+              {/* Add Custom Tag with Type */}
+              <div className="space-y-1.5 pt-1">
+                <Label className="text-[11px] font-medium text-muted-foreground">Add Tag with Type</Label>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-1">
+                    <Select value={filingTagType} onValueChange={setFilingTagType}>
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue placeholder="Tag Type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEFAULT_TAG_TYPES.map((type) => (
+                          <SelectItem key={type} value={type} className="text-xs">
+                            {type}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className={filingTagType === 'Custom' ? 'col-span-2 space-y-1.5' : 'col-span-2'}>
+                    {filingTagType === 'Custom' && (
+                      <Input
+                        value={filingCustomTagType}
+                        onChange={(e) => setFilingCustomTagType(e.target.value)}
+                        placeholder="Custom type..."
+                        className="h-8 text-xs mb-1"
+                      />
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        value={filingTagInput}
+                        onChange={(e) => setFilingTagInput(e.target.value)}
+                        placeholder="Tag name (any name you want)..."
+                        className="h-8 text-xs flex-1"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const effectiveType = filingTagType === 'Custom' ? filingCustomTagType.trim() : filingTagType;
+                            const formatted = formatTag(filingTagInput, effectiveType);
+                            if (formatted && !filingTags.includes(formatted)) {
+                              setFilingTags(prev => [...prev, formatted]);
+                              setFilingTagInput('');
+                            }
+                          }
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => {
+                          const effectiveType = filingTagType === 'Custom' ? filingCustomTagType.trim() : filingTagType;
+                          const formatted = formatTag(filingTagInput, effectiveType);
+                          if (formatted && !filingTags.includes(formatted)) {
+                            setFilingTags(prev => [...prev, formatted]);
+                            setFilingTagInput('');
+                          }
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 

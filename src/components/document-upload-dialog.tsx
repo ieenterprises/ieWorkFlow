@@ -45,7 +45,8 @@ import FileIcon from "@/components/file-icon";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
-import { saveFileMetadata, DEFAULT_FILE_TAGS } from "@/lib/file-metadata-service";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { saveFileMetadata, DEFAULT_FILE_TAGS, DEFAULT_TAG_TYPES, parseTag, formatTag } from "@/lib/file-metadata-service";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
@@ -107,7 +108,22 @@ export function DocumentUploadDialog({
 
   // Upload state
   const [files, setFiles] = useState<File[]>([]);
-  const [stagedUploadFiles, setStagedUploadFiles] = useState<{ file: File; customName: string; tags: string[] }[]>([]);
+  const [stagedUploadFiles, setStagedUploadFiles] = useState<{ file: File; customName: string; tags: string[]; previewUrl?: string }[]>([]);
+  const [stagedPreviewFile, setStagedPreviewFile] = useState<{ file: File; name: string; url: string; type: string; size: number } | null>(null);
+  const [stagedTagTypes, setStagedTagTypes] = useState<Record<number, string>>({});
+  const [stagedCustomTagTypes, setStagedCustomTagTypes] = useState<Record<number, string>>({});
+  const [stagedTagInputs, setStagedTagInputs] = useState<Record<number, string>>({});
+
+  const handlePreviewStagedFile = (staged: { file: File; customName: string; previewUrl?: string }) => {
+    const url = staged.previewUrl || URL.createObjectURL(staged.file);
+    setStagedPreviewFile({
+      file: staged.file,
+      name: staged.customName || staged.file.name,
+      url,
+      type: staged.file.type || "application/octet-stream",
+      size: staged.file.size,
+    });
+  };
   const [targetFolder, setTargetFolder] = useState("");
   const [newFolderName, setNewFolderName] = useState("");
   const [uploadMode, setUploadMode] = useState<"existing" | "new">("existing");
@@ -707,7 +723,13 @@ export function DocumentUploadDialog({
           title="Document Scanner"
           description="Position your document within the A4 frame to scan."
           defaultOrientation="portrait"
-          onCapture={(file) => setFiles((prev) => [...prev, file])}
+          onCapture={(file) => {
+            setFiles((prev) => [...prev, file]);
+            setStagedUploadFiles((prev) => [
+              ...prev,
+              { file, customName: file.name, tags: [], previewUrl: URL.createObjectURL(file) }
+            ]);
+          }}
         />
 
         <div className="flex-1 overflow-y-auto p-6 pt-4 space-y-4">
@@ -830,7 +852,12 @@ export function DocumentUploadDialog({
                     onChange={(e) => {
                       const newFiles = Array.from(e.target.files || []);
                       setFiles(newFiles);
-                      setStagedUploadFiles(newFiles.map(f => ({ file: f, customName: f.name, tags: [] })));
+                      setStagedUploadFiles(newFiles.map(f => ({ 
+                        file: f, 
+                        customName: f.name, 
+                        tags: [], 
+                        previewUrl: URL.createObjectURL(f) 
+                      })));
                     }}
                     className="text-xs"
                   />
@@ -842,91 +869,220 @@ export function DocumentUploadDialog({
                       <p className="font-semibold text-foreground">
                         Files Staged for Upload ({stagedUploadFiles.length}):
                       </p>
-                      <span className="text-[10px] text-muted-foreground">Rename or tag below</span>
+                      <span className="text-[10px] text-muted-foreground">Preview, rename, or tag below</span>
                     </div>
 
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                      {stagedUploadFiles.map((staged, idx) => (
-                        <div key={idx} className="p-2 rounded border bg-card space-y-1.5 shadow-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                              <FileText className="h-3.5 w-3.5 text-primary shrink-0" />
-                              <Input
-                                value={staged.customName}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setStagedUploadFiles(prev => prev.map((s, i) => i === idx ? { ...s, customName: val } : s));
-                                }}
-                                placeholder="File name"
-                                className="h-6 text-xs"
-                              />
-                            </div>
-                            <span className="text-[10px] text-muted-foreground shrink-0">
-                              {(staged.file.size / 1024).toFixed(0)} KB
-                            </span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-5 w-5 text-destructive hover:bg-destructive/10 shrink-0"
-                              onClick={() => {
-                                setFiles(prev => prev.filter((_, i) => i !== idx));
-                                setStagedUploadFiles(prev => prev.filter((_, i) => i !== idx));
-                              }}
-                            >
-                              <X className="h-3 w-3" />
-                            </Button>
-                          </div>
+                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                      {stagedUploadFiles.map((staged, idx) => {
+                        const currentTagType = stagedTagTypes[idx] || "Document";
+                        const currentCustomType = stagedCustomTagTypes[idx] || "";
+                        const currentInput = stagedTagInputs[idx] || "";
 
-                          {/* Quick tag selector chips */}
-                          <div className="flex flex-wrap items-center gap-1 pl-5">
-                            <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
-                              <Tag className="h-2 w-2" /> Tags:
-                            </span>
-                            {staged.tags.map((t) => (
-                              <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1 h-3.5 gap-0.5">
-                                #{t}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setStagedUploadFiles(prev => prev.map((s, i) => 
-                                      i === idx ? { ...s, tags: s.tags.filter(tag => tag !== t) } : s
-                                    ));
+                        const handleAddStagedTag = () => {
+                          const effectiveType = currentTagType === "Custom" ? currentCustomType.trim() : currentTagType;
+                          const formatted = formatTag(currentInput, effectiveType);
+                          if (formatted && !staged.tags.includes(formatted)) {
+                            setStagedUploadFiles(prev => prev.map((s, i) => 
+                              i === idx ? { ...s, tags: [...s.tags, formatted] } : s
+                            ));
+                            setStagedTagInputs(prev => ({ ...prev, [idx]: "" }));
+                          }
+                        };
+
+                        return (
+                          <div key={idx} className="p-2.5 rounded-lg border bg-card space-y-2 shadow-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              {/* Thumbnail with click to preview */}
+                              <div
+                                className="relative cursor-pointer group shrink-0"
+                                onClick={() => handlePreviewStagedFile(staged)}
+                                title="Click to preview file"
+                              >
+                                {staged.file.type.startsWith("image/") && staged.previewUrl ? (
+                                  <div className="relative h-9 w-9 rounded border overflow-hidden bg-muted">
+                                    <img
+                                      src={staged.previewUrl}
+                                      alt={staged.customName}
+                                      className="h-full w-full object-cover group-hover:opacity-80 transition"
+                                    />
+                                    <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                      <Eye className="h-3 w-3 text-white" />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="h-9 w-9 rounded bg-muted/60 border flex items-center justify-center text-primary group-hover:bg-primary/10 transition">
+                                    <FileText className="h-4 w-4" />
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Custom Name */}
+                              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                <Input
+                                  value={staged.customName}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setStagedUploadFiles(prev => prev.map((s, i) => i === idx ? { ...s, customName: val } : s));
                                   }}
-                                  className="hover:text-destructive"
-                                >
-                                  <X className="h-2 w-2" />
-                                </button>
-                              </Badge>
-                            ))}
-                            {DEFAULT_FILE_TAGS.slice(0, 5).map((preset) => {
-                              const isSelected = staged.tags.includes(preset);
-                              return (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  onClick={() => {
-                                    setStagedUploadFiles(prev => prev.map((s, i) => {
-                                      if (i !== idx) return s;
-                                      const newTags = isSelected
-                                        ? s.tags.filter(tag => tag !== preset)
-                                        : [...s.tags, preset];
-                                      return { ...s, tags: newTags };
-                                    }));
-                                  }}
-                                  className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
-                                    isSelected
-                                      ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                      : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
-                                  }`}
-                                >
-                                  {isSelected ? `✓ ${preset}` : `+ ${preset}`}
-                                </button>
-                              );
-                            })}
+                                  placeholder="File name"
+                                  className="h-7 text-xs"
+                                />
+                              </div>
+
+                              <span className="text-[10px] text-muted-foreground shrink-0 hidden sm:inline">
+                                {(staged.file.size / 1024).toFixed(0)} KB
+                              </span>
+
+                              {/* Preview Button */}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1 shrink-0"
+                                onClick={() => handlePreviewStagedFile(staged)}
+                              >
+                                <Eye className="h-3 w-3 text-primary" />
+                                <span className="hidden sm:inline">Preview</span>
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-6 w-6 text-destructive hover:bg-destructive/10 shrink-0"
+                                onClick={() => {
+                                  setFiles(prev => prev.filter((_, i) => i !== idx));
+                                  setStagedUploadFiles(prev => prev.filter((_, i) => i !== idx));
+                                }}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+
+                            {/* Tags section */}
+                            <div className="space-y-1.5 pl-1 sm:pl-11 pt-1 border-t border-border/50">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[9.5px] text-muted-foreground mr-0.5 flex items-center gap-0.5">
+                                  <Tag className="h-2 w-2" /> Tags:
+                                </span>
+                                {staged.tags.length === 0 ? (
+                                  <span className="text-[9.5px] text-muted-foreground italic">None added</span>
+                                ) : (
+                                  staged.tags.map((t) => {
+                                    const parsed = parseTag(t);
+                                    return (
+                                      <Badge key={t} variant="secondary" className="text-[9.5px] py-0 px-1.5 h-4 gap-1 font-normal">
+                                        {parsed.type ? (
+                                          <>
+                                            <span className="font-semibold text-primary">{parsed.type}:</span>
+                                            <span>{parsed.name}</span>
+                                          </>
+                                        ) : (
+                                          <span>#{parsed.name}</span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setStagedUploadFiles(prev => prev.map((s, i) => 
+                                              i === idx ? { ...s, tags: s.tags.filter(tag => tag !== t) } : s
+                                            ));
+                                          }}
+                                          className="hover:text-destructive"
+                                        >
+                                          <X className="h-2 w-2" />
+                                        </button>
+                                      </Badge>
+                                    );
+                                  })
+                                )}
+                              </div>
+
+                              {/* Preset tags */}
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {DEFAULT_FILE_TAGS.slice(0, 5).map((preset) => {
+                                  const isSelected = staged.tags.includes(preset);
+                                  return (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => {
+                                        setStagedUploadFiles(prev => prev.map((s, i) => {
+                                          if (i !== idx) return s;
+                                          const newTags = isSelected
+                                            ? s.tags.filter(tag => tag !== preset)
+                                            : [...s.tags, preset];
+                                          return { ...s, tags: newTags };
+                                        }));
+                                      }}
+                                      className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
+                                        isSelected
+                                          ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                          : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                      }`}
+                                    >
+                                      {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Tag Type + Custom Name Input */}
+                              <div className="pt-0.5">
+                                <div className="flex flex-col sm:flex-row gap-1 items-stretch sm:items-center">
+                                  <div className="w-full sm:w-28 shrink-0">
+                                    <Select 
+                                      value={currentTagType} 
+                                      onValueChange={(val) => setStagedTagTypes(prev => ({ ...prev, [idx]: val }))}
+                                    >
+                                      <SelectTrigger className="h-6 text-[10.5px]">
+                                        <SelectValue placeholder="Tag Type" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {DEFAULT_TAG_TYPES.map((type) => (
+                                          <SelectItem key={type} value={type} className="text-xs">
+                                            {type}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                  {currentTagType === "Custom" && (
+                                    <Input
+                                      value={currentCustomType}
+                                      onChange={(e) => setStagedCustomTagTypes(prev => ({ ...prev, [idx]: e.target.value }))}
+                                      placeholder="Custom type..."
+                                      className="h-6 text-[11px] w-full sm:w-24 shrink-0"
+                                    />
+                                  )}
+                                  <div className="flex items-center gap-1 flex-1">
+                                    <Input
+                                      value={currentInput}
+                                      onChange={(e) => setStagedTagInputs(prev => ({ ...prev, [idx]: e.target.value }))}
+                                      placeholder="Tag name (any name you want)..."
+                                      className="h-6 text-[11px] flex-1"
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          handleAddStagedTag();
+                                        }
+                                      }}
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-6 px-2 text-xs"
+                                      onClick={handleAddStagedTag}
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

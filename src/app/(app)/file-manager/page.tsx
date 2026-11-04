@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle, Tag, Plus, Check } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle, Tag, Plus, Check, Eye } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -17,7 +17,7 @@ import { useToast } from '@/hooks/use-toast';
 import { FileItem, DocumentReference, FileManagerTab, FileMetadataRecord } from '@/lib/types';
 import { formatBytes } from '@/lib/utils';
 import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl, renameItem, moveItem, copyItem, listAllFolderPaths } from '@/lib/firebase-storage';
-import { DEFAULT_FILE_TAGS, getFileMetadataMap, getAllOrganizationTags, updateFileTags, saveFileMetadata } from '@/lib/file-metadata-service';
+import { DEFAULT_FILE_TAGS, DEFAULT_TAG_TYPES, parseTag, formatTag, getFileMetadataMap, getAllOrganizationTags, updateFileTags, saveFileMetadata } from '@/lib/file-metadata-service';
 import FileIcon from '@/components/file-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
@@ -98,13 +98,21 @@ export default function FileManagerPage() {
     const [createFolderName, setCreateFolderName] = useState('');
     const [createFolderTags, setCreateFolderTags] = useState<string[]>([]);
     const [createFolderTagInput, setCreateFolderTagInput] = useState('');
+    const [createFolderTagType, setCreateFolderTagType] = useState('Document');
+    const [createFolderCustomTagType, setCreateFolderCustomTagType] = useState('');
 
-    // Pre-upload renaming and tagging state
-    const [stagedFiles, setStagedFiles] = useState<{ id: string; file: File; customName: string; tags: string[] }[]>([]);
+    // Pre-upload renaming, tagging, and preview state
+    const [stagedFiles, setStagedFiles] = useState<{ id: string; file: File; customName: string; tags: string[]; previewUrl?: string }[]>([]);
     const [uploadFiles, setUploadFiles] = useState<File[]>([]);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
+    const [stagedPreviewFile, setStagedPreviewFile] = useState<{ file: File; name: string; url: string; type: string; size: number } | null>(null);
+
+    // Staged files tag input state
+    const [stagedTagTypes, setStagedTagTypes] = useState<Record<string, string>>({});
+    const [stagedCustomTagTypes, setStagedCustomTagTypes] = useState<Record<string, string>>({});
+    const [stagedTagInputs, setStagedTagInputs] = useState<Record<string, string>>({});
 
     // Tags & Filtering state
     const [metadataMap, setMetadataMap] = useState<Record<string, FileMetadataRecord>>({});
@@ -115,6 +123,8 @@ export default function FileManagerPage() {
     const [itemToManageTags, setItemToManageTags] = useState<FileItem | null>(null);
     const [editingTags, setEditingTags] = useState<string[]>([]);
     const [editingTagInput, setEditingTagInput] = useState('');
+    const [editingTagType, setEditingTagType] = useState('Document');
+    const [editingCustomTagType, setEditingCustomTagType] = useState('');
     const [isSavingTags, setIsSavingTags] = useState(false);
 
     const [selectedItems, setSelectedItems] = useState(new Set<string>());
@@ -286,9 +296,21 @@ export default function FileManagerPage() {
             file: f,
             customName: f.name,
             tags: [] as string[],
+            previewUrl: URL.createObjectURL(f),
         }));
         setStagedFiles(prev => [...prev, ...newStaged]);
         setUploadFiles(prev => [...prev, ...newFiles]);
+    };
+
+    const handlePreviewStagedFile = (staged: { file: File; customName: string; previewUrl?: string }) => {
+        const url = staged.previewUrl || URL.createObjectURL(staged.file);
+        setStagedPreviewFile({
+            file: staged.file,
+            name: staged.customName || staged.file.name,
+            url,
+            type: staged.file.type || 'application/octet-stream',
+            size: staged.file.size,
+        });
     };
 
     const handleUploadFiles = async () => {
@@ -862,15 +884,25 @@ export default function FileManagerPage() {
                                                         </div>
                                                         {item.tags && item.tags.length > 0 && (
                                                             <div className="flex flex-wrap gap-1 mt-1 pl-6">
-                                                                {item.tags.map((tag) => (
-                                                                    <Badge
-                                                                        key={tag}
-                                                                        variant="outline"
-                                                                        className="text-[10px] py-0 px-1.5 h-4 bg-muted/60 text-slate-700 dark:text-slate-300 border-border/80"
-                                                                    >
-                                                                        #{tag}
-                                                                    </Badge>
-                                                                ))}
+                                                                {item.tags.map((tag) => {
+                                                                    const parsed = parseTag(tag);
+                                                                    return (
+                                                                        <Badge
+                                                                            key={tag}
+                                                                            variant="outline"
+                                                                            className="text-[10px] py-0 px-1.5 h-4 bg-muted/60 text-slate-700 dark:text-slate-300 border-border/80 gap-1 font-normal"
+                                                                        >
+                                                                            {parsed.type ? (
+                                                                                <>
+                                                                                    <span className="font-semibold text-primary">{parsed.type}:</span>
+                                                                                    <span>{parsed.name}</span>
+                                                                                </>
+                                                                            ) : (
+                                                                                <span>#{parsed.name}</span>
+                                                                            )}
+                                                                        </Badge>
+                                                                    );
+                                                                })}
                                                             </div>
                                                         )}
                                                     </TableCell>
@@ -980,18 +1012,28 @@ export default function FileManagerPage() {
                             </Label>
                             {createFolderTags.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
-                                    {createFolderTags.map((tag) => (
-                                        <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
-                                            #{tag}
-                                            <button
-                                                type="button"
-                                                onClick={() => setCreateFolderTags(prev => prev.filter(t => t !== tag))}
-                                                className="hover:text-destructive"
-                                            >
-                                                <X className="h-3 w-3" />
-                                            </button>
-                                        </Badge>
-                                    ))}
+                                    {createFolderTags.map((tag) => {
+                                        const parsed = parseTag(tag);
+                                        return (
+                                            <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5 font-normal">
+                                                {parsed.type ? (
+                                                    <>
+                                                        <span className="font-semibold text-primary">{parsed.type}:</span>
+                                                        <span>{parsed.name}</span>
+                                                    </>
+                                                ) : (
+                                                    <span>#{parsed.name}</span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCreateFolderTags(prev => prev.filter(t => t !== tag))}
+                                                    className="hover:text-destructive"
+                                                >
+                                                    <X className="h-3 w-3" />
+                                                </button>
+                                            </Badge>
+                                        );
+                                    })}
                                 </div>
                             )}
 
@@ -1022,39 +1064,70 @@ export default function FileManagerPage() {
                                 })}
                             </div>
 
-                            {/* Custom Tag Input */}
-                            <div className="flex items-center gap-2 pt-1">
-                                <Input
-                                    value={createFolderTagInput}
-                                    onChange={(e) => setCreateFolderTagInput(e.target.value)}
-                                    placeholder="Add tag and press Enter..."
-                                    className="h-8 text-xs"
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            const tagClean = createFolderTagInput.trim().replace(/^#/, '');
-                                            if (tagClean && !createFolderTags.includes(tagClean)) {
-                                                setCreateFolderTags(prev => [...prev, tagClean]);
-                                                setCreateFolderTagInput('');
-                                            }
-                                        }
-                                    }}
-                                />
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 px-2.5 text-xs"
-                                    onClick={() => {
-                                        const tagClean = createFolderTagInput.trim().replace(/^#/, '');
-                                        if (tagClean && !createFolderTags.includes(tagClean)) {
-                                            setCreateFolderTags(prev => [...prev, tagClean]);
-                                            setCreateFolderTagInput('');
-                                        }
-                                    }}
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                </Button>
+                            {/* Tag Type + Custom Tag Input */}
+                            <div className="space-y-1.5 pt-1">
+                                <Label className="text-[11px] font-medium text-muted-foreground">Add Custom Tag with Type</Label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    <div className="col-span-1">
+                                        <Select value={createFolderTagType} onValueChange={setCreateFolderTagType}>
+                                            <SelectTrigger className="h-8 text-xs">
+                                                <SelectValue placeholder="Tag Type" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {DEFAULT_TAG_TYPES.map((type) => (
+                                                    <SelectItem key={type} value={type} className="text-xs">
+                                                        {type}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className={createFolderTagType === 'Custom' ? 'col-span-2 space-y-1.5' : 'col-span-2'}>
+                                        {createFolderTagType === 'Custom' && (
+                                            <Input
+                                                value={createFolderCustomTagType}
+                                                onChange={(e) => setCreateFolderCustomTagType(e.target.value)}
+                                                placeholder="Custom type (e.g. Equipment)..."
+                                                className="h-8 text-xs mb-1"
+                                            />
+                                        )}
+                                        <div className="flex items-center gap-1.5">
+                                            <Input
+                                                value={createFolderTagInput}
+                                                onChange={(e) => setCreateFolderTagInput(e.target.value)}
+                                                placeholder="Tag name (any name you want)..."
+                                                className="h-8 text-xs flex-1"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        const effectiveType = createFolderTagType === 'Custom' ? createFolderCustomTagType.trim() : createFolderTagType;
+                                                        const formatted = formatTag(createFolderTagInput, effectiveType);
+                                                        if (formatted && !createFolderTags.includes(formatted)) {
+                                                            setCreateFolderTags(prev => [...prev, formatted]);
+                                                            setCreateFolderTagInput('');
+                                                        }
+                                                    }
+                                                }}
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 px-2.5 text-xs"
+                                                onClick={() => {
+                                                    const effectiveType = createFolderTagType === 'Custom' ? createFolderCustomTagType.trim() : createFolderTagType;
+                                                    const formatted = formatTag(createFolderTagInput, effectiveType);
+                                                    if (formatted && !createFolderTags.includes(formatted)) {
+                                                        setCreateFolderTags(prev => [...prev, formatted]);
+                                                        setCreateFolderTagInput('');
+                                                    }
+                                                }}
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1119,94 +1192,219 @@ export default function FileManagerPage() {
                                     </span>
                                 </div>
 
-                                <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                                    {stagedFiles.map((staged, idx) => (
-                                        <div key={staged.id} className="p-2.5 rounded-md border bg-card space-y-2 shadow-xs">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                                    <FileText className="h-4 w-4 text-primary shrink-0" />
-                                                    <Input
-                                                        value={staged.customName}
-                                                        onChange={(e) => {
-                                                            const newName = e.target.value;
-                                                            setStagedFiles(prev => prev.map((f, i) => i === idx ? { ...f, customName: newName } : f));
-                                                        }}
-                                                        placeholder="File name"
-                                                        className="h-7 text-xs font-medium"
-                                                    />
-                                                </div>
-                                                <span className="text-[10px] text-muted-foreground shrink-0">
-                                                    {(staged.file.size / 1024).toFixed(0)} KB
-                                                </span>
-                                                <Button 
-                                                    type="button" 
-                                                    variant="ghost" 
-                                                    size="icon" 
-                                                    className="h-6 w-6 text-destructive hover:bg-destructive/10 shrink-0" 
-                                                    onClick={() => {
-                                                        setStagedFiles(prev => prev.filter((_, i) => i !== idx));
-                                                        setUploadFiles(prev => prev.filter((_, i) => i !== idx));
-                                                    }}
-                                                >
-                                                    <X className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </div>
+                                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                                    {stagedFiles.map((staged, idx) => {
+                                        const currentTagType = stagedTagTypes[staged.id] || 'Document';
+                                        const currentCustomType = stagedCustomTagTypes[staged.id] || '';
+                                        const currentInput = stagedTagInputs[staged.id] || '';
 
-                                            {/* Tag selector chips for this staged file */}
-                                            <div className="space-y-1 pl-5">
-                                                <div className="flex flex-wrap items-center gap-1">
-                                                    <span className="text-[10px] text-muted-foreground mr-1 flex items-center gap-0.5">
-                                                        <Tag className="h-2.5 w-2.5" /> Tags:
+                                        const handleAddStagedTag = () => {
+                                            const effectiveType = currentTagType === 'Custom' ? currentCustomType.trim() : currentTagType;
+                                            const formatted = formatTag(currentInput, effectiveType);
+                                            if (formatted && !staged.tags.includes(formatted)) {
+                                                setStagedFiles(prev => prev.map((f, i) =>
+                                                    i === idx ? { ...f, tags: [...f.tags, formatted] } : f
+                                                ));
+                                                setStagedTagInputs(prev => ({ ...prev, [staged.id]: '' }));
+                                            }
+                                        };
+
+                                        return (
+                                            <div key={staged.id} className="p-3 rounded-lg border bg-card space-y-2.5 shadow-xs">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    {/* Thumbnail or Icon with Preview Click */}
+                                                    <div 
+                                                        className="relative cursor-pointer group shrink-0" 
+                                                        onClick={() => handlePreviewStagedFile(staged)}
+                                                        title="Click to preview file"
+                                                    >
+                                                        {staged.file.type.startsWith('image/') && staged.previewUrl ? (
+                                                            <div className="relative h-10 w-10 rounded border overflow-hidden bg-muted">
+                                                                <img
+                                                                    src={staged.previewUrl}
+                                                                    alt={staged.customName}
+                                                                    className="h-full w-full object-cover group-hover:opacity-80 transition"
+                                                                />
+                                                                <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                                                    <Eye className="h-3.5 w-3.5 text-white" />
+                                                                </div>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="h-10 w-10 rounded bg-muted/60 border flex items-center justify-center text-primary group-hover:bg-primary/10 transition">
+                                                                <FileText className="h-5 w-5" />
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {/* File Name Input */}
+                                                    <div className="flex-1 min-w-0">
+                                                        <Input
+                                                            value={staged.customName}
+                                                            onChange={(e) => {
+                                                                const newName = e.target.value;
+                                                                setStagedFiles(prev => prev.map((f, i) => i === idx ? { ...f, customName: newName } : f));
+                                                            }}
+                                                            placeholder="File name"
+                                                            className="h-8 text-xs font-medium"
+                                                        />
+                                                    </div>
+
+                                                    <span className="text-[10px] text-muted-foreground shrink-0 hidden sm:inline">
+                                                        {(staged.file.size / 1024).toFixed(0)} KB
                                                     </span>
-                                                    {staged.tags.map((t) => (
-                                                        <Badge key={t} variant="secondary" className="text-[10px] py-0 px-1.5 h-4 gap-1">
-                                                            #{t}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setStagedFiles(prev => prev.map((f, i) => 
-                                                                        i === idx ? { ...f, tags: f.tags.filter(tag => tag !== t) } : f
-                                                                    ));
-                                                                }}
-                                                                className="hover:text-destructive"
-                                                            >
-                                                                <X className="h-2.5 w-2.5" />
-                                                            </button>
-                                                        </Badge>
-                                                    ))}
+
+                                                    {/* Preview Button */}
+                                                    <Button 
+                                                        type="button" 
+                                                        variant="outline" 
+                                                        size="sm" 
+                                                        className="h-8 px-2 text-xs gap-1 shrink-0" 
+                                                        onClick={() => handlePreviewStagedFile(staged)}
+                                                    >
+                                                        <Eye className="h-3.5 w-3.5 text-primary" />
+                                                        <span className="hidden sm:inline">Preview</span>
+                                                    </Button>
+
+                                                    {/* Remove Button */}
+                                                    <Button 
+                                                        type="button" 
+                                                        variant="ghost" 
+                                                        size="icon" 
+                                                        className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0" 
+                                                        onClick={() => {
+                                                            setStagedFiles(prev => prev.filter((_, i) => i !== idx));
+                                                            setUploadFiles(prev => prev.filter((_, i) => i !== idx));
+                                                        }}
+                                                    >
+                                                        <X className="h-4 w-4" />
+                                                    </Button>
                                                 </div>
 
-                                                {/* Preset tag pills for quick assignment */}
-                                                <div className="flex flex-wrap gap-1 pt-0.5">
-                                                    {orgTags.slice(0, 6).map((preset) => {
-                                                        const isSelected = staged.tags.includes(preset);
-                                                        return (
-                                                            <button
-                                                                key={preset}
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setStagedFiles(prev => prev.map((f, i) => {
-                                                                        if (i !== idx) return f;
-                                                                        const newTags = isSelected 
-                                                                            ? f.tags.filter(tag => tag !== preset) 
-                                                                            : [...f.tags, preset];
-                                                                        return { ...f, tags: newTags };
-                                                                    }));
-                                                                }}
-                                                                className={`text-[9.5px] px-1.5 py-0.5 rounded border transition-colors ${
-                                                                    isSelected
-                                                                        ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                                                        : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
-                                                                }`}
-                                                            >
-                                                                {isSelected ? `✓ ${preset}` : `+ ${preset}`}
-                                                            </button>
-                                                        );
-                                                    })}
+                                                {/* Tags Section */}
+                                                <div className="space-y-1.5 pl-1 sm:pl-12 pt-1 border-t border-border/50">
+                                                    {/* Assigned Tags Badges */}
+                                                    <div className="flex flex-wrap items-center gap-1">
+                                                        <span className="text-[10px] text-muted-foreground mr-1 flex items-center gap-0.5">
+                                                            <Tag className="h-2.5 w-2.5" /> Tags:
+                                                        </span>
+                                                        {staged.tags.length === 0 ? (
+                                                            <span className="text-[10px] text-muted-foreground italic">None added</span>
+                                                        ) : (
+                                                            staged.tags.map((t) => {
+                                                                const parsed = parseTag(t);
+                                                                return (
+                                                                    <Badge key={t} variant="secondary" className="text-[10px] py-0 px-1.5 h-4 gap-1 font-normal">
+                                                                        {parsed.type ? (
+                                                                            <>
+                                                                                <span className="font-semibold text-primary">{parsed.type}:</span>
+                                                                                <span>{parsed.name}</span>
+                                                                            </>
+                                                                        ) : (
+                                                                            <span>#{parsed.name}</span>
+                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setStagedFiles(prev => prev.map((f, i) => 
+                                                                                    i === idx ? { ...f, tags: f.tags.filter(tag => tag !== t) } : f
+                                                                                ));
+                                                                            }}
+                                                                            className="hover:text-destructive"
+                                                                        >
+                                                                            <X className="h-2.5 w-2.5" />
+                                                                        </button>
+                                                                    </Badge>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </div>
+
+                                                    {/* Preset Tag Suggestions */}
+                                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                                        {orgTags.slice(0, 6).map((preset) => {
+                                                            const isSelected = staged.tags.includes(preset);
+                                                            return (
+                                                                <button
+                                                                    key={preset}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setStagedFiles(prev => prev.map((f, i) => {
+                                                                            if (i !== idx) return f;
+                                                                            const newTags = isSelected 
+                                                                                ? f.tags.filter(tag => tag !== preset) 
+                                                                                : [...f.tags, preset];
+                                                                            return { ...f, tags: newTags };
+                                                                        }));
+                                                                    }}
+                                                                    className={`text-[9.5px] px-1.5 py-0.5 rounded border transition-colors ${
+                                                                        isSelected
+                                                                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                                                            : 'bg-muted/40 hover:bg-muted text-muted-foreground border-transparent'
+                                                                    }`}
+                                                                >
+                                                                    {isSelected ? `✓ ${preset}` : `+ ${preset}`}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    {/* Tag Type Selector + Custom Name Input */}
+                                                    <div className="pt-1">
+                                                        <div className="flex flex-col sm:flex-row gap-1.5 items-stretch sm:items-center">
+                                                            <div className="w-full sm:w-32 shrink-0">
+                                                                <Select 
+                                                                    value={currentTagType} 
+                                                                    onValueChange={(val) => setStagedTagTypes(prev => ({ ...prev, [staged.id]: val }))}
+                                                                >
+                                                                    <SelectTrigger className="h-7 text-[11px]">
+                                                                        <SelectValue placeholder="Tag Type" />
+                                                                    </SelectTrigger>
+                                                                    <SelectContent>
+                                                                        {DEFAULT_TAG_TYPES.map((type) => (
+                                                                            <SelectItem key={type} value={type} className="text-xs">
+                                                                                {type}
+                                                                            </SelectItem>
+                                                                        ))}
+                                                                    </SelectContent>
+                                                                </Select>
+                                                            </div>
+                                                            {currentTagType === 'Custom' && (
+                                                                <Input
+                                                                    value={currentCustomType}
+                                                                    onChange={(e) => setStagedCustomTagTypes(prev => ({ ...prev, [staged.id]: e.target.value }))}
+                                                                    placeholder="Custom type..."
+                                                                    className="h-7 text-xs w-full sm:w-28 shrink-0"
+                                                                />
+                                                            )}
+                                                            <div className="flex items-center gap-1 flex-1">
+                                                                <Input
+                                                                    value={currentInput}
+                                                                    onChange={(e) => setStagedTagInputs(prev => ({ ...prev, [staged.id]: e.target.value }))}
+                                                                    placeholder="Tag name (any name you want)..."
+                                                                    className="h-7 text-xs flex-1"
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter') {
+                                                                            e.preventDefault();
+                                                                            handleAddStagedTag();
+                                                                        }
+                                                                    }}
+                                                                />
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    className="h-7 px-2 text-xs"
+                                                                    onClick={handleAddStagedTag}
+                                                                >
+                                                                    <Plus className="h-3 w-3" />
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             </div>
                         )}
@@ -1241,6 +1439,57 @@ export default function FileManagerPage() {
                             </DialogHeader>
                             <div className="mt-4 flex-1 overflow-auto"><PreviewContent fileUrl={previewFile.url} fileType={previewFile.item.metadata.contentType || ''} /></div>
                             <DialogFooter className="mt-4 flex-shrink-0"><Button onClick={() => handleDownload(previewFile.item)}><Download className="mr-2 h-4 w-4" />Download</Button><Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, preview: false })}>Close</Button></DialogFooter>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Pre-Upload Staged File Preview Dialog */}
+            <Dialog open={Boolean(stagedPreviewFile)} onOpenChange={(open) => { if (!open) setStagedPreviewFile(null); }}>
+                <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] flex flex-col p-4 sm:p-6">
+                    {stagedPreviewFile && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle className="flex items-center gap-2 text-base truncate">
+                                    <Eye className="h-4 w-4 text-primary shrink-0" />
+                                    <span>Pre-Upload Preview: {stagedPreviewFile.name}</span>
+                                </DialogTitle>
+                                <DialogDescription className="text-xs">
+                                    {stagedPreviewFile.type} &middot; {formatBytes(stagedPreviewFile.size)} &middot; Ready to upload
+                                </DialogDescription>
+                            </DialogHeader>
+                            <div className="flex-1 overflow-auto my-3 p-2 bg-muted/20 rounded-md border flex items-center justify-center min-h-[300px]">
+                                {stagedPreviewFile.type.startsWith('image/') ? (
+                                    <img 
+                                        src={stagedPreviewFile.url} 
+                                        alt={stagedPreviewFile.name} 
+                                        className="max-h-[65vh] max-w-full object-contain rounded"
+                                    />
+                                ) : stagedPreviewFile.type === 'application/pdf' ? (
+                                    <iframe 
+                                        src={stagedPreviewFile.url} 
+                                        title={stagedPreviewFile.name} 
+                                        className="w-full h-[65vh] rounded border-0"
+                                    />
+                                ) : (
+                                    <div className="text-center py-10 space-y-3">
+                                        <FileText className="h-16 w-16 mx-auto text-muted-foreground/60" />
+                                        <p className="text-sm font-medium">{stagedPreviewFile.name}</p>
+                                        <p className="text-xs text-muted-foreground">Standard preview not supported directly in-browser for this file type.</p>
+                                        <Button asChild variant="outline" size="sm">
+                                            <a href={stagedPreviewFile.url} target="_blank" rel="noreferrer">
+                                                <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                                                Open in Tab
+                                            </a>
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                            <DialogFooter>
+                                <Button variant="outline" size="sm" onClick={() => setStagedPreviewFile(null)}>
+                                    Close Preview
+                                </Button>
+                            </DialogFooter>
                         </>
                     )}
                 </DialogContent>
@@ -1377,18 +1626,28 @@ export default function FileManagerPage() {
                                 <p className="text-xs text-muted-foreground italic">No tags assigned yet.</p>
                             ) : (
                                 <div className="flex flex-wrap gap-1.5 p-2 rounded border bg-muted/30">
-                                    {editingTags.map((tag) => (
-                                        <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5">
-                                            #{tag}
-                                            <button
-                                                type="button"
-                                                onClick={() => setEditingTags(prev => prev.filter(t => t !== tag))}
-                                                className="hover:text-destructive"
-                                            >
-                                                <X className="h-3 w-3" />
-                                            </button>
-                                        </Badge>
-                                    ))}
+                                    {editingTags.map((tag) => {
+                                        const parsed = parseTag(tag);
+                                        return (
+                                            <Badge key={tag} variant="secondary" className="gap-1 text-xs py-0.5 font-normal">
+                                                {parsed.type ? (
+                                                    <>
+                                                        <span className="font-semibold text-primary">{parsed.type}:</span>
+                                                        <span>{parsed.name}</span>
+                                                    </>
+                                                ) : (
+                                                    <span>#{parsed.name}</span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditingTags(prev => prev.filter(t => t !== tag))}
+                                                    className="hover:text-destructive"
+                                                >
+                                                    <X className="h-3 w-3" />
+                                                </button>
+                                            </Badge>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
@@ -1423,41 +1682,70 @@ export default function FileManagerPage() {
                             </div>
                         </div>
 
-                        {/* Add Custom Tag */}
+                        {/* Add Custom Tag with Type */}
                         <div className="space-y-1.5">
-                            <Label htmlFor="custom-tag-input" className="text-xs font-medium">Add Custom Tag</Label>
-                            <div className="flex items-center gap-2">
-                                <Input
-                                    id="custom-tag-input"
-                                    value={editingTagInput}
-                                    onChange={(e) => setEditingTagInput(e.target.value)}
-                                    placeholder="Type tag name..."
-                                    className="h-8 text-xs"
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            const clean = editingTagInput.trim().replace(/^#/, '');
-                                            if (clean && !editingTags.includes(clean)) {
-                                                setEditingTags(prev => [...prev, clean]);
-                                                setEditingTagInput('');
-                                            }
-                                        }
-                                    }}
-                                />
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className="h-8 px-3 text-xs"
-                                    onClick={() => {
-                                        const clean = editingTagInput.trim().replace(/^#/, '');
-                                        if (clean && !editingTags.includes(clean)) {
-                                            setEditingTags(prev => [...prev, clean]);
-                                            setEditingTagInput('');
-                                        }
-                                    }}
-                                >
-                                    Add
-                                </Button>
+                            <Label className="text-xs font-medium">Add Tag with Type</Label>
+                            <div className="space-y-2">
+                                <div className="grid grid-cols-3 gap-2">
+                                    <div className="col-span-1">
+                                        <Select value={editingTagType} onValueChange={setEditingTagType}>
+                                            <SelectTrigger className="h-8 text-xs">
+                                                <SelectValue placeholder="Tag Type" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {DEFAULT_TAG_TYPES.map((type) => (
+                                                    <SelectItem key={type} value={type} className="text-xs">
+                                                        {type}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className={editingTagType === 'Custom' ? 'col-span-2 space-y-1.5' : 'col-span-2'}>
+                                        {editingTagType === 'Custom' && (
+                                            <Input
+                                                value={editingCustomTagType}
+                                                onChange={(e) => setEditingCustomTagType(e.target.value)}
+                                                placeholder="Custom type (e.g. Equipment)..."
+                                                className="h-8 text-xs mb-1"
+                                            />
+                                        )}
+                                        <div className="flex items-center gap-1.5">
+                                            <Input
+                                                value={editingTagInput}
+                                                onChange={(e) => setEditingTagInput(e.target.value)}
+                                                placeholder="Tag name (any name you want)..."
+                                                className="h-8 text-xs flex-1"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        const effectiveType = editingTagType === 'Custom' ? editingCustomTagType.trim() : editingTagType;
+                                                        const formatted = formatTag(editingTagInput, effectiveType);
+                                                        if (formatted && !editingTags.includes(formatted)) {
+                                                            setEditingTags(prev => [...prev, formatted]);
+                                                            setEditingTagInput('');
+                                                        }
+                                                    }
+                                                }}
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="h-8 px-3 text-xs"
+                                                onClick={() => {
+                                                    const effectiveType = editingTagType === 'Custom' ? editingCustomTagType.trim() : editingTagType;
+                                                    const formatted = formatTag(editingTagInput, effectiveType);
+                                                    if (formatted && !editingTags.includes(formatted)) {
+                                                        setEditingTags(prev => [...prev, formatted]);
+                                                        setEditingTagInput('');
+                                                    }
+                                                }}
+                                            >
+                                                Add
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
