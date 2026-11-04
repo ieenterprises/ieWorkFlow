@@ -516,6 +516,14 @@ export default function StockInAndStockOutPage() {
       });
       return;
     }
+    if (req.status !== "Approved") {
+      toast({
+        title: "Approval Required",
+        description: "This restock requisition is pending approval. It must be approved before warehouse intake can be completed.",
+        variant: "destructive",
+      });
+      return;
+    }
     setSelectedStockInReq(req);
     setStockInInvoiceFile(null);
     // Recipient defaults to the requester or loggedInUser, but is selectable from all users
@@ -659,6 +667,14 @@ export default function StockInAndStockOutPage() {
       toast({
         title: "Permission Denied",
         description: "Your role does not have permission to process Stock Out store issuances.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (req.status !== "Approved") {
+      toast({
+        title: "Approval Required",
+        description: "This requisition is pending approval. Store materials cannot be released until approved by management.",
         variant: "destructive",
       });
       return;
@@ -1390,24 +1406,40 @@ export default function StockInAndStockOutPage() {
                                   </span>
                                 )}
                               </div>
-                            ) : (
+                            ) : req.status === "Approved" ? (
                               <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 gap-1 text-[11px]">
                                 <PackagePlus className="w-3 h-3" /> Approved (Ready)
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[11px]">
+                                <Clock className="w-3 h-3 mr-1" /> Pending Approval
                               </Badge>
                             )}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {!isAlreadyStocked && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => handleOpenStockInDialog(req)}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
-                                  disabled={!canProcessStockMovement}
-                                  title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Stock In"}
-                                >
-                                  <Warehouse className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Stock In</span>
-                                </Button>
+                                req.status === "Approved" ? (
+                                  <Button
+                                    size="sm"
+                                    onClick={() => handleOpenStockInDialog(req)}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
+                                    disabled={!canProcessStockMovement}
+                                    title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Stock In"}
+                                  >
+                                    <Warehouse className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Stock In</span>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 text-xs gap-0 lg:gap-1.5 opacity-60 cursor-not-allowed text-muted-foreground border-dashed"
+                                    disabled
+                                    title="Awaiting Admin/Manager Approval before warehouse intake"
+                                  >
+                                    <Clock className="w-3.5 h-3.5 text-amber-600" /> <span className="hidden lg:inline">Awaiting Approval</span>
+                                  </Button>
+                                )
                               )}
                               <Button
                                 size="sm"
@@ -1635,22 +1667,34 @@ export default function StockInAndStockOutPage() {
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[11px]">
-                                <Clock className="w-3 h-3 mr-1" /> {req.status}
+                                <Clock className="w-3 h-3 mr-1" /> Pending Approval
                               </Badge>
                             )}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {!isCompleted && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => handleOpenIssuance(req)}
-                                  className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
-                                  disabled={!canProcessStockMovement}
-                                  title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Issue Items"}
-                                >
-                                  <HandHelping className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Issue Items</span>
-                                </Button>
+                                req.status === "Approved" ? (
+                                  <Button
+                                    size="sm"
+                                    onClick={() => handleOpenIssuance(req)}
+                                    className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs font-semibold gap-0 lg:gap-1.5 shadow-xs"
+                                    disabled={!canProcessStockMovement}
+                                    title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Issue Items"}
+                                  >
+                                    <HandHelping className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Issue Items</span>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 text-xs gap-0 lg:gap-1.5 opacity-60 cursor-not-allowed text-muted-foreground border-dashed"
+                                    disabled
+                                    title="Awaiting Admin/Manager Approval before warehouse release"
+                                  >
+                                    <Clock className="w-3.5 h-3.5 text-amber-600" /> <span className="hidden lg:inline">Awaiting Approval</span>
+                                  </Button>
+                                )
                               )}
                               {isCompleted && (
                                 <Button
