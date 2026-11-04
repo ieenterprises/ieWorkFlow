@@ -6812,18 +6812,7 @@ export function AccountantWorkflowDesk() {
                 <div className="flex justify-between items-center">
                   <Label>Requested Items</Label>
                   <div className="flex items-center gap-2">
-                    {expenseRequestAssociation === "FROM_STOCK" ? (
-                      <Button
-                        size="sm"
-                        variant="default"
-                        type="button"
-                        onClick={() => setIsInventoryPosOpen(true)}
-                        className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
-                        title="Pick from POS"
-                      >
-                        <Store className="mr-0 lg:mr-1.5 h-4 w-4" /> <span className="hidden lg:inline">Pick (POS)</span>
-                      </Button>
-                    ) : expenseRequestAssociation === "FOR_STOCK" ? (
+                    {(expenseRequestAssociation === "FROM_STOCK" || expenseRequestAssociation === "FOR_STOCK") ? (
                       <>
                         <Button
                           size="sm"

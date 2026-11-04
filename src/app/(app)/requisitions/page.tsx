@@ -2600,12 +2600,7 @@ export default function RequisitionsPage() {
                    <div className="flex justify-between items-center">
                         <Label>Requested Items</Label>
                         <div className="flex items-center gap-2">
-                            {(editingRequisition.requestAssociation === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)) ? (
-                                <Button size="sm" variant="default" type="button" onClick={() => setIsInventoryPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
-                                    <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
-                                    <span className="hidden lg:inline">Pick (POS)</span>
-                                </Button>
-                            ) : (editingRequisition.requestAssociation === 'FOR_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)) ? (
+                            {(editingRequisition.requestAssociation === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition) || editingRequisition.requestAssociation === 'FOR_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)) ? (
                                 <>
                                     <Button size="sm" variant="default" type="button" onClick={() => setIsInventoryPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
                                         <Store className="h-4 w-4 mr-0 lg:mr-1.5" />

@@ -3599,12 +3599,7 @@ export default function InventoryPage() {
                     <div className="flex justify-between items-center">
                         <Label>Requested Items</Label>
                         <div className="flex items-center gap-2">
-                            {requisitionFormData.requestAssociation === 'FROM_STOCK' ? (
-                                <Button size="sm" variant="default" type="button" onClick={() => setIsReqPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
-                                    <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
-                                    <span className="hidden lg:inline">Pick (POS)</span>
-                                </Button>
-                            ) : requisitionFormData.requestAssociation === 'FOR_STOCK' ? (
+                            {(requisitionFormData.requestAssociation === 'FROM_STOCK' || requisitionFormData.requestAssociation === 'FOR_STOCK') ? (
                                 <>
                                     <Button size="sm" variant="default" type="button" onClick={() => setIsReqPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
                                         <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
