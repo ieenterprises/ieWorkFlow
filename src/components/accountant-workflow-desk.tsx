@@ -1916,12 +1916,18 @@ export function AccountantWorkflowDesk() {
     setExpenseToDisburse(exp);
     setDisbursalMethod(exp.payments?.[0]?.method || "Bank Transfer");
     setDisbursalDate(new Date().toISOString().split("T")[0]);
-    setDisbursalPostToLedger(true);
     setDisbursalPostToOps(true);
 
     const itemsCopy = (exp.items && exp.items.length > 0)
-      ? exp.items.map((it) => ({ ...it }))
-      : [];
+      ? exp.items.map((it) => ({ ...it, quantity: it.quantity || 1, price: it.price || 0 }))
+      : [
+          {
+            id: uid(),
+            name: exp.description?.replace(/\[.*?\]/g, "").trim() || "Requisition Item",
+            quantity: 1,
+            price: exp.totalCost || 0,
+          },
+        ];
     setDisbursalItems(itemsCopy);
 
     const calcTotal = itemsCopy.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
@@ -1973,28 +1979,12 @@ export function AccountantWorkflowDesk() {
       const updatedPayments = [...(expenseToDisburse.payments || []), newPayment];
 
       const appCurr = expenseToDisburse.currency || (expenseToDisburse.jobOrderId ? jobOrders.find((j) => j.id === expenseToDisburse.jobOrderId)?.currency : undefined) || currency || "NGN";
-      const appRate = expenseToDisburse.exchangeRate || (expenseToDisburse.jobOrderId ? jobOrders.find((j) => j.id === expenseToDisburse.jobOrderId)?.exchangeRate : undefined) || (exchangeRates && exchangeRates[appCurr]) || 1;
       const appSym = getCurrencySymbol(appCurr);
 
       const isForStock =
         expenseToDisburse.requestAssociation === "FOR_STOCK" ||
         expenseToDisburse.jobOrderId === "FOR_STOCK" ||
         Boolean(expenseToDisburse.isPurchaseForStock);
-
-      const isNonCurrentAssetApprove =
-        expenseToDisburse.requestAssociation === "NON_CURRENT_ASSET" ||
-        expenseToDisburse.expenditureType === "CAPEX" ||
-        expenseToDisburse.expenseCategoryId === "MANUAL_ASSET";
-
-      const hasLinkedJobApprove = Boolean(
-        !isNonCurrentAssetApprove &&
-          !isForStock &&
-          expenseToDisburse.jobOrderId &&
-          expenseToDisburse.jobOrderId !== "FROM_STOCK" &&
-          expenseToDisburse.jobOrderId !== "FOR_STOCK" &&
-          expenseToDisburse.jobOrderId !== "NON_CURRENT_ASSET" &&
-          expenseToDisburse.jobOrderId !== "GENERAL_EXPENSE"
-      );
 
       // Save update to Request
       await updateRequest(expenseToDisburse.id, sanitizeFirestoreData({
@@ -2007,25 +1997,6 @@ export function AccountantWorkflowDesk() {
         description: (expenseToDisburse.description?.replace("[APPROVED - AWAITING DISBURSAL]", isFullySettled ? "[FUNDS DISBURSED]" : "[PARTIALLY DISBURSED]") || "") +
           ` (Disbursed ${appSym}${enteredAmount.toLocaleString()} via ${disbursalMethod})`,
       }));
-
-      // Post to General Journal Ledger if toggled
-      if (!isNonCurrentAssetApprove && !isForStock && !hasLinkedJobApprove && disbursalPostToLedger) {
-        await addGeneralJournalLedgerEntry({
-          purchaseOrderNumber: expenseToDisburse.purchaseOrderNumber || `PO-${expenseToDisburse.id}`,
-          requestedById: expenseToDisburse.requestedById || loggedInUser?.id || "accountant",
-          date: new Date(disbursalDate).toISOString(),
-          status: "Approved",
-          paymentStatus: newPaymentStatus,
-          currency: appCurr,
-          exchangeRate: appRate,
-          payments: updatedPayments,
-          items: disbursalItems.length > 0 ? disbursalItems : (expenseToDisburse.items || []),
-          totalCost: enteredAmount,
-          description: `Disbursement (${isFullySettled ? "Full Settlement" : "Part Payment"}): ${expenseToDisburse.description}`,
-          expenseCategoryName: expenseToDisburse.expenseCategoryName || "Operating Expense",
-          manualEntryCategory: "operating",
-        });
-      }
 
       toast({
         title: isFullySettled ? "Funds Disbursed in Full!" : "Part Payment Disbursed!",
@@ -9799,56 +9770,146 @@ export function AccountantWorkflowDesk() {
                   )}
                 </div>
 
-                {/* Confirmed Pricing / Items Editor */}
-                <div className="space-y-1.5 border rounded-lg p-2.5 bg-background">
+                {/* Confirmed Market Pricing / Items Editor */}
+                <div className="space-y-2 border rounded-lg p-2.5 bg-background">
                   <div className="flex items-center justify-between font-semibold">
                     <span>Confirmed Market Pricing</span>
-                    <span className="text-[11px] text-muted-foreground">Adjust unit prices or total if sourced from market</span>
+                    <span className="text-[11px] text-muted-foreground">Adjust quantity, unit price, or total price</span>
                   </div>
 
                   {disbursalItems.length > 0 ? (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                      {disbursalItems.map((item, idx) => (
-                        <div key={item.id || idx} className="flex items-center gap-2 p-1.5 bg-muted/20 rounded border">
-                          <span className="flex-1 font-medium truncate">{item.name}</span>
-                          <span className="text-muted-foreground">x{item.quantity}</span>
-                          <div className="flex items-center gap-1 w-28">
-                            <span className="text-[10px] text-muted-foreground">{appSym}</span>
-                            <Input
-                              type="number"
-                              min="0"
-                              value={item.price ?? ""}
-                              onChange={(e) => {
-                                const val = Number(e.target.value) || 0;
-                                const updated = [...disbursalItems];
-                                updated[idx] = { ...updated[idx], price: val };
-                                setDisbursalItems(updated);
-                                const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-                                setDisbursalDirectTotal(newSum);
-                                setDisbursalAmount(newSum);
-                              }}
-                              className="h-7 text-xs font-mono"
-                              placeholder="Unit price"
-                            />
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                      {disbursalItems.map((item, idx) => {
+                        const itemQty = item.quantity || 1;
+                        const itemUnitPrice = item.price || 0;
+                        const itemTotal = itemQty * itemUnitPrice;
+
+                        return (
+                          <div key={item.id || idx} className="p-2 bg-muted/20 rounded-md border space-y-1.5">
+                            <div className="flex items-center justify-between text-xs font-medium">
+                              <span className="truncate max-w-[200px]" title={item.name}>
+                                {item.name || `Item ${idx + 1}`}
+                              </span>
+                              <span className="text-emerald-700 font-bold font-mono text-[11px]">
+                                {appSym} {itemTotal.toLocaleString()}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              {/* Quantity */}
+                              <div className="space-y-0.5">
+                                <Label className="text-[10px] text-muted-foreground font-semibold">Qty</Label>
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  step="any"
+                                  value={item.quantity ?? 1}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value) || 1;
+                                    const updated = [...disbursalItems];
+                                    updated[idx] = { ...updated[idx], quantity: Math.max(1, val) };
+                                    setDisbursalItems(updated);
+                                    const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                                    setDisbursalDirectTotal(newSum);
+                                    setDisbursalAmount(newSum);
+                                  }}
+                                  className="h-7 text-xs font-mono"
+                                  placeholder="Qty"
+                                />
+                              </div>
+
+                              {/* Unit Price */}
+                              <div className="space-y-0.5">
+                                <Label className="text-[10px] text-muted-foreground font-semibold">Unit Price ({appSym})</Label>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={item.price ?? ""}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value) || 0;
+                                    const updated = [...disbursalItems];
+                                    updated[idx] = { ...updated[idx], price: val };
+                                    setDisbursalItems(updated);
+                                    const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                                    setDisbursalDirectTotal(newSum);
+                                    setDisbursalAmount(newSum);
+                                  }}
+                                  className="h-7 text-xs font-mono"
+                                  placeholder="0.00"
+                                />
+                              </div>
+
+                              {/* Total Price */}
+                              <div className="space-y-0.5">
+                                <Label className="text-[10px] text-muted-foreground font-semibold">Total ({appSym})</Label>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={itemTotal > 0 ? itemTotal : ""}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value) || 0;
+                                    const updated = [...disbursalItems];
+                                    const currentQty = updated[idx].quantity || 1;
+                                    const newUnitPrice = currentQty > 0 ? Math.round((val / currentQty) * 100) / 100 : val;
+                                    updated[idx] = { ...updated[idx], price: newUnitPrice };
+                                    setDisbursalItems(updated);
+                                    const newSum = updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                                    setDisbursalDirectTotal(newSum);
+                                    setDisbursalAmount(newSum);
+                                  }}
+                                  className="h-7 text-xs font-mono font-semibold text-emerald-700"
+                                  placeholder="0.00"
+                                />
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
-                    <div className="space-y-1">
-                      <Label className="text-[11px]">Confirmed Total Amount ({appSym})</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={disbursalDirectTotal || ""}
-                        onChange={(e) => {
-                          const val = Number(e.target.value) || 0;
-                          setDisbursalDirectTotal(val);
-                          setDisbursalAmount(val);
-                        }}
-                        className="h-8 text-xs font-mono"
-                        placeholder="Enter confirmed total cost"
-                      />
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground font-semibold">Qty</Label>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={1}
+                          disabled
+                          className="h-7 text-xs font-mono bg-muted/40"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground font-semibold">Unit Price ({appSym})</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={disbursalDirectTotal || ""}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 0;
+                            setDisbursalDirectTotal(val);
+                            setDisbursalAmount(val);
+                          }}
+                          className="h-7 text-xs font-mono"
+                          placeholder="0.00"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground font-semibold">Total Price ({appSym})</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={disbursalDirectTotal || ""}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 0;
+                            setDisbursalDirectTotal(val);
+                            setDisbursalAmount(val);
+                          }}
+                          className="h-7 text-xs font-mono font-semibold text-emerald-700"
+                          placeholder="0.00"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -9906,21 +9967,11 @@ export function AccountantWorkflowDesk() {
                   <Label className="text-[11px] font-semibold text-muted-foreground">Automated Postings:</Label>
                   <div className="flex items-center space-x-2">
                     <Checkbox
-                      id="disbursal-post-ledger"
-                      checked={disbursalPostToLedger}
-                      onCheckedChange={(c) => setDisbursalPostToLedger(!!c)}
-                    />
-                    <label htmlFor="disbursal-post-ledger" className="text-xs cursor-pointer">
-                      Auto-post to General Journal Ledger ({appSym} {enteredDisbAmt.toLocaleString()})
-                    </label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
                       id="disbursal-post-ops"
                       checked={disbursalPostToOps}
                       onCheckedChange={(c) => setDisbursalPostToOps(!!c)}
                     />
-                    <label htmlFor="disbursal-post-ops" className="text-xs cursor-pointer">
+                    <label htmlFor="disbursal-post-ops" className="text-xs cursor-pointer font-medium">
                       Auto-post to Operations Account ({appSym} {enteredDisbAmt.toLocaleString()})
                     </label>
                   </div>
