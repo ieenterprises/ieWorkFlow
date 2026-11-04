@@ -35,6 +35,7 @@ import {
   Package,
   ArrowRight,
   Share2,
+  Plus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -2217,7 +2218,7 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
         defaultOrientation="portrait"
         onCapture={(file) => {
           const preview = URL.createObjectURL(file);
-          setAttachments((prev) => [...prev, { file, preview, name: `snap_${Date.now()}.jpg` }]);
+          setAttachments((prev) => [...prev, { file, preview, name: `snap_${Date.now()}.jpg`, tags: ['Daily Log'] }]);
         }}
       />
 

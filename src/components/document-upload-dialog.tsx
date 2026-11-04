@@ -310,7 +310,7 @@ export function DocumentUploadDialog({
           tags,
           linkedEntityType: jobOrder?.id ? 'job_order' : requisition?.id ? 'request' : 'none',
           linkedEntityId: jobOrder?.id || requisition?.id || null,
-          linkedEntityName: jobOrder?.jobOrderNumber || requisition?.requestNumber || null,
+          linkedEntityName: jobOrder?.jobOrderNumber || (requisition as any)?.requestNumber || (requisition as any)?.title || null,
           user: loggedInUser ? { id: loggedInUser.id, name: loggedInUser.name } : null,
         });
       } catch (error: any) {
