@@ -2313,6 +2313,39 @@ export function AccountantWorkflowDesk() {
           ]
         : expenseItems;
 
+      if (isFromStock && !expenseIsDirectAmount && loggedInUser?.businessId) {
+        const defaultCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+        for (let i = 0; i < formattedItems.length; i++) {
+          const it = formattedItems[i];
+          if (!it.inventoryItemId) {
+            const normName = (it.name || "").trim().toLowerCase();
+            const matched = inventory.find(
+              (inv) => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+            );
+            if (matched) {
+              formattedItems[i] = { ...it, inventoryItemId: matched.id };
+            } else if (normName) {
+              try {
+                const newInvRef = await addDoc(collection(db, "inventory"), {
+                  name: it.name.trim(),
+                  quantity: 0,
+                  price: it.price || 0,
+                  inventoryCategoryId: defaultCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                });
+                formattedItems[i] = { ...it, inventoryItemId: newInvRef.id };
+              } catch (err) {
+                console.error("Error auto-registering item into inventory:", err);
+              }
+            }
+          }
+        }
+      }
+
       const isAlreadyApproved = expenseApprovalMode === "ALREADY_APPROVED";
 
       let calculatedPaymentStatus: PaymentStatus = expensePaymentStatus || "Unpaid";

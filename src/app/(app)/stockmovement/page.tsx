@@ -65,7 +65,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
-import { doc, runTransaction, updateDoc, setDoc, deleteDoc } from "firebase/firestore";
+import { doc, collection, runTransaction, updateDoc, setDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Request, RequestItem, MovingItem } from "@/lib/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -744,6 +744,9 @@ export default function StockInAndStockOutPage() {
 
             if (invRef && invDoc && invDoc.exists()) {
               inventoryRefs[item.id] = { ref: invRef, doc: invDoc, invId: resolvedInvId };
+            } else {
+              const newRef = doc(collection(db, "inventory"));
+              inventoryRefs[item.id] = { isNew: true, newRef, invId: newRef.id, name: item.name, price: item.price };
             }
           }
         }
@@ -781,12 +784,28 @@ export default function StockInAndStockOutPage() {
         });
 
         // Update Inventory (Allow negative deficit stock if physical store had stock that was unrecorded)
+        const defaultInvCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
         for (const item of updatedItems) {
-          if (inventoryRefs[item.id] && item.utilizedQuantity! > 0) {
-            const invRef = inventoryRefs[item.id].ref;
-            const invData = inventoryRefs[item.id].doc.data();
-            const newQty = (invData.quantity || 0) - item.utilizedQuantity!;
-            transaction.update(invRef, { quantity: newQty });
+          const invInfo = inventoryRefs[item.id];
+          if (invInfo && item.utilizedQuantity! > 0) {
+            if (invInfo.isNew && invInfo.newRef) {
+              transaction.set(invInfo.newRef, {
+                name: (item.name || "").trim() || "Item",
+                quantity: -item.utilizedQuantity!,
+                price: item.price || 0,
+                inventoryCategoryId: defaultInvCatId,
+                businessId: loggedInUser.businessId,
+                createdAt: new Date().toISOString(),
+                isNonCurrentAsset: false,
+                imageUrl: null,
+                invoicePath: null,
+              });
+            } else if (invInfo.ref && invInfo.doc) {
+              const invRef = invInfo.ref;
+              const invData = invInfo.doc.data();
+              const newQty = (invData.quantity || 0) - item.utilizedQuantity!;
+              transaction.update(invRef, { quantity: newQty });
+            }
           }
         }
       });
@@ -952,12 +971,38 @@ export default function StockInAndStockOutPage() {
         const inventoryRefs: Record<string, any> = {};
         if (!isDirectAmount) {
           for (const item of newIssuanceItems) {
-            if (item.inventoryItemId) {
-              const invRef = doc(db, "inventory", item.inventoryItemId);
-              const invDoc = await transaction.get(invRef);
-              if (invDoc.exists()) {
-                inventoryRefs[item.inventoryItemId] = { ref: invRef, doc: invDoc };
+            let invRef = null;
+            let invDoc = null;
+            let resolvedInvId = item.inventoryItemId;
+
+            if (resolvedInvId) {
+              const testRef = doc(db, "inventory", resolvedInvId);
+              const testDoc = await transaction.get(testRef);
+              if (testDoc.exists()) {
+                invRef = testRef;
+                invDoc = testDoc;
               }
+            }
+
+            if (!invDoc) {
+              const normName = item.name?.trim().toLowerCase();
+              const matchedFromCatalog = inventory.find(i => i.name?.trim().toLowerCase() === normName);
+              if (matchedFromCatalog?.id) {
+                resolvedInvId = matchedFromCatalog.id;
+                const testRef = doc(db, "inventory", resolvedInvId);
+                const testDoc = await transaction.get(testRef);
+                if (testDoc.exists()) {
+                  invRef = testRef;
+                  invDoc = testDoc;
+                }
+              }
+            }
+
+            if (invRef && invDoc && invDoc.exists()) {
+              inventoryRefs[item.id] = { ref: invRef, doc: invDoc, invId: resolvedInvId };
+            } else {
+              const newRef = doc(collection(db, "inventory"));
+              inventoryRefs[item.id] = { isNew: true, newRef, invId: newRef.id, name: item.name, price: item.price };
             }
           }
         }
@@ -988,7 +1033,11 @@ export default function StockInAndStockOutPage() {
                   utilizedQuantity: 1,
                 },
               ]
-            : newIssuanceItems.map((i) => ({ ...i, utilizedQuantity: i.quantity })),
+            : newIssuanceItems.map((i) => ({
+                ...i,
+                utilizedQuantity: i.quantity,
+                inventoryItemId: inventoryRefs[i.id]?.invId || i.inventoryItemId || null,
+              })),
           approvals: [
             {
               userId: newIssuanceAuthorizer,
@@ -1003,11 +1052,27 @@ export default function StockInAndStockOutPage() {
 
         // Deduct inventory
         if (!isDirectAmount) {
+          const defaultInvCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
           for (const item of newIssuanceItems) {
-            if (item.inventoryItemId && inventoryRefs[item.inventoryItemId]) {
-              const invData = inventoryRefs[item.inventoryItemId].doc.data();
-              const newQty = (invData.quantity || 0) - item.quantity;
-              transaction.update(inventoryRefs[item.inventoryItemId].ref, { quantity: newQty });
+            const invInfo = inventoryRefs[item.id];
+            if (invInfo) {
+              if (invInfo.isNew && invInfo.newRef) {
+                transaction.set(invInfo.newRef, {
+                  name: (item.name || "").trim() || "Item",
+                  quantity: -item.quantity,
+                  price: item.price || 0,
+                  inventoryCategoryId: defaultInvCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                });
+              } else if (invInfo.ref && invInfo.doc) {
+                const invData = invInfo.doc.data();
+                const newQty = (invData.quantity || 0) - item.quantity;
+                transaction.update(invInfo.ref, { quantity: newQty });
+              }
             }
           }
         }

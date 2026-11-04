@@ -466,8 +466,8 @@ export default function RequisitionsPage() {
       );
 
     if (isFromStock) {
-        if (finalItems.length === 0) {
-            toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
+        if (finalItems.length === 0 && !isDirectAmount) {
+            toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog or add items.", variant: "destructive" });
             return;
         }
         finalItems = finalItems.map((it) => {
@@ -477,6 +477,39 @@ export default function RequisitionsPage() {
           return { ...it, price: unitPrice };
         });
         finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+
+        if (!isDirectAmount && loggedInUser?.businessId) {
+          const defaultCatId = inventoryCategories.find(c => !c.name.toLowerCase().includes('asset') && !c.name.toLowerCase().includes('fixed'))?.id || inventoryCategories[0]?.id || "";
+          for (let i = 0; i < finalItems.length; i++) {
+            const it = finalItems[i];
+            if (!it.inventoryItemId) {
+              const normName = (it.name || "").trim().toLowerCase();
+              const matched = inventory.find(
+                inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+              );
+              if (matched) {
+                finalItems[i] = { ...it, inventoryItemId: matched.id };
+              } else if (normName) {
+                try {
+                  const newInvRef = await addDoc(collection(db, "inventory"), {
+                    name: it.name.trim(),
+                    quantity: 0,
+                    price: it.price || 0,
+                    inventoryCategoryId: defaultCatId,
+                    businessId: loggedInUser.businessId,
+                    createdAt: new Date().toISOString(),
+                    isNonCurrentAsset: false,
+                    imageUrl: null,
+                    invoicePath: null,
+                  });
+                  finalItems[i] = { ...it, inventoryItemId: newInvRef.id };
+                } catch (err) {
+                  console.error("Error auto-registering item into inventory:", err);
+                }
+              }
+            }
+          }
+        }
     } else if (isDirectAmount) {
         finalTotalCost = editingRequisition.totalCost || 0;
         finalItems = [{

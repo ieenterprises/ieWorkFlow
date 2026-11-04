@@ -1958,8 +1958,8 @@ export default function InventoryPage() {
     const isNonCurrentAsset = requisitionFormData.requestAssociation === "NON_CURRENT_ASSET";
 
     if (isFromStock) {
-      if (finalItems.length === 0) {
-        toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
+      if (finalItems.length === 0 && !reqIsDirectAmount) {
+        toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog or add items.", variant: "destructive" });
         return;
       }
       finalItems = finalItems.map((it) => {
@@ -1969,6 +1969,39 @@ export default function InventoryPage() {
         return { ...it, price: unitPrice };
       });
       finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+
+      if (!reqIsDirectAmount && loggedInUser?.businessId) {
+        const defaultCatId = storeCategories[0]?.id || inventoryCategories[0]?.id || "";
+        for (let i = 0; i < finalItems.length; i++) {
+          const it = finalItems[i];
+          if (!it.inventoryItemId) {
+            const normName = (it.name || "").trim().toLowerCase();
+            const matched = inventory.find(
+              inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+            );
+            if (matched) {
+              finalItems[i] = { ...it, inventoryItemId: matched.id };
+            } else if (normName) {
+              try {
+                const newInvRef = await addDoc(collection(db, "inventory"), {
+                  name: it.name.trim(),
+                  quantity: 0,
+                  price: it.price || 0,
+                  inventoryCategoryId: defaultCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                });
+                finalItems[i] = { ...it, inventoryItemId: newInvRef.id };
+              } catch (err) {
+                console.error("Error auto-registering item into inventory:", err);
+              }
+            }
+          }
+        }
+      }
     } else if (reqIsDirectAmount) {
       finalTotalCost = requisitionFormData.totalCost || 0;
       finalItems = [
@@ -3062,6 +3095,11 @@ export default function InventoryPage() {
                 <div className="space-y-2">
                     <Label htmlFor="item-quantity">{dialogMode === 'add-stock' ? 'Quantity to Add' : 'Quantity'}</Label>
                     <Input id="item-quantity" name="quantity" type="number" value={editingItem?.quantity || ''} onChange={handleQuantityChange} required placeholder="0" />
+                    {originalItem && originalItem.quantity < 0 && dialogMode === 'add-stock' && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                        Current Deficit: {originalItem.quantity} units. Adding {editingItem?.quantity || 0} unit(s) will leave {originalItem.quantity + (editingItem?.quantity || 0) < 0 ? `Deficit: ${originalItem.quantity + (editingItem?.quantity || 0)}` : `${originalItem.quantity + (editingItem?.quantity || 0)} units available in stock`}.
+                      </p>
+                    )}
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="item-price">Unit Price ({getCurrencySymbol(editingItem?.currency || currency)})</Label>
