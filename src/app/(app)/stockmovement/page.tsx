@@ -211,8 +211,9 @@ export default function StockInAndStockOutPage() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, localRemovedIds]);
 
+  // Only requests that have completed Phase 3 (confirmed funds received & restocking goods purchased) can be stocked in
   const isPurchasedForStock = (r: Request) =>
-    Boolean(r.isPurchased || r.receivedByName || (r.payments && r.payments.length > 0));
+    Boolean(r.isPurchased || r.isReceived || r.receivedByName);
 
   const pendingForStockRequests = useMemo(() => {
     return allForStockRequests.filter(
@@ -538,8 +539,8 @@ export default function StockInAndStockOutPage() {
     }
     if (!isPurchasedForStock(req)) {
       toast({
-        title: "Goods Not Yet Purchased",
-        description: "Funds must be disbursed and goods purchased on the Accountant Workflow Desk before physical intake into warehouse store.",
+        title: "Goods Purchase Not Confirmed (Phase 3 Required)",
+        description: "The buyer must confirm receipt of funds and goods purchase (Phase 3) on the Accountant Workflow Desk before physical intake into warehouse store.",
         variant: "destructive",
       });
       return;
@@ -1436,16 +1437,19 @@ export default function StockInAndStockOutPage() {
                             ) : req.status === "Approved" ? (
                               isPurchasedForStock(req) ? (
                                 <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 gap-1 text-[11px]">
-                                  <PackagePlus className="w-3 h-3" /> Approved (Ready)
+                                  <PackagePlus className="w-3 h-3" /> Approved (Ready for Intake)
                                 </Badge>
                               ) : (
                                 <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-[11px]">
-                                  <Clock className="w-3 h-3 mr-1" /> Awaiting Goods Purchase
+                                  <Clock className="w-3 h-3 mr-1" />
+                                  {req.payments && req.payments.length > 0
+                                    ? "Disbursed (Awaiting Phase 3 Purchase Confirmation)"
+                                    : "Approved (Awaiting Phase 2 Disbursal)"}
                                 </Badge>
                               )
                             ) : (
                               <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[11px]">
-                                <Clock className="w-3 h-3 mr-1" /> Pending Approval
+                                <Clock className="w-3 h-3 mr-1" /> Pending Approval (Phase 1)
                               </Badge>
                             )}
                           </TableCell>
@@ -1469,9 +1473,9 @@ export default function StockInAndStockOutPage() {
                                       variant="outline"
                                       className="h-8 text-xs gap-0 lg:gap-1.5 opacity-60 cursor-not-allowed text-muted-foreground border-dashed"
                                       disabled
-                                      title="Funds must be disbursed and goods purchased on Accountant Desk before warehouse intake"
+                                      title="Awaiting Phase 3: Funds must be confirmed received and goods purchased on Accountant Desk before warehouse intake"
                                     >
-                                      <Clock className="w-3.5 h-3.5 text-purple-600" /> <span className="hidden lg:inline">Awaiting Goods Purchase</span>
+                                      <Clock className="w-3.5 h-3.5 text-purple-600" /> <span className="hidden lg:inline">Awaiting Phase 3</span>
                                     </Button>
                                   )
                                 ) : (
@@ -1480,9 +1484,9 @@ export default function StockInAndStockOutPage() {
                                     variant="outline"
                                     className="h-8 text-xs gap-0 lg:gap-1.5 opacity-60 cursor-not-allowed text-muted-foreground border-dashed"
                                     disabled
-                                    title="Awaiting Admin/Manager Approval before warehouse intake"
+                                    title="Awaiting Admin/Manager Approval (Phase 1) before warehouse intake"
                                   >
-                                    <Clock className="w-3.5 h-3.5 text-amber-600" /> <span className="hidden lg:inline">Awaiting Approval</span>
+                                    <Clock className="w-3.5 h-3.5 text-amber-600" /> <span className="hidden lg:inline">Pending Phase 1</span>
                                   </Button>
                                 )
                               )}
