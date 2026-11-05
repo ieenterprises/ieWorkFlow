@@ -853,6 +853,7 @@ export default function StockInAndStockOutPage() {
           receivedDate: new Date().toISOString(),
           issuedById: loggedInUser?.id || null,
           issuedByName: loggedInUser?.name || "Storekeeper",
+          isMovedFromStock: true,
           approvals: [...(currentRequest.approvals || []), newApproval],
         });
         transaction.update(requestRef, updatePayload);

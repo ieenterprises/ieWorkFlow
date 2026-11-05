@@ -4941,8 +4941,25 @@ export function AccountantWorkflowDesk() {
                                 );
                               }
 
-                              // Status is Approved
+                              // Status is Approved or Completed
                               if (isFromStockReq) {
+                                const isStockReleased =
+                                  exp.status === "Completed" ||
+                                  Boolean(exp.issuedById) ||
+                                  Boolean(exp.isMovedFromStock) ||
+                                  Boolean(exp.isTreated);
+
+                                if (isStockReleased) {
+                                  return (
+                                    <div className="flex flex-col gap-0.5">
+                                      <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit text-[11px]">
+                                        <CheckCircle className="h-3 w-3 text-emerald-600" /> Released from Store
+                                      </Badge>
+                                      <span className="text-[10px] text-muted-foreground">Issued in Stock Out</span>
+                                    </div>
+                                  );
+                                }
+
                                 return (
                                   <div className="flex flex-col gap-0.5">
                                     <Badge className="bg-blue-600/15 text-blue-700 dark:text-blue-400 border border-blue-300 flex items-center gap-1 w-fit text-[11px]">
@@ -5048,18 +5065,28 @@ export function AccountantWorkflowDesk() {
 
                                 // From Stock -> Handed off to Stock Out
                                 if (isFromStockReq) {
-                                  return (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-8 text-xs border-blue-500 text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950 font-medium"
-                                      onClick={() => router.push('/stockmovement')}
-                                      title="Go to Stock In & Stock Out to issue items"
-                                    >
-                                      <PackageMinus className="h-3.5 w-3.5 mr-1 text-blue-600" />
-                                      Release in Store
-                                    </Button>
-                                  );
+                                  const isStockReleased =
+                                    exp.status === "Completed" ||
+                                    Boolean(exp.issuedById) ||
+                                    Boolean(exp.isMovedFromStock) ||
+                                    Boolean(exp.isTreated);
+
+                                  if (!isStockReleased) {
+                                    return (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 text-xs border-blue-500 text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950 font-medium"
+                                        onClick={() => router.push('/stockmovement')}
+                                        title="Go to Stock In & Stock Out to issue items"
+                                      >
+                                        <PackageMinus className="h-3.5 w-3.5 mr-1 text-blue-600" />
+                                        Release in Store
+                                      </Button>
+                                    );
+                                  }
+
+                                  return null;
                                 }
 
                                 // Phase 2: Awaiting Disbursal (or part payment remaining)
