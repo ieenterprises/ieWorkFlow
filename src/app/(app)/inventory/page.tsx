@@ -80,7 +80,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
-import { cn } from "@/lib/utils";
+import { cn, sanitizeFirestoreData } from "@/lib/utils";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -880,6 +880,158 @@ export default function InventoryPage() {
       .filter(i => (i.price || 0) === 0 && pricedNames.has((i.name || '').trim().toLowerCase()))
       .map(i => i.id);
   }, [inventory]);
+
+  // Auto-heal: detect completed or issued "FROM_STOCK" requests that had no inventory records
+  // (e.g. created via Direct Amount with items: []) and ensure their deficit items exist in the Inventory Out of Stock / Uncategorized section.
+  const syncedDeficitReqIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!loggedInUser?.businessId || !inventory || !requests || requests.length === 0) return;
+
+    const uncategorizedCat = inventoryCategories.find(
+      c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized'
+    );
+    const targetCatId = uncategorizedCat?.id || 'uncategorized';
+
+    const syncMissingDeficits = async () => {
+      for (const req of requests) {
+        if (syncedDeficitReqIdsRef.current.has(req.id)) continue;
+
+        const isFromStockReq =
+          req.requestAssociation === 'FROM_STOCK' ||
+          req.jobOrderId === 'FROM_STOCK' ||
+          Boolean(req.isStockRequisition) ||
+          Boolean(req.isMovedFromStock);
+
+        if (!isFromStockReq) continue;
+
+        const isCompletedOrIssued =
+          req.status === 'Completed' ||
+          Boolean(req.receivedById) ||
+          Boolean(req.issuedById);
+
+        const cleanDesc = (req.description || '')
+          .replace(/\[.*?\]/g, '')
+          .replace(/\(.*?\)/g, '')
+          .trim();
+
+        // Case 1: items array is empty on a FROM_STOCK request (e.g. created via Direct Amount before fix)
+        if ((!req.items || req.items.length === 0) && cleanDesc) {
+          syncedDeficitReqIdsRef.current.add(req.id);
+          const normName = cleanDesc.toLowerCase();
+          const matchedInv = inventory.find(
+            inv => (inv.name || '').trim().toLowerCase() === normName && !inv.isNonCurrentAsset
+          );
+
+          if (isCompletedOrIssued) {
+            // It was issued out! If inventory item doesn't exist, create it as deficit (-1)
+            if (!matchedInv) {
+              try {
+                const newInvRef = await addDoc(collection(db, 'inventory'), sanitizeFirestoreData({
+                  name: cleanDesc,
+                  quantity: -1,
+                  price: req.totalCost || 0,
+                  inventoryCategoryId: targetCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: req.date || new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                }));
+                await updateDoc(doc(db, 'requests', req.id), sanitizeFirestoreData({
+                  items: [
+                    {
+                      id: `item_${Date.now()}`,
+                      name: cleanDesc,
+                      quantity: 1,
+                      utilizedQuantity: 1,
+                      price: req.totalCost || 0,
+                      inventoryItemId: newInvRef.id,
+                    },
+                  ],
+                }));
+              } catch (e) {
+                console.error('Failed to auto-heal deficit inventory item:', e);
+              }
+            } else {
+              // Item exists in inventory, ensure request items links to it
+              try {
+                await updateDoc(doc(db, 'requests', req.id), sanitizeFirestoreData({
+                  items: [
+                    {
+                      id: `item_${Date.now()}`,
+                      name: cleanDesc,
+                      quantity: 1,
+                      utilizedQuantity: 1,
+                      price: req.totalCost || matchedInv.price || 0,
+                      inventoryItemId: matchedInv.id,
+                    },
+                  ],
+                }));
+              } catch (e) {
+                console.error('Failed to link request item to existing inventory:', e);
+              }
+            }
+          } else {
+            // Not yet issued, backfill items array so stock movement and tables display it properly
+            try {
+              await updateDoc(doc(db, 'requests', req.id), sanitizeFirestoreData({
+                items: [
+                  {
+                    id: `item_${Date.now()}`,
+                    name: cleanDesc,
+                    quantity: 1,
+                    price: req.totalCost || 0,
+                    inventoryItemId: matchedInv?.id || null,
+                  },
+                ],
+              }));
+            } catch (e) {
+              console.error('Failed to backfill request items:', e);
+            }
+          }
+        } else if (isCompletedOrIssued && req.items && req.items.length > 0) {
+          // Case 2: Request was completed/issued, but one or more items don't exist in inventory
+          for (const item of req.items) {
+            const normName = (item.name || '').trim().toLowerCase();
+            if (!normName) continue;
+            const matchedInv = inventory.find(
+              inv =>
+                (item.inventoryItemId && inv.id === item.inventoryItemId) ||
+                (inv.name || '').trim().toLowerCase() === normName
+            );
+            if (!matchedInv) {
+              syncedDeficitReqIdsRef.current.add(req.id);
+              try {
+                const qty = item.utilizedQuantity || item.quantity || 1;
+                const newInvRef = await addDoc(collection(db, 'inventory'), sanitizeFirestoreData({
+                  name: item.name.trim(),
+                  quantity: -qty,
+                  price: item.price || 0,
+                  inventoryCategoryId: targetCatId,
+                  businessId: loggedInUser.businessId,
+                  createdAt: req.date || new Date().toISOString(),
+                  isNonCurrentAsset: false,
+                  imageUrl: null,
+                  invoicePath: null,
+                }));
+                const updatedItems = req.items.map(it =>
+                  it.id === item.id ? { ...it, inventoryItemId: newInvRef.id } : it
+                );
+                await updateDoc(doc(db, 'requests', req.id), sanitizeFirestoreData({
+                  items: updatedItems,
+                }));
+              } catch (e) {
+                console.error('Failed to auto-heal missing deficit item from completed request:', e);
+              }
+            }
+          }
+        }
+      }
+    };
+
+    syncMissingDeficits();
+  }, [loggedInUser?.businessId, requests, inventory, inventoryCategories]);
 
   useEffect(() => {
     if (storeCategories.length > 0 && (!activeTab || nonCurrentCategoryIds.has(activeTab))) {

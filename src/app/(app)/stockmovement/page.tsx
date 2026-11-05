@@ -766,9 +766,28 @@ export default function StockInAndStockOutPage() {
         const reqDoc = await transaction.get(requestRef);
         if (!reqDoc.exists()) throw new Error("Request no longer exists.");
 
+        const currentRequest = reqDoc.data() as Request;
+        const cleanDesc = (currentRequest.description || selectedRequest.description || "")
+          .replace(/\[.*?\]/g, "")
+          .replace(/\(.*?\)/g, "")
+          .trim() || "Item";
+
+        const effectiveItems: RequestItem[] =
+          (selectedRequest.items && selectedRequest.items.length > 0)
+            ? selectedRequest.items
+            : (currentRequest.items && currentRequest.items.length > 0)
+            ? currentRequest.items
+            : [{
+                id: `direct-${selectedRequest.id}`,
+                name: cleanDesc,
+                quantity: 1,
+                price: currentRequest.totalCost || 0,
+                inventoryItemId: null,
+              }];
+
         const inventoryRefs: Record<string, any> = {};
-        for (const item of (selectedRequest.items || [])) {
-          const issueQty = issueQuantities[item.id] || 0;
+        for (const item of effectiveItems) {
+          const issueQty = issueQuantities[item.id] !== undefined ? issueQuantities[item.id] : (item.quantity || 1);
           if (issueQty > 0) {
             let invRef = null;
             let invDoc = null;
@@ -807,14 +826,13 @@ export default function StockInAndStockOutPage() {
         }
 
         // 2. ALL WRITES AFTER READS
-        const currentRequest = reqDoc.data() as Request;
         const authorizer = users.find((u) => u.id === (currentRequest.approvedById || authorizerId));
         const requester = users.find((u) => u.id === currentRequest.requestedById);
         const recipient = users.find((u) => u.id === issueRecipientId);
 
-        const updatedItems = (currentRequest.items || []).map((item) => ({
+        const updatedItems = effectiveItems.map((item) => ({
           ...item,
-          utilizedQuantity: issueQuantities[item.id] || 0,
+          utilizedQuantity: issueQuantities[item.id] !== undefined ? issueQuantities[item.id] : (item.quantity || 1),
           inventoryItemId: inventoryRefs[item.id]?.invId || item.inventoryItemId || null,
         }));
 
