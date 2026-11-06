@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +24,10 @@ import {
   Info,
   Hash,
   Copy,
+  Database,
+  Sparkles,
 } from "lucide-react";
+import { MaterialCatalogItem, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 
 export type SheetRow = {
   id: string;
@@ -55,6 +58,8 @@ interface SheetPasteModalProps {
     price?: number;
   }[];
   currency?: string;
+  customerName?: string;
+  dataCenterCatalog?: MaterialCatalogItem[];
   title?: string;
   description?: string;
 }
@@ -324,6 +329,8 @@ export function SheetPasteModal({
   onSave,
   existingItems = [],
   currency = "NGN",
+  customerName = "",
+  dataCenterCatalog,
   title = "Sheet Items (Spreadsheet Option)",
   description = "Paste multiple cells directly from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or select and edit cells row by row.",
 }: SheetPasteModalProps) {
@@ -357,6 +364,116 @@ export function SheetPasteModal({
 
   // Track if modal was already opened so parent re-renders never wipe user rows
   const prevIsOpenRef = useRef(false);
+
+  // Active row Data Center pricing suggestions
+  const activeRowDescription = rows[activeCell.row]?.description || "";
+  const activeRowPriceSuggestions = useMemo(() => {
+    if (!dataCenterCatalog || !activeRowDescription || activeRowDescription.trim().length < 2) {
+      return null;
+    }
+    return getItemPriceSuggestions(dataCenterCatalog, activeRowDescription, customerName);
+  }, [dataCenterCatalog, activeRowDescription, customerName]);
+
+  // Autocomplete suggestions while editing description cell
+  const editingDescriptionSuggestions = useMemo(() => {
+    if (!dataCenterCatalog || !editingCell || COLUMNS[editingCell.col].key !== "description") {
+      return [];
+    }
+    const query = (editValue || "").trim();
+    if (query.length < 2) return [];
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const normQ = norm(query);
+    return searchMaterialCatalog(dataCenterCatalog, query)
+      .filter((sug) => norm(sug.displayName) !== normQ)
+      .slice(0, 5);
+  }, [dataCenterCatalog, editingCell, editValue]);
+
+  // Map of rows that have 0 unitPrice and a matching Data Center price
+  const rowPriceHints = useMemo(() => {
+    if (!dataCenterCatalog) return new Map<number, { price: number; clientName: string }>();
+    const map = new Map<number, { price: number; clientName: string }>();
+    rows.forEach((r, idx) => {
+      const desc = (r.description || "").trim();
+      const currPrice = cleanNumeric(r.unitPrice);
+      if (desc.length >= 2 && currPrice === 0) {
+        const sug = getItemPriceSuggestions(dataCenterCatalog, desc, customerName);
+        const best = sug?.clientSpecificPrice || sug?.latestOverallPrice;
+        if (best && best.price > 0) {
+          map.set(idx, { price: best.price, clientName: best.clientName });
+        }
+      }
+    });
+    return map;
+  }, [dataCenterCatalog, rows, customerName]);
+
+  const handleApplyPriceToRow = useCallback(
+    (rowIndex: number, price: number) => {
+      setRows((prev) => {
+        const next = [...prev];
+        if (rowIndex < next.length) {
+          next[rowIndex] = { ...next[rowIndex], unitPrice: price };
+        }
+        return next;
+      });
+      toast({
+        title: "Rate Applied",
+        description: `Set unit price for row ${rowIndex + 1} to ${currency} ${price.toLocaleString()}.`,
+      });
+    },
+    [currency, toast]
+  );
+
+  const handleSelectDescriptionSuggestion = useCallback((rowIndex: number, sug: MaterialCatalogItem) => {
+    setRows((prev) => {
+      const next = [...prev];
+      if (rowIndex < next.length) {
+        next[rowIndex] = { ...next[rowIndex], description: sug.displayName };
+      }
+      return next;
+    });
+    setEditingCell(null);
+    gridContainerRef.current?.focus();
+  }, []);
+
+  const handleAutoFillMissingPricesFromDataCenter = useCallback(() => {
+    if (!dataCenterCatalog || dataCenterCatalog.length === 0) {
+      toast({
+        title: "No Data Center Catalog",
+        description: "No pricing data available in Data Center yet.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    let updatedCount = 0;
+    setRows((prev) => {
+      return prev.map((row) => {
+        const desc = (row.description || "").trim();
+        const currPrice = cleanNumeric(row.unitPrice);
+        if (desc.length >= 2 && currPrice === 0) {
+          const sug = getItemPriceSuggestions(dataCenterCatalog, desc, customerName);
+          const targetPrice = sug?.clientSpecificPrice?.price ?? sug?.latestOverallPrice?.price;
+          if (targetPrice && targetPrice > 0) {
+            updatedCount++;
+            return { ...row, unitPrice: targetPrice };
+          }
+        }
+        return row;
+      });
+    });
+
+    if (updatedCount > 0) {
+      toast({
+        title: "Prices Auto-Filled from Data Center!",
+        description: `Applied matching Data Center rates for ${updatedCount} item(s). You can review or edit before saving.`,
+      });
+    } else {
+      toast({
+        title: "No Matching Missing Prices",
+        description: "All rows already have prices, or items don't have matching history in Data Center yet.",
+      });
+    }
+  }, [dataCenterCatalog, customerName, toast]);
 
   useEffect(() => {
     if (isOpen && !prevIsOpenRef.current) {
@@ -1086,6 +1203,20 @@ export function SheetPasteModal({
                 <Hash className="h-3.5 w-3.5" />
                 <span>Number S/N</span>
               </Button>
+
+              {dataCenterCatalog && dataCenterCatalog.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleAutoFillMissingPricesFromDataCenter}
+                  className="h-8 text-xs gap-1.5 border-indigo-300 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-700 dark:text-indigo-300 bg-indigo-50/50 dark:bg-indigo-950/30 font-medium"
+                  title="Scan all rows with missing prices and auto-fill them from matching Data Center prices"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Fill Missing Prices (Data Center)</span>
+                </Button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1135,6 +1266,75 @@ export function SheetPasteModal({
                 placeholder="Click here and press Ctrl+V to paste multiple cells directly. They will be placed cell-by-cell into the sheet below..."
                 className="text-xs font-mono h-20 bg-background resize-none border-emerald-300"
               />
+            </div>
+          )}
+
+          {/* Active Row Data Center Pricing Intelligence Ribbon */}
+          {dataCenterCatalog && activeRowPriceSuggestions && (
+            <div className="bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/90 dark:border-indigo-800/80 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-xs animate-in fade-in">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-6 w-6 rounded-md bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Database className="h-3.5 w-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
+                      Row {activeCell.row + 1} Pricing Intelligence
+                    </span>
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-indigo-300 bg-white/70 dark:bg-zinc-900/70 text-indigo-700 dark:text-indigo-300 font-mono">
+                      Data Center
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground truncate max-w-[420px] font-medium">
+                    {rows[activeCell.row]?.description}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
+                {activeRowPriceSuggestions.clientSpecificPrice && (
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPriceToRow(activeCell.row, activeRowPriceSuggestions.clientSpecificPrice!.price)}
+                    className={cn(
+                      "px-2.5 py-1 text-xs font-mono rounded font-semibold transition-all shadow-xs flex items-center gap-1.5",
+                      cleanNumeric(rows[activeCell.row]?.unitPrice) === activeRowPriceSuggestions.clientSpecificPrice.price
+                        ? "bg-emerald-700 text-white ring-2 ring-emerald-400"
+                        : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    )}
+                    title={`Click to set Row ${activeCell.row + 1} unit price to ${activeRowPriceSuggestions.clientSpecificPrice.currency} ${activeRowPriceSuggestions.clientSpecificPrice.price.toLocaleString()}`}
+                  >
+                    <span className="truncate max-w-[120px]">{activeRowPriceSuggestions.clientSpecificPrice.clientName}:</span>
+                    <span className="font-bold">{currency} {activeRowPriceSuggestions.clientSpecificPrice.price.toLocaleString()}</span>
+                    <span className="text-[10px] font-sans font-medium px-1 bg-white/20 rounded">Apply</span>
+                  </button>
+                )}
+
+                {activeRowPriceSuggestions.allClientPrices
+                  .filter(cp => cp.clientName !== activeRowPriceSuggestions.clientSpecificPrice?.clientName)
+                  .slice(0, 3)
+                  .map((cp, idx) => {
+                    const isCurrent = cleanNumeric(rows[activeCell.row]?.unitPrice) === cp.price;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleApplyPriceToRow(activeCell.row, cp.price)}
+                        className={cn(
+                          "px-2 py-1 text-xs font-mono rounded border transition-colors flex items-center gap-1",
+                          isCurrent
+                            ? "bg-emerald-100 dark:bg-emerald-950/60 border-emerald-400 text-emerald-900 dark:text-emerald-300 font-bold"
+                            : "bg-card hover:bg-indigo-100/60 text-foreground border-border"
+                        )}
+                        title={`Click to set Row ${activeCell.row + 1} unit price to ${cp.currency} ${cp.price.toLocaleString()}`}
+                      >
+                        <span className="text-muted-foreground truncate max-w-[100px]">{cp.clientName}:</span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">{currency} {cp.price.toLocaleString()}</span>
+                        <span className="text-[9px] text-muted-foreground">(Apply)</span>
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           )}
         </div>
@@ -1224,15 +1424,45 @@ export function SheetPasteModal({
                         )}
                       >
                         {isEditing ? (
-                          <input
-                            ref={editInputRef}
-                            type="text"
-                            value={editValue}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            onKeyDown={handleEditorKeyDown}
-                            onBlur={commitEdit}
-                            className="w-full h-full bg-white dark:bg-zinc-900 outline-none text-xs font-inherit p-0 border-0 m-0"
-                          />
+                          <div className="relative w-full h-full flex items-center">
+                            <input
+                              ref={editInputRef}
+                              type="text"
+                              value={editValue}
+                              onChange={(e) => setEditValue(e.target.value)}
+                              onKeyDown={handleEditorKeyDown}
+                              onBlur={commitEdit}
+                              className="w-full h-full bg-white dark:bg-zinc-900 outline-none text-xs font-inherit p-0 border-0 m-0"
+                            />
+                            {col.key === "description" && editingDescriptionSuggestions.length > 0 && (
+                              <div
+                                className="absolute left-0 top-[calc(100%+4px)] w-[400px] max-w-[90vw] z-50 bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl p-1.5 text-xs space-y-1"
+                                onMouseDown={(e) => e.preventDefault()}
+                              >
+                                <div className="text-[10px] font-semibold text-muted-foreground px-2 py-1 uppercase flex items-center gap-1.5 border-b pb-1">
+                                  <Database className="h-3 w-3 text-indigo-600" />
+                                  <span>Data Center Catalog Suggestions (Click to fill):</span>
+                                </div>
+                                <div className="max-h-48 overflow-y-auto space-y-0.5">
+                                  {editingDescriptionSuggestions.map((sug) => (
+                                    <button
+                                      key={sug.id}
+                                      type="button"
+                                      onClick={() => handleSelectDescriptionSuggestion(rIdx, sug)}
+                                      className="w-full text-left px-2 py-1.5 rounded hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors flex items-center justify-between gap-2 group"
+                                    >
+                                      <span className="font-medium truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                                        {sug.displayName}
+                                      </span>
+                                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-semibold shrink-0 text-[11px]">
+                                        {sug.latestCurrency} {sug.latestPrice.toLocaleString()}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <div
                             className={cn(
@@ -1251,6 +1481,22 @@ export function SheetPasteModal({
                                   minimumFractionDigits: 2,
                                   maximumFractionDigits: 2,
                                 })
+                              ) : rowPriceHints.has(rIdx) ? (
+                                <div className="flex items-center justify-between w-full gap-1">
+                                  <span className="text-muted-foreground/30 text-[10px]">0.00</span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleApplyPriceToRow(rIdx, rowPriceHints.get(rIdx)!.price);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded font-semibold transition-colors shadow-2xs shrink-0"
+                                    title={`Match found in Data Center (${rowPriceHints.get(rIdx)!.clientName}). Click to set unit price to ${currency} ${rowPriceHints.get(rIdx)!.price.toLocaleString()}`}
+                                  >
+                                    <Database className="h-2.5 w-2.5 text-indigo-600" />
+                                    <span>Apply {currency} {rowPriceHints.get(rIdx)!.price.toLocaleString()}</span>
+                                  </button>
+                                </div>
                               ) : (
                                 <span className="text-muted-foreground/30 text-[11px]">0.00</span>
                               )

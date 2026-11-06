@@ -9964,6 +9964,8 @@ export default function JobOrdersPage() {
                     quantity: it.quantity || 1,
                 }))}
                 currency={activeJobCurrency}
+                customerName={currentCustomerName}
+                dataCenterCatalog={dataCenterCatalog}
                 title="Job Order Sheet Items (Spreadsheet Option)"
                 description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row."
             />
