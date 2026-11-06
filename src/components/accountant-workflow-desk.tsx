@@ -35,7 +35,7 @@ import { PrintableRequest } from "@/components/printable-request";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { db } from "@/lib/firebase";
-import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, doc, writeBatch } from "firebase/firestore";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency, convertToBaseCurrency, getJobOrderTrueFinancials } from "@/lib/currency";
 
@@ -357,12 +357,16 @@ export function AccountantWorkflowDesk() {
   const [existingJobOrderSearch, setExistingJobOrderSearch] = useState("");
   const [existingJobOrderStatusFilter, setExistingJobOrderStatusFilter] = useState<"ALL" | "PENDING_IN_PROGRESS" | "COMPLETED">("ALL");
   const [isFacilitatingJobOrder, setIsFacilitatingJobOrder] = useState(false);
+  const [selectedExistingJobOrderIds, setSelectedExistingJobOrderIds] = useState<string[]>([]);
 
   // Existing Request Selection Modal
   const [isSelectExistingRequestModalOpen, setIsSelectExistingRequestModalOpen] = useState(false);
   const [existingRequestSearch, setExistingRequestSearch] = useState("");
   const [existingRequestStatusFilter, setExistingRequestStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED">("ALL");
   const [isFacilitatingRequest, setIsFacilitatingRequest] = useState(false);
+  const [selectedExistingRequestIds, setSelectedExistingRequestIds] = useState<string[]>([]);
+
+  const [isBatchFacilitating, setIsBatchFacilitating] = useState(false);
 
   // Deletion Confirmation Dialogs
   const [invoiceToDelete, setInvoiceToDelete] = useState<JobOrder | null>(null);
@@ -1865,6 +1869,73 @@ export function AccountantWorkflowDesk() {
       });
     } finally {
       setIsFacilitatingRequest(false);
+    }
+  };
+
+  // Batch bring multiple selected job orders to Accountant Desk
+  const handleBatchBringJobOrdersToDesk = async () => {
+    if (selectedExistingJobOrderIds.length === 0) return;
+    setIsBatchFacilitating(true);
+    try {
+      const batch = writeBatch(db);
+      for (const id of selectedExistingJobOrderIds) {
+        batch.update(doc(db, "jobOrders", id), sanitizeFirestoreData({
+          status: "Completed",
+          isTreated: false,
+          isDeskItem: true,
+          deskOrigin: "REGISTRY_IMPORT",
+        }));
+      }
+      await batch.commit();
+
+      toast({
+        title: "Job Orders Brought to Desk",
+        description: `${selectedExistingJobOrderIds.length} Job Order(s) marked Completed and brought to your desk successfully.`,
+      });
+      setSelectedExistingJobOrderIds([]);
+      setIsSelectExistingJobOrderModalOpen(false);
+    } catch (error: any) {
+      console.error("Batch Job Orders error:", error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to bring selected job orders to desk.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsBatchFacilitating(false);
+    }
+  };
+
+  // Batch bring multiple selected requests to Accountant Desk
+  const handleBatchBringRequestsToDesk = async () => {
+    if (selectedExistingRequestIds.length === 0) return;
+    setIsBatchFacilitating(true);
+    try {
+      const batch = writeBatch(db);
+      for (const id of selectedExistingRequestIds) {
+        batch.update(doc(db, "requests", id), sanitizeFirestoreData({
+          isTreated: false,
+          isDeskItem: true,
+          deskOrigin: "REGISTRY_IMPORT",
+        }));
+      }
+      await batch.commit();
+
+      toast({
+        title: "Requests Brought to Desk",
+        description: `${selectedExistingRequestIds.length} Request(s) brought to your desk successfully.`,
+      });
+      setSelectedExistingRequestIds([]);
+      setIsSelectExistingRequestModalOpen(false);
+    } catch (error: any) {
+      console.error("Batch Requests error:", error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to bring selected requests to desk.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsBatchFacilitating(false);
     }
   };
 
@@ -10508,7 +10579,13 @@ export function AccountantWorkflowDesk() {
       {/* ========================================================================= */}
       {/* DIALOG: SELECT EXISTING JOB ORDER TO FACILITATE                           */}
       {/* ========================================================================= */}
-      <Dialog open={isSelectExistingJobOrderModalOpen} onOpenChange={setIsSelectExistingJobOrderModalOpen}>
+      <Dialog
+        open={isSelectExistingJobOrderModalOpen}
+        onOpenChange={(open) => {
+          setIsSelectExistingJobOrderModalOpen(open);
+          if (!open) setSelectedExistingJobOrderIds([]);
+        }}
+      >
         <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto flex flex-col p-4 sm:p-6">
           <DialogHeader className="pb-3 border-b shrink-0">
             <DialogTitle className="flex items-center gap-2 text-lg text-blue-700 dark:text-blue-400">
@@ -10516,7 +10593,7 @@ export function AccountantWorkflowDesk() {
               Select Existing Job Order
             </DialogTitle>
             <DialogDescription>
-              Select an existing Job Order from the registry to mark it as Completed, bring it to the Accountant Desk, and prepare the WhatsApp / Chat credit alert verification message for your boss.
+              Select one or multiple existing Job Orders from the registry to mark as Completed, bring to the Accountant Desk, and prepare verification messages.
             </DialogDescription>
           </DialogHeader>
 
@@ -10561,6 +10638,32 @@ export function AccountantWorkflowDesk() {
             </div>
           </div>
 
+          {selectableJobOrders.length > 0 && (
+            <div className="flex items-center justify-between px-3 py-2 bg-muted/40 rounded-lg border text-xs shrink-0 mb-2">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="select-all-jobs"
+                  checked={selectableJobOrders.length > 0 && selectableJobOrders.every(j => selectedExistingJobOrderIds.includes(j.id))}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      setSelectedExistingJobOrderIds(selectableJobOrders.map(j => j.id));
+                    } else {
+                      setSelectedExistingJobOrderIds([]);
+                    }
+                  }}
+                />
+                <Label htmlFor="select-all-jobs" className="text-xs font-semibold cursor-pointer">
+                  Select All ({selectableJobOrders.length})
+                </Label>
+              </div>
+              {selectedExistingJobOrderIds.length > 0 && (
+                <Badge variant="secondary" className="bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-semibold text-[11px]">
+                  {selectedExistingJobOrderIds.length} selected
+                </Badge>
+              )}
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto pr-1.5 space-y-2.5 max-h-[60vh] sm:max-h-[65vh]">
             {selectableJobOrders.length === 0 ? (
               <div className="text-center py-12 border rounded-lg bg-muted/20">
@@ -10576,53 +10679,76 @@ export function AccountantWorkflowDesk() {
                       ? job.finalCost
                       : (job.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
                   const isPaid = job.paymentStatus === "Fully Paid";
+                  const isSelected = selectedExistingJobOrderIds.includes(job.id);
 
                   return (
                     <div
                       key={job.id}
-                      className="p-3.5 border rounded-lg hover:border-blue-400 hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card"
+                      onClick={() => {
+                        setSelectedExistingJobOrderIds(prev =>
+                          prev.includes(job.id) ? prev.filter(x => x !== job.id) : [...prev, job.id]
+                        );
+                      }}
+                      className={cn(
+                        "p-3.5 border rounded-lg transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card cursor-pointer",
+                        isSelected
+                          ? "border-blue-500 bg-blue-50/40 dark:bg-blue-950/30 ring-1 ring-blue-500/50"
+                          : "hover:border-blue-400 hover:bg-blue-50/20 dark:hover:bg-blue-950/10"
+                      )}
                     >
-                      <div className="space-y-1 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-foreground">
-                            #{job.jobOrderNumber || job.id.substring(0, 8)}
-                          </span>
-                          <Badge variant="outline" className="text-xs font-normal">
-                            {job.customerName || "Customer"}
-                          </Badge>
-                          <Badge
-                            variant={job.status === "Completed" ? "default" : "secondary"}
-                            className="text-xs"
-                          >
-                            {job.status || "Pending"}
-                          </Badge>
-                          {isPaid ? (
-                            <Badge className="bg-emerald-600 text-white text-xs">Fully Paid</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs">
-                              {job.paymentStatus || "Awaiting Payment"}
-                            </Badge>
-                          )}
-                          {job.isDeskItem && (
-                            <Badge variant="outline" className="text-blue-600 border-blue-300 bg-blue-50/50 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
-                              On Desk
-                            </Badge>
-                          )}
+                      <div className="flex items-start gap-3 flex-1">
+                        <div className="pt-1" onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={(checked) => {
+                              setSelectedExistingJobOrderIds(prev =>
+                                checked ? [...prev, job.id] : prev.filter(x => x !== job.id)
+                              );
+                            }}
+                          />
                         </div>
-                        <div className="text-xs text-muted-foreground line-clamp-1">
-                          {job.generalRemark ||
-                            (job.items && job.items[0]?.description
-                              ? `${job.items[0].description}${job.items.length > 1 ? ` (+${job.items.length - 1} more items)` : ""}`
-                              : "Workshop Service Job")}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-                          <Clock className="h-3 w-3" />
-                          {job.date ? format(new Date(job.date), "dd MMM yyyy") : "Date N/A"}
-                          {job.type && <span>· Type: {job.type}</span>}
+                        <div className="space-y-1 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-sm text-foreground">
+                              #{job.jobOrderNumber || job.id.substring(0, 8)}
+                            </span>
+                            <Badge variant="outline" className="text-xs font-normal">
+                              {job.customerName || "Customer"}
+                            </Badge>
+                            <Badge
+                              variant={job.status === "Completed" ? "default" : "secondary"}
+                              className="text-xs"
+                            >
+                              {job.status || "Pending"}
+                            </Badge>
+                            {isPaid ? (
+                              <Badge className="bg-emerald-600 text-white text-xs">Fully Paid</Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs">
+                                {job.paymentStatus || "Awaiting Payment"}
+                              </Badge>
+                            )}
+                            {job.isDeskItem && (
+                              <Badge variant="outline" className="text-blue-600 border-blue-300 bg-blue-50/50 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
+                                On Desk
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground line-clamp-1">
+                            {job.generalRemark ||
+                              (job.items && job.items[0]?.description
+                                ? `${job.items[0].description}${job.items.length > 1 ? ` (+${job.items.length - 1} more items)` : ""}`
+                                : "Workshop Service Job")}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+                            <Clock className="h-3 w-3" />
+                            {job.date ? format(new Date(job.date), "dd MMM yyyy") : "Date N/A"}
+                            {job.type && <span>· Type: {job.type}</span>}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0">
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 pl-7 sm:pl-0">
                         <div className="text-right">
                           <div className="text-xs text-muted-foreground">Total Value</div>
                           <div className="font-bold text-sm text-blue-700 dark:text-blue-400">
@@ -10637,7 +10763,10 @@ export function AccountantWorkflowDesk() {
                         <Button
                           size="sm"
                           disabled={isFacilitatingJobOrder}
-                          onClick={() => handleSelectExistingJobOrder(job)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectExistingJobOrder(job);
+                          }}
                           className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs shrink-0"
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -10651,10 +10780,30 @@ export function AccountantWorkflowDesk() {
             )}
           </div>
 
-          <DialogFooter className="pt-3 border-t mt-auto shrink-0">
-            <Button variant="outline" onClick={() => setIsSelectExistingJobOrderModalOpen(false)}>
+          <DialogFooter className="pt-3 border-t mt-auto shrink-0 flex items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsSelectExistingJobOrderModalOpen(false);
+                setSelectedExistingJobOrderIds([]);
+              }}
+            >
               Close
             </Button>
+            {selectedExistingJobOrderIds.length > 0 && (
+              <Button
+                onClick={handleBatchBringJobOrdersToDesk}
+                disabled={isBatchFacilitating}
+                className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5 font-semibold text-xs shadow-xs"
+              >
+                {isBatchFacilitating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                <span>Bring ({selectedExistingJobOrderIds.length}) Job Orders to Desk</span>
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -10662,7 +10811,13 @@ export function AccountantWorkflowDesk() {
       {/* ========================================================================= */}
       {/* DIALOG: SELECT EXISTING REQUEST TO FACILITATE                             */}
       {/* ========================================================================= */}
-      <Dialog open={isSelectExistingRequestModalOpen} onOpenChange={setIsSelectExistingRequestModalOpen}>
+      <Dialog
+        open={isSelectExistingRequestModalOpen}
+        onOpenChange={(open) => {
+          setIsSelectExistingRequestModalOpen(open);
+          if (!open) setSelectedExistingRequestIds([]);
+        }}
+      >
         <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto flex flex-col p-4 sm:p-6">
           <DialogHeader className="pb-3 border-b shrink-0">
             <DialogTitle className="flex items-center gap-2 text-lg text-emerald-700 dark:text-emerald-400">
@@ -10670,7 +10825,7 @@ export function AccountantWorkflowDesk() {
               Select Existing Request / Requisition
             </DialogTitle>
             <DialogDescription>
-              Select an existing Requisition created from the Requests registry. Bringing it to your desk will automatically open the prompt to inform the admin for approval.
+              Select one or multiple existing Requisitions from the registry to bring to your Accountant Desk.
             </DialogDescription>
           </DialogHeader>
 
@@ -10715,6 +10870,32 @@ export function AccountantWorkflowDesk() {
             </div>
           </div>
 
+          {selectableRequests.length > 0 && (
+            <div className="flex items-center justify-between px-3 py-2 bg-muted/40 rounded-lg border text-xs shrink-0 mb-2">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="select-all-requests"
+                  checked={selectableRequests.length > 0 && selectableRequests.every(r => selectedExistingRequestIds.includes(r.id))}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      setSelectedExistingRequestIds(selectableRequests.map(r => r.id));
+                    } else {
+                      setSelectedExistingRequestIds([]);
+                    }
+                  }}
+                />
+                <Label htmlFor="select-all-requests" className="text-xs font-semibold cursor-pointer">
+                  Select All ({selectableRequests.length})
+                </Label>
+              </div>
+              {selectedExistingRequestIds.length > 0 && (
+                <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-semibold text-[11px]">
+                  {selectedExistingRequestIds.length} selected
+                </Badge>
+              )}
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto pr-1.5 space-y-2.5 max-h-[60vh] sm:max-h-[65vh]">
             {selectableRequests.length === 0 ? (
               <div className="text-center py-12 border rounded-lg bg-muted/20">
@@ -10730,6 +10911,7 @@ export function AccountantWorkflowDesk() {
                       ? req.totalCost
                       : (req.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
                   const isPending = req.status === "Pending";
+                  const isSelected = selectedExistingRequestIds.includes(req.id);
 
                   const isForStockReq =
                     req.requestAssociation === "FOR_STOCK" ||
@@ -10743,90 +10925,112 @@ export function AccountantWorkflowDesk() {
                   return (
                     <div
                       key={req.id}
-                      className="p-3.5 border rounded-lg hover:border-emerald-400 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card"
+                      onClick={() => {
+                        setSelectedExistingRequestIds(prev =>
+                          prev.includes(req.id) ? prev.filter(x => x !== req.id) : [...prev, req.id]
+                        );
+                      }}
+                      className={cn(
+                        "p-3.5 border rounded-lg transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card cursor-pointer",
+                        isSelected
+                          ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 ring-1 ring-emerald-500/50"
+                          : "hover:border-emerald-400 hover:bg-emerald-50/20 dark:hover:bg-emerald-950/10"
+                      )}
                     >
-                      <div className="space-y-1 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-foreground">
-                            #{req.purchaseOrderNumber || req.id.substring(0, 8)}
-                          </span>
-                          <Badge variant="outline" className="text-xs font-normal">
-                            {isFromStockReq ? "—" : (req.vendorName || "Various / Staff")}
-                          </Badge>
-                          {/* Lifecycle Badges: Pending -> Approved (Needs Confirmation) -> Confirmed Received / Completed */}
-                          {isPending ? (
-                            <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 text-xs font-medium">
-                              Pending Approval
-                            </Badge>
-                          ) : req.status === "Approved" && !req.receivedByName && !req.isReceived ? (
-                            <>
-                              <Badge className="bg-emerald-600 text-white text-xs font-medium">
-                                Approved
-                              </Badge>
-                              <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 text-xs font-medium flex items-center gap-1">
-                                <Clock className="h-3 w-3 text-amber-600" /> Needs Receipt Confirmation
-                              </Badge>
-                            </>
-                          ) : (req.receivedByName || req.isReceived || req.status === "Completed") ? (
-                            <>
-                              <Badge className="bg-emerald-600/15 text-emerald-800 border-emerald-300 dark:text-emerald-300 text-xs font-medium flex items-center gap-1">
-                                <CheckCircle className="h-3 w-3 text-emerald-600" /> Confirmed Received
-                              </Badge>
-                              <Badge variant="secondary" className="text-xs font-medium">
-                                Completed
-                              </Badge>
-                            </>
-                          ) : (
-                            <Badge variant="outline" className="text-xs">
-                              {req.status || "Approved"}
-                            </Badge>
-                          )}
-                          {req.isDeskItem && (
-                            <Badge variant="outline" className="text-emerald-600 border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-medium">
-                              On Desk
-                            </Badge>
-                          )}
+                      <div className="flex items-start gap-3 flex-1">
+                        <div className="pt-1" onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={(checked) => {
+                              setSelectedExistingRequestIds(prev =>
+                                checked ? [...prev, req.id] : prev.filter(x => x !== req.id)
+                              );
+                            }}
+                          />
                         </div>
-                        <div className="text-xs text-muted-foreground line-clamp-1">
-                          {req.description?.replace(/\[(PENDING VERBAL APPROVAL|VERBAL DISBURSAL)\]/g, "").trim() ||
-                            (req.items && req.items[0]
-                              ? `${(req.items[0] as any).description || req.items[0].name}${req.items.length > 1 ? ` (+${req.items.length - 1} more items)` : ""}`
-                              : "Requisition / Expense")}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-                          <Clock className="h-3 w-3" />
-                          {req.date ? format(new Date(req.date), "dd MMM yyyy") : "Date N/A"}
-                          {(() => {
-                            const reqUser = users.find((u) => u.id === req.requestedById)?.name;
-                            const assignedUser = (req.assignedToIds || [])
-                              .map((id) => users.find((u) => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(", ");
-                            const approverUser = users.find((u) => u.id === req.approvedById)?.name;
-                            return (
+                        <div className="space-y-1 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-sm text-foreground">
+                              #{req.purchaseOrderNumber || req.id.substring(0, 8)}
+                            </span>
+                            <Badge variant="outline" className="text-xs font-normal">
+                              {isFromStockReq ? "—" : (req.vendorName || "Various / Staff")}
+                            </Badge>
+                            {/* Lifecycle Badges: Pending -> Approved (Needs Confirmation) -> Confirmed Received / Completed */}
+                            {isPending ? (
+                              <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 text-xs font-medium">
+                                Pending Approval
+                              </Badge>
+                            ) : req.status === "Approved" && !req.receivedByName && !req.isReceived ? (
                               <>
-                                {reqUser ? <span>· Request For: {reqUser}</span> : null}
-                                {assignedUser && (
-                                  <span className="inline-flex items-center gap-1">
-                                    · Assigned: {assignedUser}
-                                    {approverUser && approverUser !== assignedUser && (
-                                      <>
-                                        <ArrowRight className="h-2.5 w-2.5 inline text-emerald-600" />
-                                        <span className="text-emerald-600 font-semibold">{approverUser}</span>
-                                      </>
-                                    )}
-                                  </span>
-                                )}
-                                {!assignedUser && approverUser && (
-                                  <span>· Approver: {approverUser}</span>
-                                )}
+                                <Badge className="bg-emerald-600 text-white text-xs font-medium">
+                                  Approved
+                                </Badge>
+                                <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 text-xs font-medium flex items-center gap-1">
+                                  <Clock className="h-3 w-3 text-amber-600" /> Needs Receipt Confirmation
+                                </Badge>
                               </>
-                            );
-                          })()}
+                            ) : (req.receivedByName || req.isReceived || req.status === "Completed") ? (
+                              <>
+                                <Badge className="bg-emerald-600/15 text-emerald-800 border-emerald-300 dark:text-emerald-300 text-xs font-medium flex items-center gap-1">
+                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> Confirmed Received
+                                </Badge>
+                                <Badge variant="secondary" className="text-xs font-medium">
+                                  Completed
+                                </Badge>
+                              </>
+                            ) : (
+                              <Badge variant="outline" className="text-xs">
+                                {req.status || "Approved"}
+                              </Badge>
+                            )}
+                            {req.isDeskItem && (
+                              <Badge variant="outline" className="text-emerald-600 border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-medium">
+                                On Desk
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground line-clamp-1">
+                            {req.description?.replace(/\[(PENDING VERBAL APPROVAL|VERBAL DISBURSAL)\]/g, "").trim() ||
+                              (req.items && req.items[0]
+                                ? `${(req.items[0] as any).description || req.items[0].name}${req.items.length > 1 ? ` (+${req.items.length - 1} more items)` : ""}`
+                                : "Requisition / Expense")}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+                            <Clock className="h-3 w-3" />
+                            {req.date ? format(new Date(req.date), "dd MMM yyyy") : "Date N/A"}
+                            {(() => {
+                              const reqUser = users.find((u) => u.id === req.requestedById)?.name;
+                              const assignedUser = (req.assignedToIds || [])
+                                .map((id) => users.find((u) => u.id === id)?.name)
+                                .filter(Boolean)
+                                .join(", ");
+                              const approverUser = users.find((u) => u.id === req.approvedById)?.name;
+                              return (
+                                <>
+                                  {reqUser ? <span>· Request For: {reqUser}</span> : null}
+                                  {assignedUser && (
+                                    <span className="inline-flex items-center gap-1">
+                                      · Assigned: {assignedUser}
+                                      {approverUser && approverUser !== assignedUser && (
+                                        <>
+                                          <ArrowRight className="h-2.5 w-2.5 inline text-emerald-600" />
+                                          <span className="text-emerald-600 font-semibold">{approverUser}</span>
+                                        </>
+                                      )}
+                                    </span>
+                                  )}
+                                  {!assignedUser && approverUser && (
+                                    <span>· Approver: {approverUser}</span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0">
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 pl-7 sm:pl-0">
                         <div className="text-right">
                           <div className="text-xs text-muted-foreground">Amount</div>
                           <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
@@ -10866,7 +11070,10 @@ export function AccountantWorkflowDesk() {
                           <Button
                             size="sm"
                             disabled={isFacilitatingRequest}
-                            onClick={() => handleSelectExistingRequest(req)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectExistingRequest(req);
+                            }}
                             className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs shrink-0"
                           >
                             <Check className="h-3.5 w-3.5" />
@@ -10881,10 +11088,30 @@ export function AccountantWorkflowDesk() {
             )}
           </div>
 
-          <DialogFooter className="pt-3 border-t mt-auto shrink-0">
-            <Button variant="outline" onClick={() => setIsSelectExistingRequestModalOpen(false)}>
+          <DialogFooter className="pt-3 border-t mt-auto shrink-0 flex items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsSelectExistingRequestModalOpen(false);
+                setSelectedExistingRequestIds([]);
+              }}
+            >
               Close
             </Button>
+            {selectedExistingRequestIds.length > 0 && (
+              <Button
+                onClick={handleBatchBringRequestsToDesk}
+                disabled={isBatchFacilitating}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 font-semibold text-xs shadow-xs"
+              >
+                {isBatchFacilitating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                <span>Bring ({selectedExistingRequestIds.length}) Requests to Desk</span>
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
