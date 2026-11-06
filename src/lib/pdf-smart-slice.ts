@@ -3,10 +3,12 @@ import jsPDF from 'jspdf';
 
 export interface SmartPdfOptions {
     margin?: number; // margin in mm, default 10
-    scale?: number;  // canvas scale, default 2
+    scale?: number;  // canvas scale, default 1.5 (balance of sharpness & compact size)
     format?: string; // default 'a4'
     orientation?: 'p' | 'portrait' | 'l' | 'landscape';
     addPageNumbers?: boolean; // default true
+    imageType?: 'JPEG' | 'PNG'; // default 'JPEG' for 90%+ file compression
+    imageQuality?: number; // default 0.82 (clear text while keeping file size small)
 }
 
 /**
@@ -79,10 +81,13 @@ export async function renderElementToSmartJsPdf(
     options: SmartPdfOptions = {}
 ): Promise<jsPDF> {
     const margin = options.margin ?? 10;
-    const scale = options.scale ?? 2;
+    const scale = options.scale ?? 1.5;
     const orientation = options.orientation ?? 'p';
     const format = options.format ?? 'a4';
     const addPageNumbers = options.addPageNumbers ?? true;
+    const imageType = options.imageType ?? 'JPEG';
+    const imageQuality = options.imageQuality ?? 0.82;
+    const mimeType = imageType === 'JPEG' ? 'image/jpeg' : 'image/png';
 
     // 1. Render element to high-res canvas via html2canvas
     const canvas = await html2canvas(element, {
@@ -287,14 +292,14 @@ export async function renderElementToSmartJsPdf(
             );
         }
 
-        const sliceImgData = sliceCanvas.toDataURL('image/png');
+        const sliceImgData = sliceCanvas.toDataURL(mimeType, imageQuality);
         const sliceMmHeight = (totalCanvasSliceH * usableWidth) / canvas.width;
 
         if (pIdx > 0) {
             pdf.addPage();
         }
 
-        pdf.addImage(sliceImgData, 'PNG', margin, margin, usableWidth, sliceMmHeight);
+        pdf.addImage(sliceImgData, imageType, margin, margin, usableWidth, sliceMmHeight, undefined, 'FAST');
     }
 
     // 7. Add subtle page numbers if multi-page

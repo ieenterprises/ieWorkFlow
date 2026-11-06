@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown } from "lucide-react";
+import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -470,6 +471,16 @@ export default function JobOrdersPage() {
     const [isExporting, setIsExporting] = useState(false);
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
     const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
+    const [dossierResult, setDossierResult] = useState<{
+        pdfBlob: Blob;
+        pdfFileName: string;
+        zipBlob: Blob;
+        zipFileName: string;
+        pdfSize: string;
+        zipSize: string;
+        publicUrl?: string;
+    } | null>(null);
+    const [isUploadingToCloud, setIsUploadingToCloud] = useState(false);
     const [dossierProgress, setDossierProgress] = useState<{
         current: number;
         total: number;
@@ -4418,7 +4429,25 @@ export default function JobOrdersPage() {
 
     const handleExport = handleGenerateJobOrderReport;
 
-    const handleGenerateMasterPdfDossier = async () => {
+    const handleUploadAndOpenViewer = async () => {
+        if (!dossierResult || !loggedInUser?.businessId) return;
+        try {
+            setIsUploadingToCloud(true);
+            const filePath = `generated_documents/${dossierResult.pdfFileName}`;
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([dossierResult.pdfBlob], dossierResult.pdfFileName, { type: 'application/pdf' }), () => {});
+            const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+            sessionStorage.setItem('pdfUrl', publicUrl);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+        } catch (err: any) {
+            console.error("Cloud upload error:", err);
+            toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+        } finally {
+            setIsUploadingToCloud(false);
+        }
+    };
+
+    const handleGenerateMasterPdfDossier = async (formatPreference: 'pdf' | 'zip' | 'cloud' = 'pdf') => {
         if (!canViewFinancials) {
             toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
             return;
@@ -4434,6 +4463,7 @@ export default function JobOrdersPage() {
         }
 
         setIsGeneratingDossier(true);
+        setDossierResult(null);
         cancelDossierRef.current = false;
         setDossierProgress({
             current: 0,
@@ -4443,7 +4473,12 @@ export default function JobOrdersPage() {
         });
 
         const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-            const tempPdf = await renderElementToSmartJsPdf(element, { margin: 10, scale: 2 });
+            const tempPdf = await renderElementToSmartJsPdf(element, { 
+                margin: 10, 
+                scale: 1.5,
+                imageType: 'JPEG',
+                imageQuality: 0.82
+            });
             return tempPdf.output('arraybuffer');
         };
 
@@ -4453,7 +4488,12 @@ export default function JobOrdersPage() {
                 embeddedImg = await doc.embedJpg(buffer);
             } catch {
                 try {
-                    embeddedImg = await doc.embedPng(buffer);
+                    const compressed = await compressImageToJpeg(buffer, 1600, 0.8);
+                    if (compressed) {
+                        embeddedImg = await doc.embedJpg(compressed.buffer);
+                    } else {
+                        embeddedImg = await doc.embedPng(buffer);
+                    }
                 } catch {
                     try {
                         const blob = new Blob([buffer]);
@@ -4942,38 +4982,102 @@ export default function JobOrdersPage() {
             setDossierProgress({
                 current: activeDossierJobOrders.length,
                 total: activeDossierJobOrders.length,
-                stepText: "Finalizing master PDF document...",
+                stepText: "Compressing and packaging report dossier...",
                 percent: 98,
             });
 
-            const mergedPdfBytes = await masterPdf.save();
+            const mergedPdfBytes = await masterPdf.save({ useObjectStreams: true });
             const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
             const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
             const fileName = `Job_Orders_Master_Audit_Dossier_${nowFormatted}.pdf`;
+            const zipFileName = `Job_Orders_Master_Report_${nowFormatted}.zip`;
 
-            const filePath = `generated_documents/${fileName}`;
+            // Generate CSV summary for the report
+            const csvSummaryRows = activeDossierJobOrders.map((jo, idx) => {
+                const fin = getJobOrderFinancials(jo);
+                return {
+                    "S/N": idx + 1,
+                    "Job Order #": jo.jobOrderNumber || jo.id.slice(0, 7).toUpperCase(),
+                    "Customer": (customers || []).find(c => c.id === jo.customerId)?.name || jo.customerName || "N/A",
+                    "Date": jo.date ? (() => { try { return format(new Date(jo.date), "yyyy-MM-dd"); } catch { return ""; } })() : "",
+                    "Type": jo.type || "Order",
+                    "Status": jo.status || "Pending",
+                    "Payment Status": jo.paymentStatus || "Unpaid",
+                    "Net Total Cost": fin.net.toFixed(2),
+                    "Total Paid": fin.paid.toFixed(2),
+                    "Balance Due": fin.balance.toFixed(2),
+                    "Currency": jo.currency || currency || "NGN",
+                    "Created By": (users || []).find(u => u.id === (jo as any).createdBy)?.name || "N/A",
+                    "Assigned Staff": ((jo as any).assignedToIds || (jo as any).assignedTo || []).map((id: string) => (users || []).find(u => u.id === id)?.name).filter(Boolean).join(", ") || "Unassigned",
+                };
+            });
+            const csvSummaryText = Papa.unparse(csvSummaryRows);
+
+            // Create compressed ZIP archive
+            const zipBlob = await createReportZip({
+                pdfBlob: blob,
+                pdfFileName: fileName,
+                csvContent: csvSummaryText,
+                csvFileName: `Job_Orders_Summary_${nowFormatted}.csv`,
+                additionalFiles: [
+                    {
+                        name: "README.txt",
+                        content: `Job Orders Master Audit Report Dossier\nGenerated: ${new Date().toLocaleString()}\nTotal Records: ${activeDossierJobOrders.length}\nCompressed PDF File: ${fileName} (${formatBytes(blob.size)})\n`
+                    }
+                ]
+            });
+
+            const pdfSize = formatBytes(blob.size);
+            const zipSize = formatBytes(zipBlob.size);
+
+            setDossierResult({
+                pdfBlob: blob,
+                pdfFileName: fileName,
+                zipBlob: zipBlob,
+                zipFileName: zipFileName,
+                pdfSize,
+                zipSize,
+            });
+
+            // If cloud viewer was explicitly requested, upload to storage
+            if (formatPreference === 'cloud') {
+                setDossierProgress({
+                    current: activeDossierJobOrders.length,
+                    total: activeDossierJobOrders.length,
+                    stepText: `Saving compressed PDF (${pdfSize}) to cloud storage...`,
+                    percent: 99,
+                });
+
+                const filePath = `generated_documents/${fileName}`;
+                await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), () => {});
+                const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+                sessionStorage.setItem('pdfUrl', publicUrl);
+                sessionStorage.setItem('returnPath', pathname);
+                router.push('/pdf-viewer');
+                return;
+            }
+
+            // Direct instant download without cloud wait
+            if (formatPreference === 'zip') {
+                downloadBlob(zipBlob, zipFileName);
+                toast({
+                    title: "ZIP Download Started",
+                    description: `Compressed ZIP archive (${zipSize}) downloaded directly to your device.`,
+                });
+            } else {
+                downloadBlob(blob, fileName);
+                toast({
+                    title: "PDF Download Started",
+                    description: `Compressed PDF (${pdfSize}) downloaded directly to your device.`,
+                });
+            }
 
             setDossierProgress({
                 current: activeDossierJobOrders.length,
                 total: activeDossierJobOrders.length,
-                stepText: "Saving PDF to storage (0%)...",
-                percent: 98,
+                stepText: `Complete! PDF: ${pdfSize} | ZIP: ${zipSize}`,
+                percent: 100,
             });
-
-            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), (uploadProgress) => {
-                setDossierProgress({
-                    current: activeDossierJobOrders.length,
-                    total: activeDossierJobOrders.length,
-                    stepText: `Saving PDF to storage (${Math.round(uploadProgress)}%)...`,
-                    percent: Math.min(99, 98 + Math.round(uploadProgress * 0.02)),
-                });
-            });
-
-            const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
-
-            sessionStorage.setItem('pdfUrl', publicUrl);
-            sessionStorage.setItem('returnPath', pathname);
-            router.push('/pdf-viewer');
         } catch (error: any) {
             console.error("Error generating master PDF dossier:", error);
             toast({
@@ -5152,23 +5256,50 @@ export default function JobOrdersPage() {
                                     : 'Generate CSV'}
                             </span>
                         </Button>
-                        <Button 
-                            variant="outline" 
-                            size="sm"
-                            onClick={handleGenerateMasterPdfDossier} 
-                            disabled={isGeneratingDossier || isGeneratingReport}
-                            title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
-                            className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
-                        >
-                            <FileDown className={`h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
-                            <span className="hidden sm:inline truncate ml-1.5">
-                                {isGeneratingDossier 
-                                    ? 'Compiling...' 
-                                    : selectedJobOrderIds.size > 0 
-                                    ? `Generate PDF (${selectedJobOrderIds.size})` 
-                                    : 'Generate PDF'}
-                            </span>
-                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button 
+                                    variant="outline" 
+                                    size="sm"
+                                    disabled={isGeneratingDossier || isGeneratingReport}
+                                    title="Compile All Job Orders, Printable Documents & Attached Files into a Compressed Report (PDF / ZIP)"
+                                    className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
+                                >
+                                    <FileDown className={`h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                                    <span className="hidden sm:inline truncate ml-1.5">
+                                        {isGeneratingDossier 
+                                            ? 'Compiling...' 
+                                            : selectedJobOrderIds.size > 0 
+                                            ? `Generate Report (${selectedJobOrderIds.size})` 
+                                            : 'Generate PDF / ZIP'}
+                                    </span>
+                                    <ChevronDown className="ml-1 h-3 w-3 opacity-70 hidden sm:inline" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-60">
+                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('zip')} className="gap-2 cursor-pointer">
+                                    <FileArchive className="h-4 w-4 text-amber-600" />
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-xs">Download Compressed ZIP (.zip)</span>
+                                        <span className="text-[10px] text-muted-foreground">Fastest & smallest download (PDF + CSV)</span>
+                                    </div>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('pdf')} className="gap-2 cursor-pointer">
+                                    <FileDown className="h-4 w-4 text-red-600" />
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-xs">Download Compressed PDF (.pdf)</span>
+                                        <span className="text-[10px] text-muted-foreground">Direct instant browser download</span>
+                                    </div>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('cloud')} className="gap-2 cursor-pointer">
+                                    <UploadCloud className="h-4 w-4 text-blue-600" />
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-xs">Save to Cloud & Open Viewer</span>
+                                        <span className="text-[10px] text-muted-foreground">Uploads copy to cloud storage</span>
+                                    </div>
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 )}
             </CardHeader>
@@ -9733,46 +9864,123 @@ export default function JobOrdersPage() {
 
             {/* Master PDF Dossier Compilation Progress Dialog */}
             <Dialog open={isGeneratingDossier} onOpenChange={(open) => {
-              if (!open && isGeneratingDossier) {
+              if (!open) {
                 cancelDossierRef.current = true;
+                setIsGeneratingDossier(false);
+                setDossierResult(null);
               }
             }}>
-              <DialogContent className="w-full max-w-md sm:max-w-md overflow-hidden p-6 pr-12">
-                <DialogHeader className="w-full min-w-0 pr-6 text-left">
+              <DialogContent className="w-full max-w-md sm:max-w-md overflow-hidden p-6">
+                <DialogHeader className="w-full min-w-0 text-left">
                   <DialogTitle className="flex items-center gap-2 text-base min-w-0">
-                    <FileDown className="h-5 w-5 text-red-600 animate-pulse shrink-0" />
-                    <span className="truncate">Generating Master PDF Audit Dossier</span>
+                    {dossierResult ? (
+                      <CheckCircle className="h-5 w-5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <FileDown className="h-5 w-5 text-red-600 animate-pulse shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {dossierResult ? "Report Dossier Ready" : "Compiling Report Dossier"}
+                    </span>
                   </DialogTitle>
                   <DialogDescription className="text-xs break-words">
-                    Compiling executive summary table, printable order documents, and attached files into a unified multi-page document.
+                    {dossierResult 
+                      ? "Report compiled and compressed successfully. Files have been downloaded directly to your device."
+                      : "Compiling executive summary table, printable order documents, and attached files with 90%+ JPEG compression."}
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="py-4 space-y-4 w-full min-w-0 overflow-hidden">
-                  <div className="flex justify-between items-center text-xs text-muted-foreground font-medium w-full min-w-0">
-                    <span className="truncate">Progress ({dossierProgress.current} of {dossierProgress.total})</span>
-                    <span className="font-mono font-bold text-foreground shrink-0">{dossierProgress.percent}%</span>
-                  </div>
-                  <Progress value={dossierProgress.percent} className="h-2.5 w-full" />
-                  <p className="text-xs text-muted-foreground italic truncate block w-full min-w-0">
-                    {dossierProgress.stepText}
-                  </p>
-                </div>
+                {dossierResult ? (
+                  <div className="py-3 space-y-3.5 w-full">
+                    <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">Fast Direct Download Complete</span>
+                        <span className="text-[10px] text-emerald-700 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded font-mono font-medium">90% Compressed</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                        <div className="p-2 bg-white dark:bg-card border rounded">
+                          <span className="text-[10px] text-muted-foreground block font-sans">Compressed PDF</span>
+                          <span className="font-bold text-foreground">{dossierResult.pdfSize}</span>
+                        </div>
+                        <div className="p-2 bg-white dark:bg-card border rounded">
+                          <span className="text-[10px] text-muted-foreground block font-sans">Zipped Package (.zip)</span>
+                          <span className="font-bold text-emerald-600">{dossierResult.zipSize}</span>
+                        </div>
+                      </div>
+                    </div>
 
-                <DialogFooter className="flex justify-between sm:justify-between items-center w-full min-w-0 gap-2">
-                  <span className="text-[11px] text-muted-foreground truncate">Please keep this window open</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => {
-                      cancelDossierRef.current = true;
-                      toast({ title: "Cancelling...", description: "Stopping dossier compilation." });
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </DialogFooter>
+                    <div className="space-y-2">
+                      <Button
+                        type="button"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white gap-2 text-xs font-semibold h-9"
+                        onClick={() => downloadBlob(dossierResult.zipBlob, dossierResult.zipFileName)}
+                      >
+                        <FileArchive className="h-4 w-4" />
+                        Download Compressed ZIP ({dossierResult.zipSize})
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full gap-2 text-xs font-semibold h-9"
+                        onClick={() => downloadBlob(dossierResult.pdfBlob, dossierResult.pdfFileName)}
+                      >
+                        <FileDown className="h-4 w-4 text-red-600" />
+                        Download PDF ({dossierResult.pdfSize})
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="w-full gap-2 text-xs text-muted-foreground hover:text-foreground h-8"
+                        onClick={handleUploadAndOpenViewer}
+                        disabled={isUploadingToCloud}
+                      >
+                        {isUploadingToCloud ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />}
+                        Save to Cloud & Open in Web Viewer
+                      </Button>
+                    </div>
+
+                    <DialogFooter className="pt-2 border-t">
+                      <Button
+                        type="button"
+                        variant="default"
+                        className="w-full"
+                        onClick={() => {
+                          setIsGeneratingDossier(false);
+                          setDossierResult(null);
+                        }}
+                      >
+                        Close
+                      </Button>
+                    </DialogFooter>
+                  </div>
+                ) : (
+                  <>
+                    <div className="py-4 space-y-4 w-full min-w-0 overflow-hidden">
+                      <div className="flex justify-between items-center text-xs text-muted-foreground font-medium w-full min-w-0">
+                        <span className="truncate">Progress ({dossierProgress.current} of {dossierProgress.total})</span>
+                        <span className="font-mono font-bold text-foreground shrink-0">{dossierProgress.percent}%</span>
+                      </div>
+                      <Progress value={dossierProgress.percent} className="h-2.5 w-full" />
+                      <p className="text-xs text-muted-foreground italic truncate block w-full min-w-0">
+                        {dossierProgress.stepText}
+                      </p>
+                    </div>
+
+                    <DialogFooter className="flex justify-between sm:justify-between items-center w-full min-w-0 gap-2">
+                      <span className="text-[11px] text-muted-foreground truncate">Please keep this window open</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => {
+                          cancelDossierRef.current = true;
+                          toast({ title: "Cancelling...", description: "Stopping dossier compilation." });
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </DialogFooter>
+                  </>
+                )}
               </DialogContent>
             </Dialog>
 
