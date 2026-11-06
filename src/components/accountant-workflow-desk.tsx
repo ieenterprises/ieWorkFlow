@@ -178,10 +178,12 @@ import {
   PackageMinus,
   Warehouse,
   Camera,
+  FolderSync,
 } from "lucide-react";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
+import { RequisitionImportExportModal } from "@/components/requisition-import-export-modal";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { executeUnmergeJobOrder, executeUnmergeRequest, isUserAdmin, canUserViewFinancials } from "@/lib/merge-utils";
@@ -231,6 +233,7 @@ export function AccountantWorkflowDesk() {
   const [activeTab, setActiveTab] = useState<string>("invoices");
 
   // Filters & Searches
+  const [isImportExportModalOpen, setIsImportExportModalOpen] = useState(false);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<"ALL" | "AWAITING_ALERT" | "PARTIAL" | "PAID" | "RENTAL">("ALL");
   const [invoiceSourceFilter, setInvoiceSourceFilter] = useState<"ALL" | "ACCOUNTANT_DESK" | "REGISTRY_IMPORT">("ALL");
@@ -3866,6 +3869,15 @@ export function AccountantWorkflowDesk() {
           <Button onClick={handleOpenVerbalExpenseModal} variant="outline" className="gap-0 lg:gap-2 border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300" title="New Fast Request">
             <Fuel className="h-4 w-4 text-rose-500" />
             <span className="hidden lg:inline">+ New Fast Request</span>
+          </Button>
+          <Button
+            onClick={() => setIsImportExportModalOpen(true)}
+            variant="outline"
+            className="gap-0 lg:gap-2 border-indigo-200 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300"
+            title="Import & Export Requisitions (Owner & Accountant)"
+          >
+            <FolderSync className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <span className="hidden lg:inline">Import / Export</span>
           </Button>
         </div>
       </div>
@@ -10888,6 +10900,13 @@ export function AccountantWorkflowDesk() {
           }}
         />
       )}
+
+      <RequisitionImportExportModal
+        isOpen={isImportExportModalOpen}
+        onClose={() => setIsImportExportModalOpen(false)}
+        filteredRequests={requests}
+        selectedRequests={requests.filter((r) => selectedExpenseIds.includes(r.id))}
+      />
 
       {isAdmin && (
         <MergeJobOrdersDialog
