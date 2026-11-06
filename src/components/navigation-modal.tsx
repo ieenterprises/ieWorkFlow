@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import { type AnyPermission, isPageAllowedForUser } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star, LogOut, HandHelping, Workflow, ArrowLeftRight } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star, LogOut, HandHelping, Workflow, ArrowLeftRight, Database } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
@@ -53,6 +53,7 @@ const allNavItems: NavItem[] = [
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
   { href: "/stockmovement", icon: ArrowLeftRight, label: "Stock In & Out", featureFlag: 'issuance' },
   { href: "/accountant-workflow-desk", icon: Workflow, label: "Accountant Workflow Desk" },
+  { href: "/data-center", icon: Database, label: "Data Center" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },

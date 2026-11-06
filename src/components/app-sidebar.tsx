@@ -49,6 +49,7 @@ import {
   ArrowLeftRight,
   Globe,
   Trash2,
+  Database,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -103,6 +104,7 @@ const allNavItems: NavItem[] = [
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
   { href: "/stockmovement", icon: ArrowLeftRight, label: "Stock In & Out", featureFlag: 'issuance' },
   { href: "/accountant-workflow-desk", icon: Workflow, label: "Accountant Workflow Desk" },
+  { href: "/data-center", icon: Database, label: "Data Center" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },

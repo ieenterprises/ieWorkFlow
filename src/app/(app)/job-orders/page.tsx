@@ -9,8 +9,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
+import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -181,6 +182,27 @@ export default function JobOrdersPage() {
     const [isDirectAmount, setIsDirectAmount] = useState(false);
     const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
     const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
+
+    // Data Center Material Price Intelligence
+    const dataCenterCatalog = useMemo(() => {
+        return extractMaterialPriceCatalog(jobOrders, requests, currency, exchangeRates);
+    }, [jobOrders, requests, currency, exchangeRates]);
+
+    const currentCustomerName = useMemo(() => {
+        if (!editingJobOrder) return '';
+        return (customers || []).find(c => c.id === editingJobOrder.customerId)?.name || editingJobOrder.customerName || '';
+    }, [editingJobOrder, customers]);
+
+    const itemPriceSuggestions = useMemo(() => {
+        if (!editingItem?.description || editingItem.description.trim().length < 2) return null;
+        return getItemPriceSuggestions(dataCenterCatalog, editingItem.description, currentCustomerName);
+    }, [dataCenterCatalog, editingItem?.description, currentCustomerName]);
+
+    const matchingCatalogSuggestions = useMemo(() => {
+        const query = (editingItem?.description || '').trim();
+        if (query.length < 2) return [];
+        return searchMaterialCatalog(dataCenterCatalog, query).slice(0, 5);
+    }, [dataCenterCatalog, editingItem?.description]);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -7793,6 +7815,26 @@ export default function JobOrdersPage() {
                             <div className="space-y-2">
                                 <Label htmlFor="item-desc">Equipment Description</Label>
                                 <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} required />
+                                {matchingCatalogSuggestions.length > 0 && (
+                                    <div className="p-2 border rounded-md bg-muted/30 space-y-1 mt-1">
+                                        <span className="text-[10px] text-muted-foreground uppercase font-semibold block flex items-center gap-1">
+                                            <Database className="h-3 w-3 text-indigo-600" />
+                                            Data Center Suggestions (Click to fill description):
+                                        </span>
+                                        <div className="flex flex-wrap gap-1">
+                                            {matchingCatalogSuggestions.map((sug) => (
+                                                <button
+                                                    key={sug.id}
+                                                    type="button"
+                                                    onClick={() => setEditingItem(prev => prev ? { ...prev, description: sug.displayName } : null)}
+                                                    className="text-xs px-2 py-0.5 rounded border bg-card hover:bg-indigo-50 hover:border-indigo-400 dark:hover:bg-indigo-950 text-left transition-colors font-medium truncate max-w-full"
+                                                >
+                                                    {sug.displayName}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </>
                       )}
@@ -7829,6 +7871,63 @@ export default function JobOrdersPage() {
                                         onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value) || 0} : null)}
                                         disabled={!isManualItem && editingJobOrder?.type !== 'Rental'}
                                     />
+                                    {/* Data Center Multi-Price Suggestions */}
+                                    {itemPriceSuggestions && itemPriceSuggestions.allClientPrices.length > 0 && (
+                                        <div className="p-2.5 rounded-lg border border-indigo-200/80 bg-indigo-50/40 dark:bg-indigo-950/20 dark:border-indigo-900/60 space-y-2 mt-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-300 flex items-center gap-1">
+                                                    <Database className="h-3 w-3 text-indigo-600" />
+                                                    Data Center Pricing Intelligence
+                                                </span>
+                                                <span className="text-[10px] text-muted-foreground">Click a rate to apply</span>
+                                            </div>
+
+                                            {/* Specific price charged to currently selected client */}
+                                            {itemPriceSuggestions.clientSpecificPrice && (
+                                                <div className="p-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded flex items-center justify-between text-xs">
+                                                    <div className="space-y-0.5">
+                                                        <span className="text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold block">
+                                                            Last rate for this client ({itemPriceSuggestions.clientSpecificPrice.clientName}):
+                                                        </span>
+                                                        <span className="font-mono font-bold text-xs text-emerald-900 dark:text-emerald-200">
+                                                            {itemPriceSuggestions.clientSpecificPrice.currency} {itemPriceSuggestions.clientSpecificPrice.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                                        </span>
+                                                    </div>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        className="h-6 px-2 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                                        onClick={() => setEditingItem(prev => prev ? { ...prev, price: itemPriceSuggestions.clientSpecificPrice!.price } : null)}
+                                                    >
+                                                        Apply Rate
+                                                    </Button>
+                                                </div>
+                                            )}
+
+                                            {/* Breakdown across all other clients */}
+                                            {itemPriceSuggestions.allClientPrices.length > 0 && (
+                                                <div className="space-y-1">
+                                                    <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
+                                                        Rates Charged to Other Clients:
+                                                    </span>
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {itemPriceSuggestions.allClientPrices.slice(0, 4).map((cp, idx) => (
+                                                            <button
+                                                                key={idx}
+                                                                type="button"
+                                                                onClick={() => setEditingItem(prev => prev ? { ...prev, price: cp.price } : null)}
+                                                                className="text-[11px] font-mono px-2 py-1 rounded border bg-card hover:bg-indigo-50 hover:border-indigo-400 dark:hover:bg-indigo-950 text-left transition-colors flex items-center gap-1"
+                                                                title={`Click to set unit price to ${cp.currency} ${cp.price.toLocaleString()}`}
+                                                            >
+                                                                <span className="font-semibold text-foreground truncate max-w-[110px]">{cp.clientName}:</span>
+                                                                <span className="font-bold text-emerald-700 dark:text-emerald-400">{cp.currency} {cp.price.toLocaleString()}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
