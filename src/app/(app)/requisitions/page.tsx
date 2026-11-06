@@ -412,7 +412,7 @@ export default function RequisitionsPage() {
         requestAssociation: reqAssoc,
         jobOrderId: realJobId,
       };
-      setApprovalMode(requisition.status === 'Approved' ? "ALREADY_APPROVED" : "PENDING_APPROVAL");
+      setApprovalMode(requisition.status === 'Approved' || requisition.status === 'Completed' ? "ALREADY_APPROVED" : "PENDING_APPROVAL");
       const initialApprover = requisition.approvedById || "";
       setApprovedById(initialApprover);
     } else {
@@ -732,6 +732,23 @@ export default function RequisitionsPage() {
       requisitionData.createdBy = createdById;
     }
 
+    const originalReq = editingRequisition.id ? requests.find(r => r.id === editingRequisition.id) : null;
+    const wasCompleted = originalReq?.status === 'Completed';
+
+    // If an existing requisition was previously Completed, or if it was re-edited, reset completion flags so it cleanly re-enters the Accountant Workflow Desk phases
+    if (editingRequisition.id && (wasCompleted || originalReq?.isTreated || originalReq?.isReceived)) {
+      requisitionData.isDeskItem = true;
+      requisitionData.isTreated = false;
+      requisitionData.treatedAt = null as any;
+      requisitionData.isReceived = false;
+      requisitionData.receivedByName = null as any;
+      requisitionData.receivedById = null as any;
+      requisitionData.receivedDate = null as any;
+      requisitionData.receiptNote = null as any;
+      requisitionData.isPurchased = false;
+      requisitionData.deskOrigin = "REGISTRY_IMPORT";
+    }
+
     // Filter out any undefined fields so Firestore never rejects the document
     const cleanRequisitionData: Record<string, any> = {};
     for (const [k, v] of Object.entries(requisitionData)) {
@@ -741,7 +758,14 @@ export default function RequisitionsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), cleanRequisitionData);
-            toast({ title: "Requisition Updated" });
+            if (wasCompleted) {
+              toast({ 
+                title: "Requisition Re-opened & Updated", 
+                description: `Status updated to ${requisitionData.status}. Moved to Accountant Workflow Desk for phase review.`,
+              });
+            } else {
+              toast({ title: "Requisition Updated" });
+            }
         } else {
             await addDoc(collection(db, 'requests'), cleanRequisitionData);
             if (isNonCurrentAsset) {

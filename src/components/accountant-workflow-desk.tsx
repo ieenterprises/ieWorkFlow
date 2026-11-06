@@ -362,7 +362,7 @@ export function AccountantWorkflowDesk() {
   // Existing Request Selection Modal
   const [isSelectExistingRequestModalOpen, setIsSelectExistingRequestModalOpen] = useState(false);
   const [existingRequestSearch, setExistingRequestSearch] = useState("");
-  const [existingRequestStatusFilter, setExistingRequestStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED">("ALL");
+  const [existingRequestStatusFilter, setExistingRequestStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "COMPLETED">("ALL");
   const [isFacilitatingRequest, setIsFacilitatingRequest] = useState(false);
   const [selectedExistingRequestIds, setSelectedExistingRequestIds] = useState<string[]>([]);
 
@@ -1777,6 +1777,30 @@ export function AccountantWorkflowDesk() {
     }
   };
 
+  // Mark Expense as 100% Completed & Closed out (Phase 4 final completion)
+  const handleMarkExpenseCompleted = async (exp: any) => {
+    try {
+      await updateRequest(exp.id, sanitizeFirestoreData({
+        status: "Completed",
+        isTreated: true,
+        treatedAt: new Date().toISOString(),
+        isReceived: true,
+        isDeskItem: true,
+      }));
+      toast({
+        title: "Request Completed",
+        description: `Request #${exp.purchaseOrderNumber || exp.id.slice(0, 7)} has been marked as Completed and closed.`,
+      });
+    } catch (err: any) {
+      console.error("Error completing expense:", err);
+      toast({
+        title: "Error Completing Request",
+        description: err.message || "Failed to mark request as completed.",
+        variant: "destructive",
+      });
+    }
+  };
+
   // Open Confirm Bank Alert Modal
   const handleOpenConfirmAlert = (inv: JobOrder) => {
     setSelectedJobOrder(inv);
@@ -1838,27 +1862,37 @@ export function AccountantWorkflowDesk() {
   const handleSelectExistingRequest = async (req: Request) => {
     try {
       setIsFacilitatingRequest(true);
-      // Bring to desk (isDeskItem: true, isTreated: false)
-      await updateRequest(req.id, {
+      const isCompleted = req.status === "Completed";
+      // Bring to desk (isDeskItem: true, isTreated: false) and reset completion markers if previously completed
+      const updateData: Partial<Request> = {
+        status: isCompleted ? "Approved" : req.status || "Approved",
         isTreated: false,
         isDeskItem: true,
         deskOrigin: "REGISTRY_IMPORT",
-      });
+        ...(isCompleted ? {
+          isReceived: false,
+          receivedByName: undefined,
+          receivedById: undefined,
+          receivedDate: undefined,
+          receiptNote: undefined,
+          treatedAt: undefined,
+        } : {}),
+      };
+
+      await updateRequest(req.id, sanitizeFirestoreData(updateData));
 
       const updatedReq: Request = {
         ...req,
-        isTreated: false,
-        isDeskItem: true,
-        deskOrigin: "REGISTRY_IMPORT",
-      };
+        ...updateData,
+      } as Request;
 
       setIsSelectExistingRequestModalOpen(false);
       // Immediately open the Share / Boss Approval dialog
       handleOpenShareExpense(updatedReq);
 
       toast({
-        title: "Request Brought to Desk",
-        description: `Request #${req.purchaseOrderNumber || req.id.substring(0, 8)} brought to desk. Ready to inform admin for approval.`,
+        title: isCompleted ? "Request Re-opened on Desk" : "Request Brought to Desk",
+        description: `Request #${req.purchaseOrderNumber || req.id.substring(0, 8)} is now active on your desk (${updateData.status}).`,
       });
     } catch (error: any) {
       console.error("Error facilitating existing request:", error);
@@ -1913,10 +1947,21 @@ export function AccountantWorkflowDesk() {
     try {
       const batch = writeBatch(db);
       for (const id of selectedExistingRequestIds) {
+        const reqObj = (requests || []).find(r => r.id === id);
+        const isCompleted = reqObj?.status === "Completed";
         batch.update(doc(db, "requests", id), sanitizeFirestoreData({
+          status: isCompleted ? "Approved" : reqObj?.status || "Approved",
           isTreated: false,
           isDeskItem: true,
           deskOrigin: "REGISTRY_IMPORT",
+          ...(isCompleted ? {
+            isReceived: false,
+            receivedByName: undefined,
+            receivedById: undefined,
+            receivedDate: undefined,
+            receiptNote: undefined,
+            treatedAt: undefined,
+          } : {}),
         }));
       }
       await batch.commit();
@@ -3368,12 +3413,18 @@ export function AccountantWorkflowDesk() {
           Boolean(r.isStockRequisition);
         const isFullyPaid = isFromStockReq || r.paymentStatus === "Fully Paid" || (amountPaid >= total && total > 0);
         const isPartiallyPaid = !isFullyPaid && !isFromStockReq && amountPaid > 0;
-        const isFullyApproved = r.status === "Approved" || r.status === "Completed";
-        // A request is treated/closed only when BOTH approved AND confirmed received (funds or stock handed over)
-        const isConfirmedReceived = Boolean(r.receivedByName || r.isReceived || r.status === "Completed");
-        const isTreated = (Boolean(r.isTreated) && isConfirmedReceived) || (isFromStockReq
-          ? (isFullyApproved && isConfirmedReceived)
-          : (isFullyApproved && isFullyPaid && balanceDue <= 0 && isConfirmedReceived));
+        const isCompletedStatus = (r.status as any) === "Completed";
+        const isFullyApproved = r.status === "Approved" || isCompletedStatus;
+        // A request is treated/closed only when status is "Completed", OR when explicitly isTreated is true AND confirmed received.
+        // If isTreated is explicitly false, or status is "Approved" (re-opened/re-edited), it remains active in the desk phases.
+        const isConfirmedReceived = Boolean(r.receivedByName || r.isReceived || isCompletedStatus);
+        const isTreated = r.isTreated === false ? false : (
+          isCompletedStatus ||
+          (Boolean(r.isTreated) && isConfirmedReceived) ||
+          (isFromStockReq
+            ? (isCompletedStatus && isConfirmedReceived)
+            : (isCompletedStatus && isFullyPaid && balanceDue <= 0 && isConfirmedReceived))
+        );
 
         // Converted Base Amounts:
         const baseTotalConv = isFromStockReq
@@ -3525,6 +3576,7 @@ export function AccountantWorkflowDesk() {
     return (requests || []).filter((req) => {
       if (existingRequestStatusFilter === "PENDING" && req.status !== "Pending") return false;
       if (existingRequestStatusFilter === "APPROVED" && req.status !== "Approved") return false;
+      if (existingRequestStatusFilter === "COMPLETED" && req.status !== "Completed") return false;
 
       if (existingRequestSearch.trim()) {
         const q = existingRequestSearch.toLowerCase();
@@ -5149,7 +5201,7 @@ export function AccountantWorkflowDesk() {
                                 // From Stock -> Handed off to Stock Out
                                 if (isFromStockReq) {
                                   const isStockReleased =
-                                    exp.status === "Completed" ||
+                                    (exp.status as any) === "Completed" ||
                                     Boolean(exp.issuedById) ||
                                     Boolean(exp.isMovedFromStock) ||
                                     Boolean(exp.isTreated);
@@ -5219,6 +5271,21 @@ export function AccountantWorkflowDesk() {
                                   );
                                 }
 
+                                // Phase 4: Ready for final completion sign-off
+                                if (!exp.isTreated && exp.status === "Approved") {
+                                  return (
+                                    <Button
+                                      size="sm"
+                                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                                      onClick={() => handleMarkExpenseCompleted(exp)}
+                                      title="Mark request as Completed and close out of active phases"
+                                    >
+                                      <CheckCircle className="h-3.5 w-3.5 mr-1" />
+                                      Mark Completed
+                                    </Button>
+                                  );
+                                }
+
                                 return null;
                               })()}
 
@@ -5283,6 +5350,11 @@ export function AccountantWorkflowDesk() {
                                     <HandCoins className="mr-2 h-4 w-4 text-emerald-600" />
                                     {exp.receivedByName ? `Change Recipient (${exp.receivedByName})` : "Confirm Funds / Stock Received"}
                                   </DropdownMenuItem>
+                                  {!exp.isTreated && exp.status === "Approved" && (
+                                    <DropdownMenuItem onClick={() => handleMarkExpenseCompleted(exp)} className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                      <CheckCircle className="mr-2 h-4 w-4 text-emerald-600" /> Mark as Completed & Close
+                                    </DropdownMenuItem>
+                                  )}
                                   <DropdownMenuItem onClick={() => handleOpenPrintVoucher(exp)}>
                                     <Printer className="mr-2 h-4 w-4" /> Print Payment Voucher
                                   </DropdownMenuItem>
@@ -10866,6 +10938,15 @@ export function AccountantWorkflowDesk() {
                 className="text-xs"
               >
                 Approved
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={existingRequestStatusFilter === "COMPLETED" ? "default" : "outline"}
+                onClick={() => setExistingRequestStatusFilter("COMPLETED")}
+                className="text-xs"
+              >
+                Completed
               </Button>
             </div>
           </div>
