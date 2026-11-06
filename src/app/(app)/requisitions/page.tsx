@@ -30,7 +30,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { Progress } from "@/components/ui/progress";
@@ -58,6 +58,7 @@ import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
+import { RequisitionImportExportModal } from "@/components/requisition-import-export-modal";
 import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency, convertToBaseCurrency } from "@/lib/currency";
 
 
@@ -225,6 +226,27 @@ export default function RequisitionsPage() {
     );
   }, [loggedInUser]);
 
+  const isOwnerOrAccountant = useMemo(() => {
+    if (!loggedInUser) return false;
+    const dept = (loggedInUser.department || '').trim().toLowerCase();
+    const portfolio = (loggedInUser.portfolio || '').trim().toLowerCase();
+    const isOwner =
+      dept.includes('owner') ||
+      dept.includes('admin') ||
+      portfolio.includes('owner') ||
+      portfolio.includes('admin') ||
+      Boolean(loggedInUser.isSuperAdmin) ||
+      (businessProfile?.owner_id && businessProfile.owner_id === loggedInUser.id);
+    const isAccountant =
+      dept.includes('accountant') ||
+      dept.includes('accounting') ||
+      dept.includes('finance') ||
+      portfolio.includes('accountant') ||
+      portfolio.includes('accounting');
+    return isOwner || isAccountant;
+  }, [loggedInUser, businessProfile]);
+
+  const [isImportExportModalOpen, setIsImportExportModalOpen] = useState(false);
   const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
   const [requestsToMerge, setRequestsToMerge] = useState<Request[]>([]);
   const [selectedRequisitions, setSelectedRequisitions] = useState<Request[]>([]);
@@ -2333,6 +2355,17 @@ export default function RequisitionsPage() {
           } : undefined}
         >
             <div className="flex items-center gap-2">
+                {isOwnerOrAccountant && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsImportExportModalOpen(true)}
+                    title="Import & Export Requisitions (Owner & Accountant Only)"
+                    className="border-indigo-600/40 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/30 gap-1.5 shadow-xs"
+                  >
+                    <FolderSync className="mr-0 lg:mr-1.5 h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <span className="hidden lg:inline">Import / Export</span>
+                  </Button>
+                )}
                 {canViewFinancials && (
                   <>
                     <Button 
@@ -2396,6 +2429,13 @@ export default function RequisitionsPage() {
           setIsMergeDialogOpen(false);
           setRequestsToMerge([]);
         }}
+      />
+
+      <RequisitionImportExportModal
+        isOpen={isImportExportModalOpen}
+        onClose={() => setIsImportExportModalOpen(false)}
+        filteredRequests={requests.filter(req => !req.excludeFromRequisitions)}
+        selectedRequests={selectedRequisitions}
       />
 
       {/* Add/Edit Requisition Dialog */}
