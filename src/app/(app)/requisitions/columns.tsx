@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase, Clock } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase, Clock, CalendarCheck } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -49,6 +49,7 @@ type GetColumnsProps = {
     onToggleOperationsAccount?: (request: Request) => void;
     onGenerateRestock?: (request: Request) => void;
     onUploadDocuments?: (request: Request) => void;
+    onReconcilePayment?: (request: Request) => void;
 }
 
 export const getColumns = ({
@@ -64,6 +65,7 @@ export const getColumns = ({
     onToggleOperationsAccount,
     onGenerateRestock,
     onUploadDocuments,
+    onReconcilePayment,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -765,6 +767,11 @@ export const getColumns = ({
                                         </DropdownMenuItem>
                                     );
                                 })()}
+                                {!isFromStock && onReconcilePayment && (
+                                    <DropdownMenuItem onClick={() => onReconcilePayment(requisition)}>
+                                        <CalendarCheck className="mr-2 h-4 w-4 text-emerald-600" /> Reconcile Payment Date
+                                    </DropdownMenuItem>
+                                )}
                                 {canEditOrDelete && (
                                     <>
                                     <DropdownMenuSeparator />
