@@ -8116,14 +8116,16 @@ export default function JobOrdersPage() {
                             <AlertTriangle className="h-5 w-5" />
                             <AlertDialogTitle>Move Job Order to Deleted Log?</AlertDialogTitle>
                         </div>
-                        <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+                        <AlertDialogDescription asChild>
+            <div className="space-y-2 pt-2 text-sm text-muted-foreground">
                             <p>
                                 Are you sure you want to delete Job Order <span className="font-semibold text-foreground">#{jobOrderToDelete?.jobOrderNumber}</span> for <span className="font-semibold text-foreground">{jobOrderToDelete?.customerName}</span>?
                             </p>
                             <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
                                 <strong>Safety Notice:</strong> This job order will be moved to the <strong>Deleted Log</strong>. You can review, audit, or restore it at any time from the Deleted Log history.
                             </p>
-                        </AlertDialogDescription>
+                        </div>
+          </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel onClick={() => setJobOrderToDelete(null)}>Cancel</AlertDialogCancel>

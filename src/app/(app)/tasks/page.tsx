@@ -380,14 +380,16 @@ export default function TasksPage() {
               <AlertTriangle className="h-5 w-5" />
               <AlertDialogTitle>Move Task to Deleted Log?</AlertDialogTitle>
             </div>
-            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+            <AlertDialogDescription asChild>
+            <div className="space-y-2 pt-2 text-sm text-muted-foreground">
               <p>
                 Are you sure you want to delete Task: <span className="font-semibold text-foreground">{taskToDelete?.title || taskToDelete?.description}</span>?
               </p>
               <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
                 <strong>Safety Notice:</strong> This task will be moved to the <strong>Deleted Log</strong>. You can view or restore it at any time from the Deleted Log history.
               </p>
-            </AlertDialogDescription>
+            </div>
+          </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setTaskToDelete(null)}>Cancel</AlertDialogCancel>
@@ -415,14 +417,16 @@ export default function TasksPage() {
               <AlertTriangle className="h-5 w-5" />
               <AlertDialogTitle>Move {bulkTasksToDelete?.length || 0} Tasks to Deleted Log?</AlertDialogTitle>
             </div>
-            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+            <AlertDialogDescription asChild>
+            <div className="space-y-2 pt-2 text-sm text-muted-foreground">
               <p>
                 Are you sure you want to delete the <span className="font-semibold text-foreground">{bulkTasksToDelete?.length || 0} selected tasks</span>?
               </p>
               <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
                 <strong>Safety Notice:</strong> All selected tasks will be moved to the <strong>Deleted Log</strong>. You can review or restore them from the Deleted Log history.
               </p>
-            </AlertDialogDescription>
+            </div>
+          </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setBulkTasksToDelete(null)}>Cancel</AlertDialogCancel>
