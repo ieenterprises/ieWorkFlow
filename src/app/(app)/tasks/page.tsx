@@ -13,6 +13,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
@@ -20,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Task, User } from "@/lib/types";
-import { PlusCircle, Check, ChevronsUpDown, ClipboardList } from "lucide-react";
+import { PlusCircle, Check, ChevronsUpDown, ClipboardList, AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { DataTable } from "@/components/data-table";
@@ -113,6 +123,22 @@ export default function TasksPage() {
     }
   };
 
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [bulkTasksToDelete, setBulkTasksToDelete] = useState<string[] | null>(null);
+
+  const promptDeleteTask = (id: string) => {
+    const target = tasks.find(t => t.id === id);
+    if (target) {
+      setTaskToDelete(target);
+    } else {
+      handleDeleteTask(id);
+    }
+  };
+
+  const promptBulkDelete = (ids: string[]) => {
+    setBulkTasksToDelete(ids);
+  };
+
   const handleDeleteTask = async (id: string) => {
     try {
         const targetTask = tasks.find(t => t.id === id);
@@ -170,7 +196,7 @@ export default function TasksPage() {
     }));
   }, [tasks, jobOrders, users]);
   
-  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteTask), []);
+  const columns = useMemo(() => getColumns(handleOpenDialog, promptDeleteTask), [tasks]);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
   
@@ -195,7 +221,7 @@ export default function TasksPage() {
       >
         <DataTableToolbar
           filterColumn="description"
-          onDelete={canBulkDelete ? handleBulkDelete : undefined}
+          onDelete={canBulkDelete ? promptBulkDelete : undefined}
           statuses={[
             { value: "Pending", label: "Pending" },
             { value: "In Progress", label: "In Progress" },
@@ -345,6 +371,77 @@ export default function TasksPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Modal for Single Task */}
+      <AlertDialog open={!!taskToDelete} onOpenChange={(open) => { if (!open) setTaskToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move Task to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete Task: <span className="font-semibold text-foreground">{taskToDelete?.title || taskToDelete?.description}</span>?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> This task will be moved to the <strong>Deleted Log</strong>. You can view or restore it at any time from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setTaskToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                if (taskToDelete) {
+                  const id = taskToDelete.id;
+                  setTaskToDelete(null);
+                  await handleDeleteTask(id);
+                }
+              }}
+            >
+              Confirm Delete (Move to Deleted Log)
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Modal for Tasks */}
+      <AlertDialog open={!!bulkTasksToDelete} onOpenChange={(open) => { if (!open) setBulkTasksToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move {bulkTasksToDelete?.length || 0} Tasks to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete the <span className="font-semibold text-foreground">{bulkTasksToDelete?.length || 0} selected tasks</span>?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> All selected tasks will be moved to the <strong>Deleted Log</strong>. You can review or restore them from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setBulkTasksToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                if (bulkTasksToDelete) {
+                  const ids = bulkTasksToDelete;
+                  setBulkTasksToDelete(null);
+                  await handleBulkDelete(ids);
+                }
+              }}
+            >
+              Confirm Bulk Delete ({bulkTasksToDelete?.length || 0})
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
     </div>
   );
 }

@@ -55,10 +55,10 @@ const DialogContent = React.forwardRef<
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
-        <div className="absolute right-4 top-1/2 -translate-y-1/2 z-50 flex flex-col items-center gap-2">
-            <Button size="icon" variant="outline" className="h-7 w-7 rounded-full" onClick={modalZoomIn}><Plus/></Button>
-            <Button size="icon" variant="outline" className="h-7 w-7 rounded-full" onClick={resetModalZoom}><Search/></Button>
-            <Button size="icon" variant="outline" className="h-7 w-7 rounded-full" onClick={modalZoomOut}><Minus/></Button>
+        <div className="absolute right-12 top-3.5 z-50 flex items-center gap-0.5 opacity-60 hover:opacity-100 transition-opacity">
+            <Button size="icon" variant="ghost" type="button" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Zoom In" onClick={modalZoomIn}><Plus className="h-3.5 w-3.5" /></Button>
+            <Button size="icon" variant="ghost" type="button" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Reset Zoom" onClick={resetModalZoom}><Search className="h-3 w-3" /></Button>
+            <Button size="icon" variant="ghost" type="button" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Zoom Out" onClick={modalZoomOut}><Minus className="h-3.5 w-3.5" /></Button>
         </div>
       </DialogPrimitive.Content>
     </DialogPortal>

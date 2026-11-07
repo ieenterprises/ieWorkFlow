@@ -658,6 +658,17 @@ export default function InventoryPage() {
   const [isMoveItemDialogOpen, setIsMoveItemDialogOpen] = useState(false);
   const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
   const [destinationCategoryId, setDestinationCategoryId] = useState<string>('');
+  const [inventoryItemToDelete, setInventoryItemToDelete] = useState<InventoryItem | null>(null);
+  const [isBulkDeleteInventoryOpen, setIsBulkDeleteInventoryOpen] = useState(false);
+
+  const promptDeleteItem = (itemId: string) => {
+    const item = inventory.find(i => i.id === itemId);
+    if (item) {
+      setInventoryItemToDelete(item);
+    } else {
+      handleDeleteItem(itemId);
+    }
+  };
   
   const [isConfirmMoveDialogOpen, setIsConfirmMoveDialogOpen] = useState(false);
   const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
@@ -2637,7 +2648,7 @@ export default function InventoryPage() {
                         </Button>
                     )}
                     {canBulkDelete && selectedItems.size > 0 && (
-                         <Button onClick={handleBulkDelete} variant="destructive" size="sm" title={`Delete (${selectedItems.size})`}>
+                         <Button onClick={() => setIsBulkDeleteInventoryOpen(true)} variant="destructive" size="sm" title={`Delete (${selectedItems.size})`}>
                             <Trash2 className="mr-0 lg:mr-2 h-4 w-4" />
                             <span className="hidden lg:inline">Delete ({selectedItems.size})</span>
                         </Button>
@@ -2740,7 +2751,7 @@ export default function InventoryPage() {
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
                                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                        onDelete={handleDeleteItem}
+                                        onDelete={promptDeleteItem}
                                         onMove={handleOpenMoveDialog}
                                         onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                         onPreviewInvoice={handlePreviewInvoice}
@@ -2758,7 +2769,7 @@ export default function InventoryPage() {
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
                                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                        onDelete={handleDeleteItem}
+                                        onDelete={promptDeleteItem}
                                         onMove={handleOpenMoveDialog}
                                         onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                         onPreviewInvoice={handlePreviewInvoice}
@@ -2896,7 +2907,7 @@ export default function InventoryPage() {
                         selectedItems={selectedItems}
                         onSelectionChange={handleSelectionChange} 
                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                        onDelete={handleDeleteItem}
+                        onDelete={promptDeleteItem}
                         onMove={handleOpenMoveDialog}
                         onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                         onPreviewInvoice={handlePreviewInvoice}
@@ -2916,7 +2927,7 @@ export default function InventoryPage() {
                         selectedItems={selectedItems}
                         onSelectionChange={handleSelectionChange} 
                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                        onDelete={handleDeleteItem}
+                        onDelete={promptDeleteItem}
                         onMove={handleOpenMoveDialog}
                         onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                         onPreviewInvoice={handlePreviewInvoice}
@@ -3013,7 +3024,7 @@ export default function InventoryPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {canBulkDelete && selectedItems.size > 0 && (
-                    <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                    <Button onClick={() => setIsBulkDeleteInventoryOpen(true)} variant="destructive" size="sm">
                       <Trash2 className="mr-1.5 h-4 w-4" />
                       Delete ({selectedItems.size})
                     </Button>
@@ -3079,7 +3090,7 @@ export default function InventoryPage() {
                   selectedItems={selectedItems}
                   onSelectionChange={handleSelectionChange}
                   onEdit={(item, mode) => handleOpenItemDialog(item, mode)}
-                  onDelete={handleDeleteItem}
+                  onDelete={promptDeleteItem}
                   onMove={handleOpenMoveDialog}
                   onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                   onPreviewInvoice={handlePreviewInvoice}
@@ -3097,7 +3108,7 @@ export default function InventoryPage() {
                   selectedItems={selectedItems}
                   onSelectionChange={handleSelectionChange}
                   onEdit={(item, mode) => handleOpenItemDialog(item, mode)}
-                  onDelete={handleDeleteItem}
+                  onDelete={promptDeleteItem}
                   onMove={handleOpenMoveDialog}
                   onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                   onPreviewInvoice={handlePreviewInvoice}
@@ -4728,6 +4739,74 @@ export default function InventoryPage() {
             defaultCategoryId={activeTab || undefined}
             existingRequests={requests}
         />
+
+      {/* Delete Confirmation Modal for Inventory Item */}
+      <AlertDialog open={!!inventoryItemToDelete} onOpenChange={(open) => { if (!open) setInventoryItemToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move Inventory Item to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete <span className="font-semibold text-foreground">{inventoryItemToDelete?.name}</span> (Qty: {inventoryItemToDelete?.quantity} {inventoryItemToDelete?.unit || 'units'})?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> This item will be moved to the <strong>Deleted Log</strong>. You can review or restore it at any time from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setInventoryItemToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                if (inventoryItemToDelete) {
+                  const id = inventoryItemToDelete.id;
+                  setInventoryItemToDelete(null);
+                  await handleDeleteItem(id);
+                }
+              }}
+            >
+              Confirm Delete (Move to Deleted Log)
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Modal for Inventory */}
+      <AlertDialog open={isBulkDeleteInventoryOpen} onOpenChange={setIsBulkDeleteInventoryOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move {selectedItems.size} Inventory Items to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete the <span className="font-semibold text-foreground">{selectedItems.size} selected inventory items</span>?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> All selected items will be moved to the <strong>Deleted Log</strong>. You can view or restore them from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setIsBulkDeleteInventoryOpen(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                setIsBulkDeleteInventoryOpen(false);
+                await handleBulkDelete();
+              }}
+            >
+              Confirm Bulk Delete ({selectedItems.size})
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
     </div>
   );
 }

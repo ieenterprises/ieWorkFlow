@@ -15,6 +15,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
     Select,
     SelectContent,
     SelectItem,
@@ -30,7 +40,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -815,6 +825,22 @@ export default function RequisitionsPage() {
           console.error("Application error:", error);
        toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
+  };
+
+  const [requisitionToDelete, setRequisitionToDelete] = useState<Request | null>(null);
+  const [bulkRequisitionsToDelete, setBulkRequisitionsToDelete] = useState<string[] | null>(null);
+
+  const promptDeleteRequisition = (requisitionId: string) => {
+    const target = requests.find(r => r.id === requisitionId || r.purchaseOrderNumber === requisitionId);
+    if (target) {
+      setRequisitionToDelete(target);
+    } else {
+      handleDeleteRequisition(requisitionId);
+    }
+  };
+
+  const promptBulkDelete = (selectedIds: string[]) => {
+    setBulkRequisitionsToDelete(selectedIds);
   };
 
   const handleDeleteRequisition = async (requisitionId: string) => {
@@ -2339,7 +2365,7 @@ export default function RequisitionsPage() {
     loggedInUser,
     handleOpenRequisitionDialog,
     handleOpenPrintDialog,
-    handleDeleteRequisition,
+    handleDeleteRequisition: promptDeleteRequisition,
     onPreviewRequest: handlePreviewRequest,
     onToggleOperationsAccount: handleToggleOperationsAccount,
     onGenerateRestock: handleGenerateRestockFromRequest,
@@ -2440,7 +2466,7 @@ export default function RequisitionsPage() {
       >
         <DataTableToolbar 
           filterColumn="description"
-          onDelete={handleBulkDelete}
+          onDelete={promptBulkDelete}
           hideExport={true}
           onMerge={isAdmin ? (selectedRows) => {
             setRequestsToMerge(selectedRows as Request[]);
@@ -4611,6 +4637,77 @@ export default function RequisitionsPage() {
             )}
           </div>
         </div>
+
+      {/* Delete Confirmation Modal for Single Requisition */}
+      <AlertDialog open={!!requisitionToDelete} onOpenChange={(open) => { if (!open) setRequisitionToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move Requisition to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete Requisition <span className="font-semibold text-foreground">#{requisitionToDelete?.purchaseOrderNumber || requisitionToDelete?.id}</span> ({requisitionToDelete?.description})?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> This requisition will be moved to the <strong>Deleted Log</strong>. You can review or restore it at any time from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setRequisitionToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                if (requisitionToDelete) {
+                  const id = requisitionToDelete.id;
+                  setRequisitionToDelete(null);
+                  await handleDeleteRequisition(id);
+                }
+              }}
+            >
+              Confirm Delete (Move to Deleted Log)
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Modal for Requisitions */}
+      <AlertDialog open={!!bulkRequisitionsToDelete} onOpenChange={(open) => { if (!open) setBulkRequisitionsToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              <AlertDialogTitle>Move {bulkRequisitionsToDelete?.length || 0} Requisitions to Deleted Log?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <p>
+                Are you sure you want to delete the <span className="font-semibold text-foreground">{bulkRequisitionsToDelete?.length || 0} selected requisitions</span>?
+              </p>
+              <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                <strong>Safety Notice:</strong> All selected requisitions will be moved to the <strong>Deleted Log</strong>. You can review or restore them from the Deleted Log history.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setBulkRequisitionsToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+              onClick={async () => {
+                if (bulkRequisitionsToDelete) {
+                  const ids = bulkRequisitionsToDelete;
+                  setBulkRequisitionsToDelete(null);
+                  await handleBulkDelete(ids);
+                }
+              }}
+            >
+              Confirm Bulk Delete ({bulkRequisitionsToDelete?.length || 0})
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
     </div>
   );
 }

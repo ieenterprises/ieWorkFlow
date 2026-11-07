@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -18,6 +18,7 @@ import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -167,6 +168,7 @@ export default function JobOrdersPage() {
     const { toast } = useToast();
     const isMobile = useIsMobile();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
+    const [jobOrderToDelete, setJobOrderToDelete] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
 
@@ -5716,7 +5718,7 @@ export default function JobOrdersPage() {
                                                         </>
                                                     )}
                                                     <DropdownMenuSeparator />
-                                                    <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder)}>
+                                                    <DropdownMenuItem className="text-destructive" onSelect={() => setJobOrderToDelete(selectedJobOrder)}>
                                                         <Trash2 className="mr-2 h-4 w-4" /> Delete
                                                     </DropdownMenuItem>
                                                 </DropdownMenuContent>
@@ -7845,8 +7847,8 @@ export default function JobOrdersPage() {
             </Dialog>
 
              <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
-                <DialogContent className="w-[95vw] sm:max-w-xl max-h-[88vh] flex flex-col p-0 overflow-hidden shadow-2xl">
-                    <DialogHeader className="p-4 sm:p-5 pb-3 border-b shrink-0 bg-muted/10">
+                <DialogContent className="w-[95vw] sm:max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden shadow-2xl">
+                    <DialogHeader className="p-4 sm:p-5 pb-3 border-b shrink-0 bg-muted/10 pr-24">
                         <div className="flex justify-between items-center gap-2">
                             <DialogTitle className="text-base font-semibold">{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
                              <div className="flex items-center gap-1.5 flex-wrap justify-end">
@@ -7967,7 +7969,7 @@ export default function JobOrdersPage() {
                                 <Label htmlFor="item-desc">Equipment Description</Label>
                                 <Textarea id="item-desc" rows={2} value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} required />
                                 {matchingCatalogSuggestions.length > 0 && (
-                                    <div className="p-2 border rounded-md bg-muted/30 space-y-1 mt-1">
+                                    <div className="p-2 border rounded-md bg-muted/30 space-y-1 mt-1 max-h-32 overflow-y-auto">
                                         <span className="text-[10px] text-muted-foreground uppercase font-semibold flex items-center gap-1">
                                             <Database className="h-3 w-3 text-indigo-600" />
                                             Data Center Suggestions (Click to fill description):
@@ -8022,75 +8024,77 @@ export default function JobOrdersPage() {
                                         onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value) || 0} : null)}
                                         disabled={!isManualItem && editingJobOrder?.type !== 'Rental'}
                                     />
-                                    {/* Data Center Multi-Price Suggestions */}
-                                    {itemPriceSuggestions && itemPriceSuggestions.allClientPrices.length > 0 && (
-                                        <div className="p-2.5 rounded-lg border border-indigo-200/80 bg-indigo-50/40 dark:bg-indigo-950/20 dark:border-indigo-900/60 space-y-2 mt-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-300 flex items-center gap-1">
-                                                    <Database className="h-3 w-3 text-indigo-600" />
-                                                    Data Center Pricing Intelligence
-                                                </span>
-                                                <span className="text-[10px] text-muted-foreground">Click a rate to apply</span>
-                                            </div>
 
-                                            {/* Specific price charged to currently selected client */}
-                                            {itemPriceSuggestions.clientSpecificPrice && (
-                                                <div className="p-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded flex items-center justify-between text-xs">
-                                                    <div className="space-y-0.5">
-                                                        <span className="text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold block">
-                                                            Last rate for this client ({itemPriceSuggestions.clientSpecificPrice.clientName}):
-                                                        </span>
-                                                        <span className="font-mono font-bold text-xs text-emerald-900 dark:text-emerald-200">
-                                                            {itemPriceSuggestions.clientSpecificPrice.currency} {itemPriceSuggestions.clientSpecificPrice.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                                                        </span>
-                                                    </div>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        className="h-6 px-2 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                                                        onClick={() => setEditingItem(prev => prev ? { ...prev, price: itemPriceSuggestions.clientSpecificPrice!.price } : null)}
-                                                    >
-                                                        Apply Rate
-                                                    </Button>
-                                                </div>
-                                            )}
-
-                                            {/* Breakdown across all other clients */}
-                                            {itemPriceSuggestions.allClientPrices.length > 0 && (
-                                                <div className="space-y-1">
-                                                    <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
-                                                        Rates Charged to Other Clients:
-                                                    </span>
-                                                    <div className="flex flex-wrap gap-1">
-                                                        {itemPriceSuggestions.allClientPrices.slice(0, 4).map((cp, idx) => {
-                                                            const isCurrentPrice = editingItem?.price === cp.price;
-                                                            return (
-                                                                <button
-                                                                    key={idx}
-                                                                    type="button"
-                                                                    onClick={() => setEditingItem(prev => prev ? { ...prev, price: cp.price } : null)}
-                                                                    className={cn(
-                                                                        "text-[11px] font-mono px-2 py-1 rounded border text-left transition-colors flex items-center gap-1.5",
-                                                                        isCurrentPrice
-                                                                            ? "bg-emerald-100/80 border-emerald-400 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400"
-                                                                            : "bg-card hover:bg-indigo-50 hover:border-indigo-400 dark:hover:bg-indigo-950"
-                                                                    )}
-                                                                    title={`Click to set unit price to ${cp.currency} ${cp.price.toLocaleString()}`}
-                                                                >
-                                                                    <span className="font-semibold text-foreground truncate max-w-[130px]">{cp.clientName}:</span>
-                                                                    <span className="font-bold text-emerald-700 dark:text-emerald-400">{cp.currency} {cp.price.toLocaleString()}</span>
-                                                                    {isCurrentPrice && <span className="text-[9px] bg-emerald-600 text-white px-1 rounded font-sans font-medium">Applied</span>}
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
                                 </div>
                             )}
                         </div>
+
+                        {/* Data Center Multi-Price Suggestions */}
+                        {itemPriceSuggestions && itemPriceSuggestions.allClientPrices.length > 0 && (
+                            <div className="p-3 rounded-lg border border-indigo-200/80 bg-indigo-50/40 dark:bg-indigo-950/20 dark:border-indigo-900/60 space-y-2 mt-1">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
+                                        <Database className="h-3.5 w-3.5 text-indigo-600" />
+                                        Data Center Pricing Intelligence
+                                    </span>
+                                    <span className="text-[10px] text-muted-foreground">Click a rate to apply</span>
+                                </div>
+
+                                {/* Specific price charged to currently selected client */}
+                                {itemPriceSuggestions.clientSpecificPrice && (
+                                    <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-md flex items-center justify-between text-xs">
+                                        <div className="space-y-0.5">
+                                            <span className="text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold block">
+                                                Last rate for this client ({itemPriceSuggestions.clientSpecificPrice.clientName}):
+                                            </span>
+                                            <span className="font-mono font-bold text-xs text-emerald-900 dark:text-emerald-200">
+                                                {itemPriceSuggestions.clientSpecificPrice.currency} {itemPriceSuggestions.clientSpecificPrice.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                            </span>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            className="h-6 px-2.5 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                            onClick={() => setEditingItem(prev => prev ? { ...prev, price: itemPriceSuggestions.clientSpecificPrice!.price } : null)}
+                                        >
+                                            Apply Rate
+                                        </Button>
+                                    </div>
+                                )}
+
+                                {/* Breakdown across all other clients */}
+                                {itemPriceSuggestions.allClientPrices.length > 0 && (
+                                    <div className="space-y-1">
+                                        <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
+                                            Rates Charged to Other Clients:
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {itemPriceSuggestions.allClientPrices.slice(0, 4).map((cp, idx) => {
+                                                const isCurrentPrice = editingItem?.price === cp.price;
+                                                return (
+                                                    <button
+                                                        key={idx}
+                                                        type="button"
+                                                        onClick={() => setEditingItem(prev => prev ? { ...prev, price: cp.price } : null)}
+                                                        className={cn(
+                                                            "text-[11px] font-mono px-2.5 py-1 rounded border text-left transition-colors flex items-center gap-1.5",
+                                                            isCurrentPrice
+                                                                ? "bg-emerald-100/80 border-emerald-400 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400 font-bold"
+                                                                : "bg-card hover:bg-indigo-50 hover:border-indigo-400 dark:hover:bg-indigo-950"
+                                                        )}
+                                                        title={`Click to set unit price to ${cp.currency} ${cp.price.toLocaleString()}`}
+                                                    >
+                                                        <span className="font-semibold text-foreground truncate max-w-[150px]">{cp.clientName}:</span>
+                                                        <span className="font-bold text-emerald-700 dark:text-emerald-400">{cp.currency} {cp.price.toLocaleString()}</span>
+                                                        {isCurrentPrice && <span className="text-[9px] bg-emerald-600 text-white px-1 rounded font-sans font-medium">Applied</span>}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                         <div className="space-y-2">
                             <Label htmlFor="item-remark">Remark</Label>
                             <Textarea id="item-remark" rows={2} value={editingItem?.remark || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, remark: e.target.value} : null)} />
@@ -8103,6 +8107,41 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* Delete Confirmation Modal for Job Order */}
+            <AlertDialog open={!!jobOrderToDelete} onOpenChange={(open) => { if (!open) setJobOrderToDelete(null); }}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <div className="flex items-center gap-2 text-destructive">
+                            <AlertTriangle className="h-5 w-5" />
+                            <AlertDialogTitle>Move Job Order to Deleted Log?</AlertDialogTitle>
+                        </div>
+                        <AlertDialogDescription className="space-y-2 pt-2 text-sm text-muted-foreground">
+                            <p>
+                                Are you sure you want to delete Job Order <span className="font-semibold text-foreground">#{jobOrderToDelete?.jobOrderNumber}</span> for <span className="font-semibold text-foreground">{jobOrderToDelete?.customerName}</span>?
+                            </p>
+                            <p className="text-xs bg-muted/60 p-2.5 rounded border border-border">
+                                <strong>Safety Notice:</strong> This job order will be moved to the <strong>Deleted Log</strong>. You can review, audit, or restore it at any time from the Deleted Log history.
+                            </p>
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel onClick={() => setJobOrderToDelete(null)}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-destructive hover:bg-destructive/90 text-white font-medium"
+                            onClick={async () => {
+                                if (jobOrderToDelete) {
+                                    const job = jobOrderToDelete;
+                                    setJobOrderToDelete(null);
+                                    await handleDeleteJobOrder(job);
+                                }
+                            }}
+                        >
+                            Confirm Delete (Move to Deleted Log)
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <DocumentUploadDialog
                 isOpen={isUploadDialogOpen}
