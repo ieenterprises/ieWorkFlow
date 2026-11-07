@@ -287,7 +287,8 @@ export default function JobOrdersPage() {
     const [isFulfillmentCompanionOpen, setIsFulfillmentCompanionOpen] = useState(false);
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
     const [currentTime, setCurrentTime] = useState<number>(Date.now());
-    const autoDeletingJobIdsRef = useRef<Set<string>>(new Set());
+    const [expiredJobForConfirmation, setExpiredJobForConfirmation] = useState<JobOrder | null>(null);
+    const [isConfirmingExpiry, setIsConfirmingExpiry] = useState(false);
 
     // Update current time every 30 seconds for live countdown updates
     useEffect(() => {
@@ -295,59 +296,85 @@ export default function JobOrdersPage() {
         return () => clearInterval(timer);
     }, []);
 
-    // 5-Day Auto-Expiry: Automatically soft-delete any un-moved job order older than 5 days into Deleted Log
+    // Watch for selected job order expiration to ensure user confirmation is requested
     useEffect(() => {
-        if (!jobOrders || jobOrders.length === 0) return;
-
-        const expiredJobs = jobOrders.filter(job => {
-            if (job.status !== 'Not Started') return false;
-            if (autoDeletingJobIdsRef.current.has(job.id)) return false;
-            const cd = getJobWorkshopCountdown(job, currentTime);
-            return cd.isExpired;
-        });
-
-        if (expiredJobs.length === 0) return;
-
-        expiredJobs.forEach(job => autoDeletingJobIdsRef.current.add(job.id));
-
-        const processAutoDeletion = async () => {
-            for (const expiredJob of expiredJobs) {
-                try {
-                    console.info(`[Auto-Expiry] Job Order #${expiredJob.jobOrderNumber} was not moved to the Workshop within 5 days. Self-deleting to Deleted Log...`);
-                    await archiveAndSoftDelete({
-                        collectionName: 'job_orders',
-                        id: expiredJob.id,
-                        docData: {
-                            ...expiredJob,
-                            selfDeletedReason: 'Self-deleted: Not moved to Workshop within 5 days of creation',
-                        },
-                        user: {
-                            id: 'system_auto_expiry',
-                            name: 'System (5-Day Auto-Expiry)',
-                            email: 'system@ieworkflow'
-                        },
-                        businessId: expiredJob.businessId || loggedInUser?.businessId
-                    });
-
-                    setJobOrders(prev => prev.filter(j => j.id !== expiredJob.id));
-                    if (selectedJobOrder?.id === expiredJob.id) {
-                        setSelectedJobOrder(null);
-                    }
-
-                    toast({
-                        title: "Job Order Auto-Expired",
-                        description: `Job Order #${expiredJob.jobOrderNumber} was not moved to the Workshop within 5 days and has been moved to the Deleted Log.`,
-                        variant: "destructive",
-                    });
-                } catch (err) {
-                    console.error("Failed to auto-delete expired job order:", err);
-                    autoDeletingJobIdsRef.current.delete(expiredJob.id);
-                }
+        if (selectedJobOrder && selectedJobOrder.status === 'Not Started') {
+            const cd = getJobWorkshopCountdown(selectedJobOrder, currentTime);
+            if (cd.isExpired && (!expiredJobForConfirmation || expiredJobForConfirmation.id !== selectedJobOrder.id)) {
+                setExpiredJobForConfirmation(selectedJobOrder);
             }
-        };
+        }
+    }, [selectedJobOrder, currentTime, expiredJobForConfirmation]);
 
-        processAutoDeletion();
-    }, [jobOrders, currentTime, loggedInUser?.businessId, selectedJobOrder?.id, setJobOrders, toast]);
+    const handleRestoreExpiredJob = async (job: JobOrder) => {
+        setIsConfirmingExpiry(true);
+        try {
+            const nowIso = new Date().toISOString();
+            const updatedFields = {
+                createdAt: nowIso,
+                created_at: nowIso,
+                expirationExtendedAt: nowIso,
+                date: nowIso,
+            };
+            await updateDoc(doc(db, 'job_orders', job.id), updatedFields);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? { ...j, ...updatedFields } : j));
+            if (selectedJobOrder?.id === job.id) {
+                setSelectedJobOrder(prev => prev ? { ...prev, ...updatedFields } : null);
+            }
+            setExpiredJobForConfirmation(null);
+            toast({
+                title: "Job Order Restored!",
+                description: `Job Order #${job.jobOrderNumber} has been restored and granted another 5 days before workshop move.`,
+            });
+        } catch (err) {
+            console.error("Failed to restore expired job order:", err);
+            toast({
+                title: "Error Restoring Job",
+                description: "Failed to restore job order. Please try again.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsConfirmingExpiry(false);
+        }
+    };
+
+    const handleAllowDeleteExpiredJob = async (job: JobOrder) => {
+        setIsConfirmingExpiry(true);
+        try {
+            await archiveAndSoftDelete({
+                collectionName: 'job_orders',
+                id: job.id,
+                docData: {
+                    ...job,
+                    selfDeletedReason: 'Confirmed 5-day expiration: User allowed deletion because job was not moved to Workshop',
+                },
+                user: {
+                    id: loggedInUser?.id || 'system_auto_expiry',
+                    name: loggedInUser?.name || 'User Confirmation',
+                    email: loggedInUser?.email || 'user@ieworkflow'
+                },
+                businessId: job.businessId || loggedInUser?.businessId
+            });
+            setJobOrders(prev => prev.filter(j => j.id !== job.id));
+            if (selectedJobOrder?.id === job.id) {
+                setSelectedJobOrder(null);
+            }
+            setExpiredJobForConfirmation(null);
+            toast({
+                title: "Job Order Deleted",
+                description: `Job Order #${job.jobOrderNumber} has been moved to the Deleted Log.`,
+            });
+        } catch (err) {
+            console.error("Failed to delete expired job order:", err);
+            toast({
+                title: "Error Deleting Job",
+                description: "Failed to move job order to Deleted Log. Please try again.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsConfirmingExpiry(false);
+        }
+    };
 
     const printConversionRate = useMemo(() => {
         // 1. If viewing an existing document snapshot from Generated History, preserve its exact historical rate
@@ -940,6 +967,12 @@ export default function JobOrdersPage() {
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
         setSelectedJobOrder(jobOrder);
+        if (jobOrder.status === 'Not Started') {
+            const cd = getJobWorkshopCountdown(jobOrder, currentTime);
+            if (cd.isExpired) {
+                setExpiredJobForConfirmation(jobOrder);
+            }
+        }
     };
 
     const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string, targetCustomerCode?: string) => {
@@ -5720,6 +5753,44 @@ export default function JobOrdersPage() {
                                     </div>
                                     {selectedJobOrder.status === 'Not Started' && (() => {
                                         const cd = getJobWorkshopCountdown(selectedJobOrder, currentTime);
+                                        if (cd.isExpired) {
+                                            return (
+                                                <div className="mt-2 mb-2 p-3.5 rounded-xl border-2 border-rose-400 bg-rose-50/95 dark:bg-rose-950/50 shadow-md animate-in fade-in space-y-2.5">
+                                                    <div className="flex items-start gap-3">
+                                                        <Clock className="h-5 w-5 text-rose-600 shrink-0 mt-0.5 animate-pulse" />
+                                                        <div className="space-y-1">
+                                                            <p className="text-xs font-bold text-rose-900 dark:text-rose-100 flex items-center gap-1.5">
+                                                                <span>⚠️ 5-Day Workshop Move Deadline Expired (Confirmation Required)</span>
+                                                            </p>
+                                                            <p className="text-xs text-rose-800/90 dark:text-rose-300">
+                                                                This Job Order was created over 5 days ago and has not been moved to the Workshop. It has <strong>not</strong> been automatically deleted. You must choose whether to <strong>Restore</strong> (reset the 5-day timer) or <strong>Allow Delete</strong> to proceed.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-rose-200 dark:border-rose-800 flex-wrap">
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={isConfirmingExpiry}
+                                                            onClick={() => handleAllowDeleteExpiredJob(selectedJobOrder as JobOrder)}
+                                                            className="h-8 text-xs border-rose-300 text-rose-700 hover:bg-rose-100 hover:text-rose-900"
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                                            Allow Delete (Move to Deleted Log)
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            disabled={isConfirmingExpiry}
+                                                            onClick={() => handleRestoreExpiredJob(selectedJobOrder as JobOrder)}
+                                                            className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
+                                                        >
+                                                            <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                                                            Restore &amp; Reset 5-Day Timer
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
                                         return (
                                             <div className={`mt-2 mb-1 p-3 rounded-xl border flex items-center justify-between gap-3 flex-wrap ${
                                                 cd.isUrgent
@@ -5733,7 +5804,7 @@ export default function JobOrdersPage() {
                                                             5-Day Workshop Move Countdown: <span className="font-extrabold underline">{cd.formatted}</span>
                                                         </p>
                                                         <p className="text-[11px] text-muted-foreground mt-0.5">
-                                                            This job must be moved to the Workshop within 5 days of creation. If not moved, the system will automatically self-delete it to the Deleted Log.
+                                                            This job must be moved to the Workshop within 5 days of creation.
                                                         </p>
                                                     </div>
                                                 </div>
@@ -10003,6 +10074,89 @@ export default function JobOrdersPage() {
                     setSelectedJobOrderIds(new Set());
                 }}
             />
+
+            {/* Expired Job Order Gatekeeper Confirmation Modal */}
+            <Dialog
+                open={Boolean(expiredJobForConfirmation)}
+                onOpenChange={(open) => {
+                    // Prevent closing without an explicit decision
+                    if (!open && expiredJobForConfirmation) {
+                        // User must confirm Restore or Allow Delete
+                    }
+                }}
+            >
+                <DialogContent
+                    className="w-[95vw] sm:max-w-md p-0 overflow-hidden shadow-2xl border-2 border-rose-400"
+                    onPointerDownOutside={(e) => e.preventDefault()}
+                    onEscapeKeyDown={(e) => e.preventDefault()}
+                >
+                    <DialogHeader className="p-5 pb-3 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 text-left">
+                        <div className="flex items-center gap-2.5">
+                            <div className="h-9 w-9 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                <Clock className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-bold text-rose-900 dark:text-rose-100">
+                                    Job Order Expiration Confirmation
+                                </DialogTitle>
+                                <DialogDescription className="text-xs text-rose-800/80 dark:text-rose-300">
+                                    5-day workshop deadline has passed for this job order.
+                                </DialogDescription>
+                            </div>
+                        </div>
+                    </DialogHeader>
+
+                    {expiredJobForConfirmation && (
+                        <div className="p-5 space-y-4 text-xs">
+                            <div className="p-3 bg-muted/40 rounded-lg border space-y-1.5 font-mono">
+                                <div className="flex justify-between items-center text-foreground">
+                                    <span className="text-muted-foreground font-sans">Job Order Number:</span>
+                                    <span className="font-bold">#{expiredJobForConfirmation.jobOrderNumber}</span>
+                                </div>
+                                <div className="flex justify-between items-center text-foreground">
+                                    <span className="text-muted-foreground font-sans">Customer:</span>
+                                    <span className="font-semibold truncate max-w-[200px]">{expiredJobForConfirmation.customerName || 'N/A'}</span>
+                                </div>
+                                <div className="flex justify-between items-center text-foreground">
+                                    <span className="text-muted-foreground font-sans">Created Date:</span>
+                                    <span>{expiredJobForConfirmation.date ? format(new Date(expiredJobForConfirmation.date), 'dd MMM yyyy') : 'N/A'}</span>
+                                </div>
+                                <div className="flex justify-between items-center text-foreground">
+                                    <span className="text-muted-foreground font-sans">Items:</span>
+                                    <span>{expiredJobForConfirmation.items?.length || 0} item(s)</span>
+                                </div>
+                            </div>
+
+                            <p className="text-muted-foreground leading-relaxed">
+                                This job order was created over 5 days ago and has not been moved to the Workshop. To protect your work, it has <strong>not</strong> been automatically deleted. You must choose how to proceed before taking any action on this order:
+                            </p>
+
+                            <div className="space-y-2 pt-1">
+                                <Button
+                                    type="button"
+                                    disabled={isConfirmingExpiry}
+                                    onClick={() => handleRestoreExpiredJob(expiredJobForConfirmation)}
+                                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-10 text-xs shadow-xs gap-2"
+                                >
+                                    {isConfirmingExpiry ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                                    <span>Restore &amp; Reset 5-Day Timer (Keep Active)</span>
+                                </Button>
+
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={isConfirmingExpiry}
+                                    onClick={() => handleAllowDeleteExpiredJob(expiredJobForConfirmation)}
+                                    className="w-full border-rose-300 text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-900 h-9 text-xs gap-2"
+                                >
+                                    {isConfirmingExpiry ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                                    <span>Allow Delete (Move to Deleted Log)</span>
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
 
             {/* Master PDF Dossier Compilation Progress Dialog */}
             <Dialog open={isGeneratingDossier} onOpenChange={(open) => {

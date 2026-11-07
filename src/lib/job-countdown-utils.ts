@@ -60,7 +60,7 @@ export function getJobWorkshopCountdown(job: JobOrder, now: number = Date.now())
       days: 0,
       hours: 0,
       minutes: 0,
-      formatted: 'Expired (Self-deleting...)',
+      formatted: 'Expired (Confirmation Needed)',
       badgeClass: 'bg-rose-100 text-rose-900 border-rose-400 dark:bg-rose-950 dark:text-rose-200 font-bold',
       isUrgent: true,
       isCritical: true,
