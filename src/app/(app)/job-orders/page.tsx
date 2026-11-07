@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -283,6 +283,8 @@ export default function JobOrdersPage() {
     const [hideInvoicePaymentStatus, setHideInvoicePaymentStatus] = useState<boolean>(true);
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
+    const [printDiscountPercentage, setPrintDiscountPercentage] = useState<number | null>(null);
+    const [printDiscountAmount, setPrintDiscountAmount] = useState<number | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
     const [isCompanionOpen, setIsCompanionOpen] = useState(false);
@@ -2476,6 +2478,8 @@ export default function JobOrdersPage() {
       
       setActiveHistoryRecord(null);
       setSessionHistoryId(null);
+      setPrintDiscountPercentage(selectedJobOrder.discountPercentage ?? null);
+      setPrintDiscountAmount(selectedJobOrder.discount ?? null);
       setIsAddPrintTaxOpen(false);
       setNewPrintTaxName('');
       setNewPrintTaxRate('');
@@ -2810,6 +2814,8 @@ export default function JobOrdersPage() {
         };
 
         setSelectedPrintItemIds(new Set(snapshotItems.map(i => i.id)));
+        setPrintDiscountPercentage(record.discountPercentage ?? snap.discountPercentage ?? null);
+        setPrintDiscountAmount(record.discount ?? snap.discount ?? null);
         if (record.recipientType) {
             setWaybillRecipientType(record.recipientType);
         }
@@ -3109,8 +3115,12 @@ export default function JobOrdersPage() {
             ? snapshotRentalCharges.reduce((acc: number, ch: any) => acc + (ch.amount || 0), 0)
             : 0;
         const snapshotGross = snapshotItemsGross + snapshotChargesGross;
-        const snapshotDiscountPct = documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0;
-        const snapshotDiscountVal = documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0;
+        const snapshotDiscountPct = (printDiscountPercentage !== null && printDiscountPercentage !== undefined)
+            ? printDiscountPercentage
+            : (activeHistoryRecord ? (activeHistoryRecord.discountPercentage ?? documentToPrint.jobOrder.discountPercentage ?? 0) : (documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0));
+        const snapshotDiscountVal = (printDiscountAmount !== null && printDiscountAmount !== undefined)
+            ? printDiscountAmount
+            : (activeHistoryRecord ? (activeHistoryRecord.discount ?? documentToPrint.jobOrder.discount ?? 0) : (documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0));
         const snapshotDiscountAmt = snapshotDiscountPct > 0
             ? Math.round(((snapshotGross * snapshotDiscountPct) / 100) * 100) / 100
             : Math.min(snapshotGross, snapshotDiscountVal);
@@ -3303,6 +3313,88 @@ export default function JobOrdersPage() {
         setSessionHistoryId(recordId);
         setActiveHistoryRecord(newRecord);
         return newRecord;
+    };
+
+    const handleSnapshotItemChange = (itemId: string, field: 'quantity' | 'price', value: number) => {
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            const updatedItems = (prev.items || []).map(it => {
+                if (it.id === itemId) {
+                    return { ...it, [field]: value };
+                }
+                return it;
+            });
+            const updatedJobItems = (prev.jobOrder.items || []).map(it => {
+                if (it.id === itemId) {
+                    return { ...it, [field]: value };
+                }
+                return it;
+            });
+            return {
+                ...prev,
+                items: updatedItems,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    items: updatedJobItems,
+                }
+            };
+        });
+    };
+
+    const handleSnapshotDiscountPctChange = (valStr: string) => {
+        const pct = valStr === '' ? null : Math.max(0, Math.min(100, parseFloat(valStr) || 0));
+        setPrintDiscountPercentage(pct);
+        setPrintDiscountAmount(null);
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            return {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    discountPercentage: pct !== null ? pct : undefined,
+                    discount: undefined,
+                }
+            };
+        });
+    };
+
+    const handleSnapshotDiscountAmtChange = (valStr: string) => {
+        const amt = valStr === '' ? null : Math.max(0, parseFloat(valStr) || 0);
+        setPrintDiscountAmount(amt);
+        setPrintDiscountPercentage(null);
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            return {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    discount: amt !== null ? amt : undefined,
+                    discountPercentage: undefined,
+                }
+            };
+        });
+    };
+
+    const handleUpdateHistoryRecord = async () => {
+        if (!documentToPrint || !activeHistoryRecord) return;
+        if ((documentToPrint.items || []).length === 0) {
+            toast({ title: "No Items Selected", description: "Please select at least one item before updating the snapshot.", variant: "destructive" });
+            return;
+        }
+        setIsSavingHistory(true);
+        try {
+            const updated = await saveGeneratedDocumentToHistory('Saved', { forceNew: false });
+            if (updated) {
+                toast({
+                    title: "Historical Snapshot Updated",
+                    description: `${updated.type} #${updated.documentNumber || updated.id} has been updated directly in Generated History. Live Job Order remains unchanged.`,
+                });
+            }
+        } catch (err: any) {
+            toast({ title: "Failed to Update History", description: err.message, variant: "destructive" });
+        } finally {
+            setIsSavingHistory(false);
+        }
     };
 
     const handleSaveToHistoryOnly = async (forceNew = false) => {
@@ -6169,6 +6261,16 @@ export default function JobOrdersPage() {
                                                                     })()}
                                                                     <Button
                                                                         size="sm"
+                                                                        variant="outline"
+                                                                        className="h-8 text-xs gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40 font-medium"
+                                                                        onClick={() => handleReopenGeneratedHistory(rec)}
+                                                                        title={`Edit and update items, prices, quantities, VAT, or discounts on this ${rec.type} snapshot`}
+                                                                    >
+                                                                        <Edit2 className="h-3.5 w-3.5 text-amber-600" />
+                                                                        <span>Edit Snapshot</span>
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="sm"
                                                                         variant="default"
                                                                         className="h-8 text-xs gap-1.5"
                                                                         onClick={() => handleReopenGeneratedHistory(rec)}
@@ -8435,6 +8537,35 @@ export default function JobOrdersPage() {
                                 />
                             )}
 
+                            {activeHistoryRecord && (
+                                <div className="flex items-center justify-between p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs">
+                                    <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200">
+                                        <History className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                        <div>
+                                            <div className="flex items-center gap-2">
+                                                <span className="font-bold text-sm">Editing Historical Snapshot: {activeHistoryRecord.type} #{activeHistoryRecord.documentNumber || activeHistoryRecord.id}</span>
+                                                <Badge variant="outline" className="bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-400 text-[10px]">
+                                                    Saved {format(new Date(activeHistoryRecord.date), 'MMM d, yyyy h:mm a')}
+                                                </Badge>
+                                            </div>
+                                            <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                                                Modifying items, rates, quantities, VAT, or discounts here will strictly update this historical snapshot in Generated History without altering your live Job Order.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleUpdateHistoryRecord}
+                                        disabled={isSavingHistory}
+                                        className="h-7 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shrink-0 shadow-xs"
+                                    >
+                                        {isSavingHistory ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                        <span>Save Updates to Snapshot</span>
+                                    </Button>
+                                </div>
+                            )}
+
                             {!isCompanionOpen && !activeHistoryRecord && (
                                 <div className="flex items-center justify-between p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/40 text-xs">
                                     <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
@@ -8829,7 +8960,48 @@ export default function JobOrdersPage() {
                                         </div>
                                     </div>
 
-                                    {/* Terms of Payment input */}
+                                    {/* Snapshot Discount Controls */}
+                            {documentToPrint?.type !== 'Waybill' && (
+                                <div className="p-2.5 rounded-lg border bg-muted/30 flex items-center justify-between flex-wrap gap-2 text-xs">
+                                    <div className="flex items-center gap-2">
+                                        <Percent className="h-4 w-4 text-emerald-600" />
+                                        <Label className="font-semibold text-xs">
+                                            {activeHistoryRecord ? "Snapshot Discount:" : "Document Discount:"}
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-muted-foreground text-[11px]">Percentage:</span>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                max="100"
+                                                step="0.1"
+                                                placeholder="0"
+                                                value={printDiscountPercentage !== null && printDiscountPercentage !== undefined ? printDiscountPercentage : ''}
+                                                onChange={(e) => handleSnapshotDiscountPctChange(e.target.value)}
+                                                className="h-7 w-16 text-xs font-mono text-center bg-background"
+                                            />
+                                            <span className="text-muted-foreground text-[11px]">%</span>
+                                        </div>
+                                        <span className="text-muted-foreground text-xs">•</span>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-muted-foreground text-[11px]">Flat Amount ({activeJobSymbol}):</span>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                placeholder="0.00"
+                                                value={printDiscountAmount !== null && printDiscountAmount !== undefined ? printDiscountAmount : ''}
+                                                onChange={(e) => handleSnapshotDiscountAmtChange(e.target.value)}
+                                                className="h-7 w-28 text-xs font-mono text-right bg-background"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Terms of Payment input */}
                                     <div className="pt-2.5 border-t border-border/60 space-y-1.5">
                                         <Label htmlFor="input-payment-terms" className="text-xs font-medium">
                                             Terms of Payment (Optional):
@@ -9183,28 +9355,65 @@ export default function JobOrdersPage() {
                                             </Button>
                                         </div>
                                     </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
-                                        {(documentToPrint?.jobOrder?.items || []).map((item) => (
-                                            <div
-                                                key={item.id}
-                                                className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
-                                                onClick={() => handleTogglePrintItem(item.id)}
-                                            >
-                                                <Checkbox
-                                                    id={`print-item-${item.id}`}
-                                                    checked={selectedPrintItemIds.has(item.id)}
-                                                    onCheckedChange={() => handleTogglePrintItem(item.id)}
-                                                    onClick={(e) => e.stopPropagation()}
-                                                />
-                                                <label
-                                                    htmlFor={`print-item-${item.id}`}
-                                                    className="flex-1 truncate cursor-pointer text-xs"
+                                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                                        {(documentToPrint?.jobOrder?.items || []).map((item) => {
+                                            const isChecked = selectedPrintItemIds.has(item.id);
+                                            const lineItem = (documentToPrint?.items || []).find(it => it.id === item.id) || item;
+                                            return (
+                                                <div
+                                                    key={item.id}
+                                                    className={cn(
+                                                        "flex items-center gap-2 text-xs p-2 rounded-md border transition-colors",
+                                                        isChecked ? "bg-background border-border" : "bg-muted/40 border-dashed opacity-60"
+                                                    )}
                                                 >
-                                                    <span className="font-medium">{item.description}</span>
-                                                    <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
-                                                </label>
-                                            </div>
-                                        ))}
+                                                    <Checkbox
+                                                        id={`print-item-${item.id}`}
+                                                        checked={isChecked}
+                                                        onCheckedChange={() => handleTogglePrintItem(item.id)}
+                                                    />
+                                                    <label
+                                                        htmlFor={`print-item-${item.id}`}
+                                                        className="flex-1 truncate cursor-pointer text-xs font-medium"
+                                                        title={item.description}
+                                                    >
+                                                        {item.description}
+                                                    </label>
+                                                    {isChecked && (
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            <div className="flex items-center gap-1">
+                                                                <span className="text-[10px] text-muted-foreground font-mono">Qty:</span>
+                                                                <Input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={lineItem.quantity}
+                                                                    onChange={(e) => handleSnapshotItemChange(item.id, 'quantity', parseInt(e.target.value) || 1)}
+                                                                    className="h-6 w-14 text-xs font-mono px-1 text-center bg-background"
+                                                                />
+                                                            </div>
+                                                            {documentToPrint?.type !== 'Waybill' && (
+                                                                <>
+                                                                    <div className="flex items-center gap-1">
+                                                                        <span className="text-[10px] text-muted-foreground font-mono">Rate:</span>
+                                                                        <Input
+                                                                            type="number"
+                                                                            step="0.01"
+                                                                            min="0"
+                                                                            value={lineItem.price || 0}
+                                                                            onChange={(e) => handleSnapshotItemChange(item.id, 'price', parseFloat(e.target.value) || 0)}
+                                                                            className="h-6 w-24 text-xs font-mono px-1.5 text-right bg-background"
+                                                                        />
+                                                                    </div>
+                                                                    <span className="text-[11px] font-mono font-bold text-foreground w-24 text-right">
+                                                                        {activeJobSymbol}{((lineItem.quantity || 1) * (lineItem.price || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                                                    </span>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             )}
@@ -9245,14 +9454,14 @@ export default function JobOrdersPage() {
                                             customerSignatory={customerSignatory || undefined}
                                             contactPerson={customContactPerson || activeHistoryRecord?.jobOrderSnapshot?.contactPerson || documentToPrint.jobOrder.contactPerson}
                                             headerStyle={printHeaderStyle}
-                                            showSortCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSortCode) : showSortCode}
-                                            showSwiftCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSwiftCode) : showSwiftCode}
-                                            showCorrespondingBank={activeHistoryRecord ? Boolean(activeHistoryRecord.showCorrespondingBank) : showCorrespondingBank}
-                                            paymentTerms={activeHistoryRecord?.paymentTerms !== undefined ? (activeHistoryRecord.paymentTerms || '') : paymentTerms}
-                                            hideInvoicePaymentStatus={activeHistoryRecord?.hideInvoicePaymentStatus !== undefined && activeHistoryRecord.hideInvoicePaymentStatus !== null ? Boolean(activeHistoryRecord.hideInvoicePaymentStatus) : (documentToPrint.type === 'Invoice' ? hideInvoicePaymentStatus : false)}
-                                            initiatorName={activeHistoryRecord?.initiatorName || initiatorName}
-                                            initiatorEmail={activeHistoryRecord?.initiatorEmail || initiatorEmail}
-                                            initiatorPortfolio={activeHistoryRecord?.initiatorPortfolio !== undefined ? (activeHistoryRecord.initiatorPortfolio || '') : initiatorPortfolio}
+                                            showSortCode={showSortCode}
+                                            showSwiftCode={showSwiftCode}
+                                            showCorrespondingBank={showCorrespondingBank}
+                                            paymentTerms={paymentTerms}
+                                            hideInvoicePaymentStatus={documentToPrint.type === 'Invoice' ? hideInvoicePaymentStatus : false}
+                                            initiatorName={initiatorName}
+                                            initiatorEmail={initiatorEmail}
+                                            initiatorPortfolio={initiatorPortfolio}
                                         />
                                     )}
                                 </div>
@@ -9262,15 +9471,40 @@ export default function JobOrdersPage() {
                     <DialogFooter className="shrink-0 pt-2 flex-col sm:flex-row gap-2">
                         <div className="flex flex-wrap gap-2">
                             <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                            <Button
-                                variant="secondary"
-                                onClick={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
-                                disabled={isSavingHistory}
-                                title={activeHistoryRecord ? "Save current selection as a new entry in Generated History" : "Save this document snapshot to the Job Order's Generated History"}
-                            >
-                                {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
-                                {activeHistoryRecord ? 'Save as New History Entry' : 'Save to History'}
-                            </Button>
+                            {activeHistoryRecord ? (
+                                <>
+                                    <Button
+                                        variant="default"
+                                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-sm"
+                                        onClick={handleUpdateHistoryRecord}
+                                        disabled={isSavingHistory}
+                                        title="Update this exact historical snapshot without altering the live Job Order"
+                                    >
+                                        {isSavingHistory ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                                        <span>Update This Snapshot</span>
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => handleSaveToHistoryOnly(true)}
+                                        disabled={isSavingHistory}
+                                        title="Save modified document as a separate new history entry"
+                                        className="text-xs"
+                                    >
+                                        <History className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                                        Save as New Copy
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    variant="secondary"
+                                    onClick={() => handleSaveToHistoryOnly(false)}
+                                    disabled={isSavingHistory}
+                                    title="Save this document snapshot to the Job Order's Generated History"
+                                >
+                                    {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
+                                    Save to History
+                                </Button>
+                            )}
                             <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
                                 {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
                                 Download Excel
