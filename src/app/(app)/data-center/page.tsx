@@ -44,6 +44,12 @@ import {
   ChevronRight,
   Info,
   Clock,
+  ShieldCheck,
+  ShieldAlert,
+  EyeOff,
+  Eye,
+  Trash2,
+  RotateCcw,
 } from "lucide-react";
 import { format } from "date-fns";
 import Papa from "papaparse";
@@ -57,7 +63,7 @@ import { useToast } from "@/hooks/use-toast";
 import { downloadBlob } from "@/lib/report-export-utils";
 
 export default function DataCenterPage() {
-  const { jobOrders = [], requests = [], currency = "NGN", exchangeRates } = useSettings();
+  const { jobOrders = [], requests = [], currency = "NGN", exchangeRates, users = [] } = useSettings();
   const { toast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -65,10 +71,76 @@ export default function DataCenterPage() {
   const [selectedItemForHistory, setSelectedItemForHistory] = useState<MaterialCatalogItem | null>(null);
   const [copiedPriceId, setCopiedPriceId] = useState<string | null>(null);
 
-  // Extract all catalog intelligence in real time
+  // Staff and payroll protection toggle (enabled by default)
+  const [excludeStaffAndPayroll, setExcludeStaffAndPayroll] = useState(true);
+
+  // User-excluded items (stored in localStorage)
+  const [excludedItemKeys, setExcludedItemKeys] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const stored = localStorage.getItem("data_center_excluded_items");
+        return stored ? JSON.parse(stored) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+  const [isExclusionsDialogOpen, setIsExclusionsDialogOpen] = useState(false);
+
+  // Dynamic registry of staff and employee names
+  const staffNamesList = useMemo(() => {
+    const names = new Set<string>();
+    users.forEach((u) => {
+      if (u.name) names.add(u.name.trim());
+      if ((u as any).displayName) names.add((u as any).displayName.trim());
+      if ((u as any).firstName) names.add((u as any).firstName.trim());
+      if ((u as any).lastName) names.add((u as any).lastName.trim());
+    });
+    requests.forEach((r) => {
+      if (r.requesterName) names.add(r.requesterName.trim());
+      if (r.receivedByName) names.add(r.receivedByName.trim());
+    });
+    return Array.from(names);
+  }, [users, requests]);
+
+  // Extract all catalog intelligence in real time with protection
   const fullCatalog = useMemo(() => {
-    return extractMaterialPriceCatalog(jobOrders, requests, currency, exchangeRates);
-  }, [jobOrders, requests, currency, exchangeRates]);
+    return extractMaterialPriceCatalog(jobOrders, requests, currency, exchangeRates, {
+      excludeStaffAndPayroll,
+      staffNamesList,
+      customExcludedKeys: excludedItemKeys,
+      requisitionsScope: "all_materials",
+    });
+  }, [jobOrders, requests, currency, exchangeRates, excludeStaffAndPayroll, staffNamesList, excludedItemKeys]);
+
+  const handleExcludeItem = (itemKey: string, itemName: string) => {
+    const updated = Array.from(new Set([...excludedItemKeys, itemKey]));
+    setExcludedItemKeys(updated);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("data_center_excluded_items", JSON.stringify(updated));
+      } catch {}
+    }
+    toast({
+      title: "Item Excluded",
+      description: `"${itemName}" was removed from the Data Center catalog.`,
+    });
+  };
+
+  const handleRestoreItem = (itemKey: string) => {
+    const updated = excludedItemKeys.filter((k) => k !== itemKey);
+    setExcludedItemKeys(updated);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("data_center_excluded_items", JSON.stringify(updated));
+      } catch {}
+    }
+    toast({
+      title: "Item Restored",
+      description: "Item restored back to the Data Center catalog.",
+    });
+  };
 
   // Filter by source
   const sourceFilteredCatalog = useMemo(() => {
@@ -161,18 +233,66 @@ export default function DataCenterPage() {
     <div className="space-y-6 pb-12">
       <PageHeader
         title="Data Center & Material Price Intelligence"
-        description="Search, analyze, and verify material and service prices across all previous Job Orders, client quotes, and purchase requisitions."
+        description="Search, analyze, and verify commercial material and equipment prices across previous Job Orders, client quotes, and purchase requisitions."
       >
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleExportCsv}
-          className="gap-1.5 text-xs font-medium border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-          title="Export current price catalog to CSV"
-        >
-          <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-          <span className="hidden sm:inline">Export Price Book (CSV)</span>
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {excludeStaffAndPayroll ? (
+            <Badge
+              variant="outline"
+              className="bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer shadow-2xs hover:bg-emerald-100 transition-colors"
+              onClick={() => {
+                setExcludeStaffAndPayroll(false);
+                toast({
+                  title: "Staff Filter Paused",
+                  description: "Internal payroll and staff requisitions will be shown.",
+                });
+              }}
+              title="Click to toggle staff filter"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Staff & Payroll Protected</span>
+            </Badge>
+          ) : (
+            <Badge
+              variant="outline"
+              className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer shadow-2xs hover:bg-amber-100 transition-colors"
+              onClick={() => {
+                setExcludeStaffAndPayroll(true);
+                toast({
+                  title: "Staff Protection Active",
+                  description: "Employee names, personal loans, and salaries are hidden.",
+                });
+              }}
+              title="Click to activate staff & payroll protection"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+              <span>Staff Protection Off (Click to Protect)</span>
+            </Badge>
+          )}
+
+          {excludedItemKeys.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsExclusionsDialogOpen(true)}
+              className="text-xs h-8 gap-1.5 border-dashed"
+            >
+              <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Excluded ({excludedItemKeys.length})</span>
+            </Button>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            className="gap-1.5 text-xs font-medium border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+            title="Export current price catalog to CSV"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            <span className="hidden sm:inline">Export Price Book (CSV)</span>
+          </Button>
+        </div>
       </PageHeader>
 
       {/* KPI Cards */}
@@ -423,6 +543,16 @@ export default function DataCenterPage() {
                               <History className="h-3 w-3 text-indigo-600" />
                               <span className="hidden lg:inline">History</span>
                             </Button>
+
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                              title="Exclude / hide this item from Data Center"
+                              onClick={() => handleExcludeItem(item.id, item.displayName)}
+                            >
+                              <EyeOff className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -592,6 +722,64 @@ export default function DataCenterPage() {
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Excluded Items Management Dialog */}
+      <Dialog open={isExclusionsDialogOpen} onOpenChange={setIsExclusionsDialogOpen}>
+        <DialogContent className="w-full max-w-lg max-h-[80vh] flex flex-col p-6">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <EyeOff className="h-5 w-5 text-rose-600" />
+              <span>Manually Excluded Items ({excludedItemKeys.length})</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              These items were manually hidden from the Data Center catalog and suggestions. You can restore any item below.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto space-y-2 py-4">
+            {excludedItemKeys.length === 0 ? (
+              <p className="text-center text-xs text-muted-foreground p-4">No items have been manually excluded.</p>
+            ) : (
+              excludedItemKeys.map((key) => (
+                <div key={key} className="flex items-center justify-between p-2.5 rounded-md border bg-muted/20 text-xs">
+                  <span className="font-medium text-foreground truncate max-w-[280px]">{key}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    onClick={() => handleRestoreItem(key)}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Restore</span>
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <DialogFooter className="pt-3 border-t flex items-center justify-between">
+            {excludedItemKeys.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-rose-600 hover:bg-rose-50"
+                onClick={() => {
+                  setExcludedItemKeys([]);
+                  if (typeof window !== "undefined") {
+                    localStorage.removeItem("data_center_excluded_items");
+                  }
+                  toast({ title: "All Restored", description: "All excluded items restored." });
+                }}
+              >
+                Restore All
+              </Button>
+            )}
+            <Button variant="default" size="sm" onClick={() => setIsExclusionsDialogOpen(false)}>
+              Done
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

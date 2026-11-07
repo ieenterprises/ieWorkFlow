@@ -184,9 +184,33 @@ export default function JobOrdersPage() {
     const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
 
     // Data Center Material Price Intelligence
+    const staffNamesList = useMemo(() => {
+        const names = new Set<string>();
+        (users || []).forEach((u) => {
+            if (u.name) names.add(u.name.trim());
+            if ((u as any).displayName) names.add((u as any).displayName.trim());
+        });
+        (requests || []).forEach((r) => {
+            if (r.requesterName) names.add(r.requesterName.trim());
+            if (r.receivedByName) names.add(r.receivedByName.trim());
+        });
+        return Array.from(names);
+    }, [users, requests]);
+
     const dataCenterCatalog = useMemo(() => {
-        return extractMaterialPriceCatalog(jobOrders, requests, currency, exchangeRates);
-    }, [jobOrders, requests, currency, exchangeRates]);
+        let excluded: string[] = [];
+        if (typeof window !== "undefined") {
+            try {
+                const stored = localStorage.getItem("data_center_excluded_items");
+                if (stored) excluded = JSON.parse(stored);
+            } catch {}
+        }
+        return extractMaterialPriceCatalog(jobOrders, requests, currency, exchangeRates, {
+            excludeStaffAndPayroll: true,
+            staffNamesList,
+            customExcludedKeys: excluded,
+        });
+    }, [jobOrders, requests, currency, exchangeRates, staffNamesList]);
 
     const currentCustomerName = useMemo(() => {
         if (!editingJobOrder) return '';
