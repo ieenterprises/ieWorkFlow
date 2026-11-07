@@ -7245,18 +7245,51 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
-                                    <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => {
-                                        const newDateStr = new Date(e.target.value).toISOString();
-                                        setEditingJobOrder(prev => {
-                                            if (!prev) return null;
-                                            const updatedJobNum = !prev.id ? generateNewJobNumber(prev.customerName, newDateStr) : prev.jobOrderNumber;
-                                            return { ...prev, date: newDateStr, jobOrderNumber: updatedJobNum };
-                                        });
-                                    }} className="col-span-3" />
+                                    <Input
+                                        id="date"
+                                        type="date"
+                                        value={(() => {
+                                            if (!editingJobOrder?.date) return '';
+                                            const d = new Date(editingJobOrder.date);
+                                            return isNaN(d.getTime()) ? '' : format(d, 'yyyy-MM-dd');
+                                        })()}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            if (!val) return;
+                                            const d = new Date(val);
+                                            if (isNaN(d.getTime())) return;
+                                            const newDateStr = d.toISOString();
+                                            setEditingJobOrder(prev => {
+                                                if (!prev) return null;
+                                                const updatedJobNum = !prev.id ? generateNewJobNumber(prev.customerName, newDateStr) : prev.jobOrderNumber;
+                                                return { ...prev, date: newDateStr, jobOrderNumber: updatedJobNum };
+                                            });
+                                        }}
+                                        className="col-span-3"
+                                    />
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="deadline" className="text-right">Deadline</Label>
-                                    <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                    <Input
+                                        id="deadline"
+                                        type="date"
+                                        value={(() => {
+                                            if (!editingJobOrder?.deadline) return '';
+                                            const d = new Date(editingJobOrder.deadline);
+                                            return isNaN(d.getTime()) ? '' : format(d, 'yyyy-MM-dd');
+                                        })()}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            if (!val) {
+                                                setEditingJobOrder(prev => prev ? ({ ...prev, deadline: undefined }) : null);
+                                                return;
+                                            }
+                                            const d = new Date(val);
+                                            if (isNaN(d.getTime())) return;
+                                            setEditingJobOrder(prev => prev ? ({ ...prev, deadline: d.toISOString() }) : null);
+                                        }}
+                                        className="col-span-3"
+                                    />
                                 </div>
                             </div>
 
@@ -7697,7 +7730,22 @@ export default function JobOrdersPage() {
                                         {(editingJobOrder.payments || []).length > 0 ? (
                                             (editingJobOrder.payments || []).map(p => (
                                                 <div key={p.id} className="flex items-center gap-2">
-                                                    <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                    <Input
+                                                        type="date"
+                                                        value={(() => {
+                                                            if (!p.date) return '';
+                                                            const d = new Date(p.date);
+                                                            return isNaN(d.getTime()) ? '' : format(d, 'yyyy-MM-dd');
+                                                        })()}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            if (!val) return;
+                                                            const d = new Date(val);
+                                                            if (isNaN(d.getTime())) return;
+                                                            handlePaymentChange(p.id, 'date', d.toISOString());
+                                                        }}
+                                                        className="h-8"
+                                                    />
                                                     <Input type="number" placeholder="Enter partial amount..." value={p.amount === 0 ? '' : p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
                                                     <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
                                                         <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
