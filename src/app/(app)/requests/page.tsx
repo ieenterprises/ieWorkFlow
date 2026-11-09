@@ -3738,7 +3738,7 @@ export default function RequestsPage() {
                             />
                             <Label htmlFor="req-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
                                 <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                                <span>Request Mode (Request from client)</span>
+                                <span>Request Mode</span>
                             </Label>
                         </div>
                         {isRequestMode && (

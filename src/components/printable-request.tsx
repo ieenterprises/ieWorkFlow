@@ -103,7 +103,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       : null;
 
     const documentTitle = isRequestMode 
-      ? "Purchase Request (Client Inquiry)" 
+      ? (type === 'Request' ? "Request for Materials" : "Purchase Request") 
       : (type === 'Request' ? "Request for Materials" : "Purchase Requisition");
     
     const requestSubtotal = useMemo(() => {
@@ -152,10 +152,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               </div>
               <div className="text-right">
                 <h2 className="text-2xl font-bold uppercase text-gray-800 tracking-wide">{documentTitle}</h2>
-                <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
+                <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {isRequestMode ? data.id.substring(0, 8).toUpperCase() : (data.purchaseOrderNumber || data.id.substring(0, 8))}</p>
                 <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
                 {isRequestMode ? (
-                  <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request from Client</span></p>
+                  <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request</span></p>
                 ) : (
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
                 )}
@@ -190,10 +190,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </div>
             <div className="text-right">
               <h2 className="text-2xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-              <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
+              <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {isRequestMode ? data.id.substring(0, 8).toUpperCase() : (data.purchaseOrderNumber || data.id.substring(0, 8))}</p>
               <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
               {isRequestMode ? (
-                <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request from Client</span></p>
+                <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request</span></p>
               ) : (
                 <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
               )}
