@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -51,6 +51,7 @@ import jsPDF from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { generateWorkshopRegisterPdf, extractWorkshopRegisterRows } from '@/lib/generate-workshop-register-pdf';
 import { printHtmlElement } from '@/lib/print-utils';
 import { SmartDocumentPreviewContent } from '@/components/smart-document-preview';
 import {
@@ -4654,6 +4655,122 @@ export default function JobOrdersPage() {
 
     const handleExport = handleGenerateJobOrderReport;
 
+    const handleGenerateWorkshopRegisterPdf = async () => {
+        try {
+            const baseList = selectedJobOrderIds.size > 0
+                ? jobOrders.filter(jo => selectedJobOrderIds.has(jo.id))
+                : sortedJobOrders;
+
+            if (baseList.length === 0) {
+                toast({ title: "No Records", description: "There are no job orders to include in the workshop register.", variant: "destructive" });
+                return;
+            }
+
+            const activeJobs = [...baseList].sort((a, b) => {
+                const timeA = a.date ? new Date(a.date).getTime() : 0;
+                const timeB = b.date ? new Date(b.date).getTime() : 0;
+                if (timeB !== timeA) return timeB - timeA;
+                return (b.jobOrderNumber || "").localeCompare(a.jobOrderNumber || "");
+            });
+
+            const dateRangeStr = date?.from 
+                ? (date.to ? `${format(date.from, "dd MMM yyyy")} – ${format(date.to, "dd MMM yyyy")}` : `From ${format(date.from, "dd MMM yyyy")}`) 
+                : "All Filtered Records";
+
+            const doc = generateWorkshopRegisterPdf(activeJobs, {
+                dateRangeText: dateRangeStr,
+                businessProfile,
+                generatedByName: loggedInUser?.name || loggedInUser?.email || "Operations",
+            });
+
+            const pdfBlob = doc.output("blob");
+            const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+            const fileName = `Workshop_Delivery_Register_${nowFormatted}.pdf`;
+
+            downloadBlob(pdfBlob, fileName);
+
+            if (loggedInUser?.businessId) {
+                try {
+                    const filePath = `generated_documents/${fileName}`;
+                    await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+                } catch (uploadErr) {
+                    console.warn("Background upload of register PDF failed:", uploadErr);
+                }
+            }
+
+            toast({
+                title: "Register PDF Downloaded",
+                description: `Workshop & Delivery Register compiled for ${activeJobs.length} job orders without prices.`,
+            });
+        } catch (error: any) {
+            console.error("Workshop Register PDF Generation Error: ", error);
+            toast({ title: "Generation Failed", description: error.message || "An error occurred while generating the PDF.", variant: "destructive" });
+        }
+    };
+
+    const handleGenerateWorkshopRegisterCsv = async () => {
+        try {
+            const baseList = selectedJobOrderIds.size > 0
+                ? jobOrders.filter(jo => selectedJobOrderIds.has(jo.id))
+                : sortedJobOrders;
+
+            if (baseList.length === 0) {
+                toast({ title: "No Records", description: "There are no job orders to include in the workshop register.", variant: "destructive" });
+                return;
+            }
+
+            const activeJobs = [...baseList].sort((a, b) => {
+                const timeA = a.date ? new Date(a.date).getTime() : 0;
+                const timeB = b.date ? new Date(b.date).getTime() : 0;
+                if (timeB !== timeA) return timeB - timeA;
+                return (b.jobOrderNumber || "").localeCompare(a.jobOrderNumber || "");
+            });
+
+            const { rows } = extractWorkshopRegisterRows(activeJobs);
+
+            const csvRows = rows.map(r => ({
+                "S/N": r.sn,
+                "Job Order #": r.jobOrderNumber,
+                "Date": r.dateStr,
+                "Customer / Client": r.customerName,
+                "Part Number": r.partNumber,
+                "Equipment / Item Description": r.description,
+                "Serial Number": r.serialNumber || "—",
+                "Order Quantity": r.orderQuantity,
+                "Workshop Completed Qty": r.completedQuantity,
+                "Delivered / Waybilled Qty": r.deliveredQuantity,
+                "Still on Ground Qty": r.onGroundQuantity,
+                "Status": r.status,
+                "Workshop Verified [Tick]": "[  ]",
+                "Remark / Notes": r.remark || "—",
+            }));
+
+            const csvString = Papa.unparse(csvRows);
+            const blob = new Blob(["\uFEFF" + csvString], { type: "text/csv;charset=utf-8;" });
+            const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+            const fileName = `Workshop_Items_Delivery_Register_${nowFormatted}.csv`;
+
+            downloadBlob(blob, fileName);
+
+            if (loggedInUser?.businessId) {
+                try {
+                    const filePath = `generated_documents/${fileName}`;
+                    await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+                } catch (uploadErr) {
+                    console.warn("Background upload of register CSV failed:", uploadErr);
+                }
+            }
+
+            toast({
+                title: "Register CSV Downloaded",
+                description: `Exported ${csvRows.length} items across ${activeJobs.length} job orders to Excel/CSV.`,
+            });
+        } catch (error: any) {
+            console.error("Workshop Register CSV Generation Error: ", error);
+            toast({ title: "Export Failed", description: error.message || "An error occurred while generating the CSV.", variant: "destructive" });
+        }
+    };
+
     const handleUploadAndOpenViewer = async () => {
         if (!dossierResult || !loggedInUser?.businessId) return;
         try {
@@ -5462,32 +5579,58 @@ export default function JobOrdersPage() {
                         </Button>
                     </div>
                 </div>
-                {canViewFinancials && (
+                {(canViewFinancials || canManageJobOrders) && (
                     <div className="flex flex-row gap-2 w-full pt-1">
-                        <Button 
-                            variant="outline" 
-                            size="sm"
-                            onClick={handleGenerateJobOrderReport} 
-                            disabled={isGeneratingReport || isGeneratingDossier}
-                            title="Generate Comprehensive Job Orders Audit CSV Report"
-                            className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
-                        >
-                            <FileSpreadsheet className={`h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
-                            <span className="hidden sm:inline truncate ml-1.5">
-                                {isGeneratingReport 
-                                    ? 'Generating...' 
-                                    : selectedJobOrderIds.size > 0 
-                                    ? `Generate CSV (${selectedJobOrderIds.size})` 
-                                    : 'Generate CSV'}
-                            </span>
-                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button 
+                                    variant="outline" 
+                                    size="sm"
+                                    disabled={isGeneratingReport || isGeneratingDossier}
+                                    title="Generate CSV / Excel Reports"
+                                    className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
+                                >
+                                    <FileSpreadsheet className={`h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                                    <span className="hidden sm:inline truncate ml-1.5">
+                                        {isGeneratingReport 
+                                            ? 'Generating...' 
+                                            : selectedJobOrderIds.size > 0 
+                                            ? `Generate CSV (${selectedJobOrderIds.size})` 
+                                            : 'Generate CSV'}
+                                    </span>
+                                    <ChevronDown className="ml-1 h-3 w-3 opacity-70 hidden sm:inline" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="w-64">
+                                <DropdownMenuItem onClick={handleGenerateWorkshopRegisterCsv} className="gap-2 cursor-pointer bg-slate-50 dark:bg-slate-900/40">
+                                    <ClipboardList className="h-4 w-4 text-emerald-600 shrink-0" />
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-xs text-foreground">Workshop Items Register (CSV)</span>
+                                        <span className="text-[10px] text-muted-foreground">Jobs, items & quantities without prices</span>
+                                    </div>
+                                </DropdownMenuItem>
+                                {canViewFinancials && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={handleGenerateJobOrderReport} className="gap-2 cursor-pointer">
+                                            <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
+                                            <div className="flex flex-col">
+                                                <span className="font-semibold text-xs">Full Job Orders Audit Report (CSV)</span>
+                                                <span className="text-[10px] text-muted-foreground">Financials, amounts, documents & status</span>
+                                            </div>
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button 
                                     variant="outline" 
                                     size="sm"
                                     disabled={isGeneratingDossier || isGeneratingReport}
-                                    title="Compile All Job Orders, Printable Documents & Attached Files into a Compressed Report (PDF / ZIP)"
+                                    title="Compile Reports, Printable Documents & Workshop Registers (PDF / ZIP)"
                                     className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
                                 >
                                     <FileDown className={`h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
@@ -5501,28 +5644,40 @@ export default function JobOrdersPage() {
                                     <ChevronDown className="ml-1 h-3 w-3 opacity-70 hidden sm:inline" />
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-60">
-                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('zip')} className="gap-2 cursor-pointer">
-                                    <FileArchive className="h-4 w-4 text-amber-600" />
+                            <DropdownMenuContent align="end" className="w-64">
+                                <DropdownMenuItem onClick={handleGenerateWorkshopRegisterPdf} className="gap-2 cursor-pointer bg-slate-50 dark:bg-slate-900/40">
+                                    <ClipboardList className="h-4 w-4 text-primary shrink-0" />
                                     <div className="flex flex-col">
-                                        <span className="font-semibold text-xs">Download Compressed ZIP (.zip)</span>
-                                        <span className="text-[10px] text-muted-foreground">Fastest & smallest download (PDF + CSV)</span>
+                                        <span className="font-semibold text-xs text-foreground">Workshop Delivery Register (PDF)</span>
+                                        <span className="text-[10px] text-muted-foreground">Jobs, items & qty without prices (Manifest)</span>
                                     </div>
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('pdf')} className="gap-2 cursor-pointer">
-                                    <FileDown className="h-4 w-4 text-red-600" />
-                                    <div className="flex flex-col">
-                                        <span className="font-semibold text-xs">Download Compressed PDF (.pdf)</span>
-                                        <span className="text-[10px] text-muted-foreground">Direct instant browser download</span>
-                                    </div>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('cloud')} className="gap-2 cursor-pointer">
-                                    <UploadCloud className="h-4 w-4 text-blue-600" />
-                                    <div className="flex flex-col">
-                                        <span className="font-semibold text-xs">Save to Cloud & Open Viewer</span>
-                                        <span className="text-[10px] text-muted-foreground">Uploads copy to cloud storage</span>
-                                    </div>
-                                </DropdownMenuItem>
+                                {canViewFinancials && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('zip')} className="gap-2 cursor-pointer">
+                                            <FileArchive className="h-4 w-4 text-amber-600 shrink-0" />
+                                            <div className="flex flex-col">
+                                                <span className="font-semibold text-xs">Download Compressed ZIP (.zip)</span>
+                                                <span className="text-[10px] text-muted-foreground">Fastest & smallest download (PDF + CSV)</span>
+                                            </div>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('pdf')} className="gap-2 cursor-pointer">
+                                            <FileDown className="h-4 w-4 text-red-600 shrink-0" />
+                                            <div className="flex flex-col">
+                                                <span className="font-semibold text-xs">Download Compressed PDF (.pdf)</span>
+                                                <span className="text-[10px] text-muted-foreground">Direct instant browser download</span>
+                                            </div>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => handleGenerateMasterPdfDossier('cloud')} className="gap-2 cursor-pointer">
+                                            <UploadCloud className="h-4 w-4 text-blue-600 shrink-0" />
+                                            <div className="flex flex-col">
+                                                <span className="font-semibold text-xs">Save to Cloud & Open Viewer</span>
+                                                <span className="text-[10px] text-muted-foreground">Uploads copy to cloud storage</span>
+                                            </div>
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
@@ -8659,7 +8814,7 @@ export default function JobOrdersPage() {
                                     </Button>
                                 </div>
                             )}
-                            {documentToPrint?.type !== 'Waybill' && (
+                            {(documentToPrint?.type as string) !== 'Waybill' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-muted/40">
                                     <div className="flex items-center gap-2">
                                         <DollarSign className="h-4 w-4 text-primary" />
@@ -9084,7 +9239,7 @@ export default function JobOrdersPage() {
                                     </div>
 
                                     {/* Snapshot Discount Controls */}
-                            {documentToPrint?.type !== 'Waybill' && (
+                            {(documentToPrint?.type as string) !== 'Waybill' && (
                                 <div className="p-2.5 rounded-lg border bg-muted/30 flex items-center justify-between flex-wrap gap-2 text-xs">
                                     <div className="flex items-center gap-2">
                                         <Percent className="h-4 w-4 text-emerald-600" />
@@ -9524,7 +9679,7 @@ export default function JobOrdersPage() {
                                                                     className="h-6 w-14 text-xs font-mono px-1 text-center bg-background"
                                                                 />
                                                             </div>
-                                                            {documentToPrint?.type !== 'Waybill' && (
+                                                            {(documentToPrint?.type as string) !== 'Waybill' && (
                                                                 <>
                                                                     <div className="flex items-center gap-1">
                                                                         <span className="text-[10px] text-muted-foreground font-mono">Rate:</span>
