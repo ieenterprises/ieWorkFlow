@@ -334,12 +334,16 @@ export default function WorkFlowPage() {
     };
 
     const handleWorkshopDiscountPercentageChange = (pctValue: string) => {
-        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        if (pctValue === '') {
+            setWorkshopDiscountPercentage(undefined);
+            return;
+        }
+        const pct = parseFloat(pctValue);
         const subtotal = getWorkshopGrossSubtotal();
-        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+        const amt = (!isNaN(pct) && subtotal > 0)
             ? Math.round(((subtotal * pct) / 100) * 100) / 100
             : undefined;
-        setWorkshopDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setWorkshopDiscountPercentage(!isNaN(pct) ? pct : undefined);
         setWorkshopDiscount(amt);
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
         let vatAmt = workshopVat || 0;
@@ -353,10 +357,28 @@ export default function WorkFlowPage() {
     };
 
     const handleWorkshopDiscountAmountChange = (amtValue: string) => {
-        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        if (amtValue === '') {
+            setWorkshopDiscount(undefined);
+            setWorkshopDiscountPercentage(undefined);
+            const subtotal = getWorkshopGrossSubtotal();
+            let vatAmt = workshopVat || 0;
+            if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {
+                vatAmt = Math.round(((subtotal * workshopVatPercentage) / 100) * 100) / 100;
+                setWorkshopVat(vatAmt);
+            }
+            if (isWorkshopDirectAmount) {
+                setWorkshopFinalCost(Math.round((subtotal + vatAmt) * 100) / 100);
+            }
+            return;
+        }
+
+        const amt = parseFloat(amtValue);
         const subtotal = getWorkshopGrossSubtotal();
-        setWorkshopDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
-        setWorkshopDiscountPercentage(undefined);
+        const accuratePct = (!isNaN(amt) && subtotal > 0)
+            ? parseFloat(((amt / subtotal) * 100).toFixed(2))
+            : undefined;
+        setWorkshopDiscount(!isNaN(amt) ? amt : undefined);
+        setWorkshopDiscountPercentage(accuratePct);
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
         let vatAmt = workshopVat || 0;
         if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {
@@ -366,6 +388,10 @@ export default function WorkFlowPage() {
         if (isWorkshopDirectAmount) {
             setWorkshopFinalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
         }
+    };
+
+    const handleRemoveWorkshopDiscountPercentage = () => {
+        setWorkshopDiscountPercentage(undefined);
     };
 
     const handleWorkshopVatPercentageChange = (pctValue: string) => {
@@ -2873,9 +2899,21 @@ export default function WorkFlowPage() {
                                         </div>
                                         <div className="grid grid-cols-2 gap-3 pt-1 border-t">
                                             <div className="space-y-1">
-                                                <Label className="text-xs flex items-center gap-1">
-                                                    <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
-                                                </Label>
+                                                <div className="flex items-center justify-between">
+                                                    <Label className="text-xs flex items-center gap-1">
+                                                        <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                                    </Label>
+                                                    {workshopDiscountPercentage !== undefined && workshopDiscountPercentage !== null && workshopDiscountPercentage > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleRemoveWorkshopDiscountPercentage}
+                                                            className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium"
+                                                            title="Remove percentage and keep exact discount amount"
+                                                        >
+                                                            Remove %
+                                                        </button>
+                                                    )}
+                                                </div>
                                                 <Input
                                                     type="number"
                                                     min="0"

@@ -171,27 +171,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return (items || []).reduce((acc, item) => acc + (item.price || 0) * splitFactor * item.quantity, 0);
     }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.vat, jobOrder.discount, jobOrder.items, splitFactor]);
 
-    const isExplicitFlatDiscount = useMemo(() => {
-        if (!jobOrder.discount || jobOrder.discount <= 0) return false;
-        if (!jobOrder.discountPercentage || jobOrder.discountPercentage <= 0) return true;
-        const pctAmt = (subtotalBeforeDiscount * jobOrder.discountPercentage) / 100;
-        return Math.abs(pctAmt - jobOrder.discount * splitFactor) > 0.05;
-    }, [jobOrder.discount, jobOrder.discountPercentage, subtotalBeforeDiscount, splitFactor]);
-
     const discountAmount = useMemo(() => {
-        const hasExplicitDisc = jobOrder.discount !== undefined && jobOrder.discount !== null && Number(jobOrder.discount) > 0;
-        const hasDiscPct = jobOrder.discountPercentage !== undefined && jobOrder.discountPercentage !== null && Number(jobOrder.discountPercentage) > 0;
-        if (hasExplicitDisc && hasDiscPct) {
-            const pctAmt = (subtotalBeforeDiscount * Number(jobOrder.discountPercentage)) / 100;
-            if (Math.abs(pctAmt - Number(jobOrder.discount) * splitFactor) > 0.05) {
-                return Math.min(subtotalBeforeDiscount, Number(jobOrder.discount) * splitFactor);
-            }
-            return pctAmt;
-        }
-        if (hasExplicitDisc) {
+        if (jobOrder.discount && Number(jobOrder.discount) > 0) {
             return Math.min(subtotalBeforeDiscount, Number(jobOrder.discount) * splitFactor);
         }
-        if (hasDiscPct) {
+        if (jobOrder.discountPercentage && Number(jobOrder.discountPercentage) > 0) {
             return (subtotalBeforeDiscount * Number(jobOrder.discountPercentage)) / 100;
         }
         return 0;
@@ -551,7 +535,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 </div>
                                 {discountAmount > 0 && (
                                     <div className="flex justify-between text-emerald-700 font-medium">
-                                        <span>Less: Discount {!isExplicitFlatDiscount && jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
+                                        <span>Less: Discount {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
                                         <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                                     </div>
                                 )}
@@ -1151,7 +1135,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         </div>
                         {discountAmount > 0 && (
                           <div className="flex justify-between text-emerald-700 font-medium">
-                            <span>Less: Discount {!isExplicitFlatDiscount && jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
+                            <span>Less: Discount {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
                             <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                           </div>
                         )}

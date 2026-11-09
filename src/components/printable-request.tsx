@@ -114,27 +114,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       return ((data.totalCost || 0) + (data.discount || 0)) * splitFactor;
     }, [data.items, data.totalCost, data.discount, splitFactor]);
 
-    const isExplicitFlatDiscount = useMemo(() => {
-      if (!data.discount || data.discount <= 0) return false;
-      if (!data.discountPercentage || data.discountPercentage <= 0) return true;
-      const pctAmt = (requestSubtotal * data.discountPercentage) / 100;
-      return Math.abs(pctAmt - (data.discount || 0) * splitFactor) > 0.05;
-    }, [data.discount, data.discountPercentage, requestSubtotal, splitFactor]);
-
     const discountAmount = useMemo(() => {
-      const hasExplicitDisc = data.discount !== undefined && data.discount !== null && Number(data.discount) > 0;
-      const hasDiscPct = data.discountPercentage !== undefined && data.discountPercentage !== null && Number(data.discountPercentage) > 0;
-      if (hasExplicitDisc && hasDiscPct) {
-        const pctAmt = (requestSubtotal * Number(data.discountPercentage)) / 100;
-        if (Math.abs(pctAmt - Number(data.discount) * splitFactor) > 0.05) {
-          return Math.min(requestSubtotal, Number(data.discount) * splitFactor);
-        }
-        return pctAmt;
+      if (data.discount && Number(data.discount) > 0) {
+        return Math.min(requestSubtotal, Number(data.discount) * splitFactor);
       }
-      if (hasExplicitDisc) {
-        return Math.min(requestSubtotal, (data.discount || 0) * splitFactor);
-      }
-      if (hasDiscPct) {
+      if (data.discountPercentage && Number(data.discountPercentage) > 0) {
         return (requestSubtotal * Number(data.discountPercentage)) / 100;
       }
       return 0;
@@ -455,7 +439,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                           <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(requestSubtotal))}</span>
                         </div>
                         <div className="flex justify-between text-emerald-700 font-medium">
-                          <span>Discount Received {!isExplicitFlatDiscount && data.discountPercentage ? `(${data.discountPercentage}%)` : ''}:</span>
+                          <span>Discount Received {data.discountPercentage ? `(${data.discountPercentage}%)` : ''}:</span>
                           <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                         </div>
                       </div>

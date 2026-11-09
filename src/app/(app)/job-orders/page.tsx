@@ -1143,10 +1143,18 @@ export default function JobOrdersPage() {
 
     const handleJobDiscountPercentageChange = (pctValue: string) => {
         if (!editingJobOrder) return;
-        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
-        const subtotal = calculateJobSubtotal(editingJobOrder);
+        if (pctValue === '') {
+            // User cleared percentage: remove percentage and KEEP discount amount intact!
+            setEditingJobOrder(prev => prev ? ({
+                ...prev,
+                discountPercentage: undefined,
+            }) : null);
+            return;
+        }
 
-        const discountAmt = (pct !== undefined && !isNaN(pct) && subtotal > 0) 
+        const pct = parseFloat(pctValue);
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = (!isNaN(pct) && subtotal > 0) 
             ? Math.round(((subtotal * pct) / 100) * 100) / 100 
             : undefined;
 
@@ -1165,7 +1173,7 @@ export default function JobOrdersPage() {
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
-            discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
+            discountPercentage: !isNaN(pct) ? pct : undefined,
             discount: discountAmt !== undefined ? discountAmt : undefined,
             vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
             otherTaxes: updatedOtherTaxes,
@@ -1175,8 +1183,36 @@ export default function JobOrdersPage() {
 
     const handleJobDiscountAmountChange = (amtValue: string) => {
         if (!editingJobOrder) return;
-        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        if (amtValue === '') {
+            // User cleared amount: reset both
+            const subtotal = calculateJobSubtotal(editingJobOrder);
+            const vatPct = editingJobOrder.vatPercentage;
+            const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
+                ? Math.round(((subtotal * vatPct) / 100) * 100) / 100
+                : (editingJobOrder.vat || 0);
+            const updatedOtherTaxes = (editingJobOrder.otherTaxes || []).map(t => ({
+                ...t,
+                amount: Math.round(((subtotal * (t.rate || 0)) / 100) * 100) / 100
+            }));
+            const otherTaxesTotal = updatedOtherTaxes.reduce((acc, t) => acc + (t.amount || 0), 0);
+            const finalCost = Math.round((subtotal + vatAmt + otherTaxesTotal) * 100) / 100;
+
+            setEditingJobOrder(prev => prev ? ({
+                ...prev,
+                discount: undefined,
+                discountPercentage: undefined,
+                vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
+                otherTaxes: updatedOtherTaxes,
+                finalCost: finalCost,
+            }) : null);
+            return;
+        }
+
+        const amt = parseFloat(amtValue);
         const subtotal = calculateJobSubtotal(editingJobOrder);
+        const accuratePct = (!isNaN(amt) && subtotal > 0)
+            ? parseFloat(((amt / subtotal) * 100).toFixed(2))
+            : undefined;
 
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
         const vatPct = editingJobOrder.vatPercentage;
@@ -1193,11 +1229,18 @@ export default function JobOrdersPage() {
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
-            discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
-            discountPercentage: undefined,
+            discount: !isNaN(amt) ? amt : undefined,
+            discountPercentage: accuratePct,
             vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
             otherTaxes: updatedOtherTaxes,
             finalCost: finalCost,
+        }) : null);
+    };
+
+    const handleRemoveJobDiscountPercentage = () => {
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            discountPercentage: undefined,
         }) : null);
     };
 
@@ -2512,8 +2555,8 @@ export default function JobOrdersPage() {
       let initDiscPct = selectedJobOrder.discountPercentage ?? null;
       if (initDiscVal !== null && initDiscVal > 0 && initDiscPct !== null && initDiscPct > 0) {
           const gross = selectedJobGrossSubtotal || 0;
-          if (gross > 0 && Math.abs(Math.round(((gross * initDiscPct) / 100) * 100) / 100 - initDiscVal) > 0.05) {
-              initDiscPct = null;
+          if (gross > 0) {
+              initDiscPct = parseFloat(((initDiscVal / gross) * 100).toFixed(2));
           }
       }
       setPrintDiscountPercentage(initDiscPct);
@@ -2853,8 +2896,8 @@ export default function JobOrdersPage() {
         let histDiscPct = (snap.discountPercentage !== undefined && snap.discountPercentage !== null) ? snap.discountPercentage : (record.discountPercentage !== undefined ? record.discountPercentage : null);
         if (histDisc !== null && histDisc > 0 && histDiscPct !== null && histDiscPct > 0) {
             const histGross = snapshotItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
-            if (histGross > 0 && Math.abs(Math.round(((histGross * histDiscPct) / 100) * 100) / 100 - histDisc) > 0.05) {
-                histDiscPct = null;
+            if (histGross > 0) {
+                histDiscPct = parseFloat(((histDisc / histGross) * 100).toFixed(2));
             }
         }
 
@@ -3185,26 +3228,18 @@ export default function JobOrdersPage() {
         const snapshotGross = snapshotItemsGross + snapshotChargesGross;
         const rawDiscountPct = (printDiscountPercentage !== null && printDiscountPercentage !== undefined)
             ? printDiscountPercentage
-            : (activeHistoryRecord ? (activeHistoryRecord.discountPercentage ?? documentToPrint.jobOrder.discountPercentage ?? 0) : (documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0));
+            : (activeHistoryRecord ? (activeHistoryRecord.discountPercentage ?? documentToPrint.jobOrder.discountPercentage ?? null) : (documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? null));
         const rawDiscountVal = (printDiscountAmount !== null && printDiscountAmount !== undefined)
             ? printDiscountAmount
             : (activeHistoryRecord ? (activeHistoryRecord.discount ?? documentToPrint.jobOrder.discount ?? 0) : (documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0));
 
         let snapshotDiscountAmt = 0;
-        let snapshotDiscountPct: number | null = rawDiscountPct > 0 ? rawDiscountPct : null;
-        if (rawDiscountVal > 0 && rawDiscountPct > 0) {
-            const pctAmt = Math.round(((snapshotGross * rawDiscountPct) / 100) * 100) / 100;
-            if (Math.abs(pctAmt - rawDiscountVal) > 0.05) {
-                snapshotDiscountAmt = Math.min(snapshotGross, rawDiscountVal);
-                snapshotDiscountPct = null; // Clear approximate percentage so exact flat discount is preserved
-            } else {
-                snapshotDiscountAmt = pctAmt;
-            }
-        } else if (rawDiscountVal > 0) {
+        if (rawDiscountVal > 0) {
             snapshotDiscountAmt = Math.min(snapshotGross, rawDiscountVal);
-        } else if (rawDiscountPct > 0) {
+        } else if (rawDiscountPct !== null && rawDiscountPct > 0) {
             snapshotDiscountAmt = Math.round(((snapshotGross * rawDiscountPct) / 100) * 100) / 100;
         }
+        const snapshotDiscountPct = (rawDiscountPct !== null && rawDiscountPct !== undefined && rawDiscountPct > 0) ? rawDiscountPct : null;
         const snapshotNetAfterDisc = Math.max(0, snapshotGross - snapshotDiscountAmt);
         const snapshotVat = addedTaxRate > 0 ? Math.round(((snapshotNetAfterDisc * addedTaxRate) / 100) * 100) / 100 : null;
         const snapshotFinalCost = Math.round((snapshotNetAfterDisc + (snapshotVat || 0)) * 100) / 100;
@@ -3439,25 +3474,84 @@ export default function JobOrdersPage() {
     };
 
     const handleSnapshotDiscountPctChange = (valStr: string) => {
-        const pct = valStr === '' ? null : Math.max(0, Math.min(100, parseFloat(valStr) || 0));
+        if (valStr === '') {
+            // User cleared the percentage: remove percentage and KEEP the amount!
+            setPrintDiscountPercentage(null);
+            setDocumentToPrint(prev => {
+                if (!prev) return null;
+                return {
+                    ...prev,
+                    jobOrder: {
+                        ...prev.jobOrder,
+                        discountPercentage: undefined,
+                    }
+                };
+            });
+            return;
+        }
+
+        const pct = Math.max(0, Math.min(100, parseFloat(valStr) || 0));
+        const isJobRental = documentToPrint?.jobOrder.type === 'Rental';
+        const gross = (documentToPrint?.items || []).reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0)
+            + (isJobRental ? ((documentToPrint?.jobOrder.rentalCharges || []).reduce((acc: number, c: any) => acc + (c.amount || 0), 0)) : 0);
+        const calculatedAmt = gross > 0 ? Math.round(((gross * pct) / 100) * 100) / 100 : null;
+
         setPrintDiscountPercentage(pct);
-        setPrintDiscountAmount(null);
+        setPrintDiscountAmount(calculatedAmt);
         setDocumentToPrint(prev => {
             if (!prev) return null;
             return {
                 ...prev,
                 jobOrder: {
                     ...prev.jobOrder,
-                    discountPercentage: pct !== null ? pct : undefined,
-                    discount: undefined,
+                    discountPercentage: pct,
+                    discount: calculatedAmt !== null ? calculatedAmt : undefined,
                 }
             };
         });
     };
 
     const handleSnapshotDiscountAmtChange = (valStr: string) => {
-        const amt = valStr === '' ? null : Math.max(0, parseFloat(valStr) || 0);
+        if (valStr === '') {
+            // User cleared amount: reset both
+            setPrintDiscountAmount(null);
+            setPrintDiscountPercentage(null);
+            setDocumentToPrint(prev => {
+                if (!prev) return null;
+                return {
+                    ...prev,
+                    jobOrder: {
+                        ...prev.jobOrder,
+                        discount: undefined,
+                        discountPercentage: undefined,
+                    }
+                };
+            });
+            return;
+        }
+
+        const amt = Math.max(0, parseFloat(valStr) || 0);
+        const isJobRental = documentToPrint?.jobOrder.type === 'Rental';
+        const gross = (documentToPrint?.items || []).reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0)
+            + (isJobRental ? ((documentToPrint?.jobOrder.rentalCharges || []).reduce((acc: number, c: any) => acc + (c.amount || 0), 0)) : 0);
+        const accuratePct = gross > 0 ? parseFloat(((amt / gross) * 100).toFixed(2)) : null;
+
         setPrintDiscountAmount(amt);
+        setPrintDiscountPercentage(accuratePct);
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            return {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    discount: amt,
+                    discountPercentage: accuratePct !== null ? accuratePct : undefined,
+                }
+            };
+        });
+    };
+
+    const handleRemoveSnapshotDiscountPercentage = () => {
         setPrintDiscountPercentage(null);
         setDocumentToPrint(prev => {
             if (!prev) return null;
@@ -3465,7 +3559,6 @@ export default function JobOrdersPage() {
                 ...prev,
                 jobOrder: {
                     ...prev.jobOrder,
-                    discount: amt !== null ? amt : undefined,
                     discountPercentage: undefined,
                 }
             };
@@ -3729,8 +3822,8 @@ export default function JobOrdersPage() {
         let discPct = selectedJobOrder.discountPercentage ?? undefined;
         if (discVal !== undefined && discVal > 0 && discPct !== undefined && discPct > 0) {
             const subtotal = selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-            if (subtotal > 0 && Math.abs(Math.round(((subtotal * discPct) / 100) * 100) / 100 - discVal) > 0.05) {
-                discPct = undefined;
+            if (subtotal > 0) {
+                discPct = parseFloat(((discVal / subtotal) * 100).toFixed(2));
             }
         }
         setCostingDiscount(discVal);
@@ -3765,9 +3858,14 @@ export default function JobOrdersPage() {
     };
 
     const handleCostingDiscountPercentageChange = (pctValue: string) => {
-        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        if (pctValue === '') {
+            // User cleared percentage: remove percentage and KEEP discount amount intact!
+            setCostingDiscountPercentage(undefined);
+            return;
+        }
+        const pct = parseFloat(pctValue);
         const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
-        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+        const amt = (!isNaN(pct) && subtotal > 0)
             ? Math.round(((subtotal * pct) / 100) * 100) / 100
             : undefined;
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
@@ -3775,7 +3873,7 @@ export default function JobOrdersPage() {
             ? Math.round(((netAfterDisc * costingVatPercentage) / 100) * 100) / 100
             : (costingVat || 0);
 
-        setCostingDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setCostingDiscountPercentage(!isNaN(pct) ? pct : undefined);
         setCostingDiscount(amt);
         if (costingVatPercentage !== undefined && costingVatPercentage > 0) {
             setCostingVat(vatAmt);
@@ -3784,19 +3882,38 @@ export default function JobOrdersPage() {
     };
 
     const handleCostingDiscountAmountChange = (amtValue: string) => {
-        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        if (amtValue === '') {
+            // User cleared amount: reset both
+            setCostingDiscount(undefined);
+            setCostingDiscountPercentage(undefined);
+            const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+            const vatAmt = (costingVatPercentage !== undefined && costingVatPercentage > 0)
+                ? Math.round(((subtotal * costingVatPercentage) / 100) * 100) / 100
+                : (costingVat || 0);
+            setTotalCost(Math.round((subtotal + vatAmt) * 100) / 100);
+            return;
+        }
+
+        const amt = parseFloat(amtValue);
         const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const accuratePct = (!isNaN(amt) && subtotal > 0)
+            ? parseFloat(((amt / subtotal) * 100).toFixed(2))
+            : undefined;
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
         const vatAmt = (costingVatPercentage !== undefined && costingVatPercentage > 0)
             ? Math.round(((netAfterDisc * costingVatPercentage) / 100) * 100) / 100
             : (costingVat || 0);
 
-        setCostingDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
-        setCostingDiscountPercentage(undefined);
+        setCostingDiscount(!isNaN(amt) ? amt : undefined);
+        setCostingDiscountPercentage(accuratePct);
         if (costingVatPercentage !== undefined && costingVatPercentage > 0) {
             setCostingVat(vatAmt);
         }
         setTotalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
+    };
+
+    const handleRemoveCostingDiscountPercentage = () => {
+        setCostingDiscountPercentage(undefined);
     };
 
     const handleCostingVatPercentageChange = (pctValue: string) => {
@@ -7873,9 +7990,21 @@ export default function JobOrdersPage() {
                                             </div>
                                             <div className="grid grid-cols-2 gap-3 pt-1 border-t">
                                                 <div className="space-y-1">
-                                                    <Label className="text-xs flex items-center gap-1">
-                                                        <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
-                                                    </Label>
+                                                    <div className="flex items-center justify-between">
+                                                        <Label className="text-xs flex items-center gap-1">
+                                                            <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                                        </Label>
+                                                        {editingJobOrder.discountPercentage !== undefined && editingJobOrder.discountPercentage !== null && editingJobOrder.discountPercentage > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleRemoveJobDiscountPercentage}
+                                                                className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium"
+                                                                title="Remove percentage and keep exact discount amount"
+                                                            >
+                                                                Remove %
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                     <Input
                                                         type="number"
                                                         min="0"
@@ -9305,13 +9434,23 @@ export default function JobOrdersPage() {
                                                 type="number"
                                                 min="0"
                                                 max="100"
-                                                step="0.1"
-                                                placeholder="0"
+                                                step="0.01"
+                                                placeholder="0.00"
                                                 value={printDiscountPercentage !== null && printDiscountPercentage !== undefined ? printDiscountPercentage : ''}
                                                 onChange={(e) => handleSnapshotDiscountPctChange(e.target.value)}
                                                 className="h-7 w-16 text-xs font-mono text-center bg-background"
                                             />
                                             <span className="text-muted-foreground text-[11px]">%</span>
+                                            {printDiscountPercentage !== null && printDiscountPercentage !== undefined && printDiscountPercentage > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleRemoveSnapshotDiscountPercentage}
+                                                    className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium ml-0.5"
+                                                    title="Remove percentage from document and keep exact amount"
+                                                >
+                                                    Remove %
+                                                </button>
+                                            )}
                                         </div>
                                         <span className="text-muted-foreground text-xs">•</span>
                                         <div className="flex items-center gap-1.5">
@@ -10299,9 +10438,21 @@ export default function JobOrdersPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-3 pt-1 border-t">
                                 <div className="space-y-1">
-                                    <Label className="text-xs flex items-center gap-1">
-                                        <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
-                                    </Label>
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs flex items-center gap-1">
+                                            <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                        </Label>
+                                        {costingDiscountPercentage !== undefined && costingDiscountPercentage !== null && costingDiscountPercentage > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={handleRemoveCostingDiscountPercentage}
+                                                className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium"
+                                                title="Remove percentage and keep exact discount amount"
+                                            >
+                                                Remove %
+                                            </button>
+                                        )}
+                                    </div>
                                     <Input
                                         type="number"
                                         min="0"

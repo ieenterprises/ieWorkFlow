@@ -413,15 +413,22 @@ export default function RequestsPage() {
 
   const handleRequisitionDiscountPercentageChange = (pctValue: string) => {
     if (!editingRequisition) return;
-    const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+    if (pctValue === '') {
+      setEditingRequisition(prev => prev ? ({
+        ...prev,
+        discountPercentage: undefined,
+      }) : null);
+      return;
+    }
+    const pct = parseFloat(pctValue);
     const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
-    const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+    const amt = (!isNaN(pct) && subtotal > 0)
       ? Math.round(((subtotal * pct) / 100) * 100) / 100
       : undefined;
 
     setEditingRequisition(prev => prev ? ({
       ...prev,
-      discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
+      discountPercentage: !isNaN(pct) ? pct : undefined,
       discount: amt !== undefined ? amt : undefined,
       totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
     }) : null);
@@ -429,14 +436,34 @@ export default function RequestsPage() {
 
   const handleRequisitionDiscountAmountChange = (amtValue: string) => {
     if (!editingRequisition) return;
-    const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+    if (amtValue === '') {
+      const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
+      setEditingRequisition(prev => prev ? ({
+        ...prev,
+        discount: undefined,
+        discountPercentage: undefined,
+        totalCost: subtotal,
+      }) : null);
+      return;
+    }
+    const amt = parseFloat(amtValue);
     const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
+    const accuratePct = (!isNaN(amt) && subtotal > 0)
+      ? parseFloat(((amt / subtotal) * 100).toFixed(2))
+      : undefined;
 
     setEditingRequisition(prev => prev ? ({
       ...prev,
-      discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
+      discount: !isNaN(amt) ? amt : undefined,
+      discountPercentage: accuratePct,
+      totalCost: !isNaN(amt) ? Math.max(0, subtotal - amt) : subtotal,
+    }) : null);
+  };
+
+  const handleRemoveRequisitionDiscountPercentage = () => {
+    setEditingRequisition(prev => prev ? ({
+      ...prev,
       discountPercentage: undefined,
-      totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
     }) : null);
   };
 
@@ -3133,9 +3160,21 @@ export default function RequestsPage() {
                                 </div>
                                 <div className="grid grid-cols-2 gap-3 pt-1 border-t">
                                     <div className="space-y-1">
-                                        <Label className="text-xs flex items-center gap-1">
-                                            <Percent className="h-3 w-3 text-muted-foreground" /> Discount Received (%)
-                                        </Label>
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-xs flex items-center gap-1">
+                                                <Percent className="h-3 w-3 text-muted-foreground" /> Discount Received (%)
+                                            </Label>
+                                            {editingRequisition.discountPercentage !== undefined && editingRequisition.discountPercentage !== null && editingRequisition.discountPercentage > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleRemoveRequisitionDiscountPercentage}
+                                                    className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium"
+                                                    title="Remove percentage and keep exact discount amount"
+                                                >
+                                                    Remove %
+                                                </button>
+                                            )}
+                                        </div>
                                         <Input
                                             type="number"
                                             min="0"
