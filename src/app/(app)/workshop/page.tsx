@@ -89,6 +89,9 @@ export default function WorkFlowPage() {
         return d.toISOString().split("T")[0];
     });
     const [workshopItems, setWorkshopItems] = useState<JobOrderItem[]>([]);
+    const workshopHasPartNumber = useMemo(() => {
+        return Boolean(workshopItems?.some(it => it.partNumber && it.partNumber.trim() !== ''));
+    }, [workshopItems]);
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState("");
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
@@ -3240,13 +3243,26 @@ export default function WorkFlowPage() {
                                 </div>
                             ) : (
                                 <>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="ws-item-sn">S/N</Label>
-                                        <Input
-                                            id="ws-item-sn"
-                                            value={editingWorkshopItem?.serialNumber || ''}
-                                            onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, serialNumber: e.target.value } : null)}
-                                        />
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        <div className="space-y-2">
+                                            <Label htmlFor="ws-item-sn">S/N</Label>
+                                            <Input
+                                                id="ws-item-sn"
+                                                value={editingWorkshopItem?.serialNumber || ''}
+                                                onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, serialNumber: e.target.value } : null)}
+                                            />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label htmlFor="ws-item-part-no" className="flex items-center gap-1.5">
+                                                Part Number <span className="text-[11px] text-muted-foreground font-normal">(Optional)</span>
+                                            </Label>
+                                            <Input
+                                                id="ws-item-part-no"
+                                                placeholder="e.g. PN-45920 or OEM-012"
+                                                value={editingWorkshopItem?.partNumber || ''}
+                                                onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, partNumber: e.target.value } : null)}
+                                            />
+                                        </div>
                                     </div>
                                     <div className="space-y-2">
                                         <Label htmlFor="ws-item-desc">Equipment Description</Label>

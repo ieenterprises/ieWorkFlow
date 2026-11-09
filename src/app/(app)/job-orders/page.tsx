@@ -118,6 +118,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
 const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
     id: uid(),
     serialNumber: '1',
+    partNumber: '',
     description: '',
     quantity: 1,
     remark: 'Pending',
@@ -931,6 +932,14 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder?.movements || selectedJobOrder.movements.length === 0) return null;
         return selectedJobOrder.movements[selectedJobOrder.movements.length - 1];
     }, [selectedJobOrder?.movements]);
+
+    const selectedJobHasPartNumber = useMemo(() => {
+        return Boolean(selectedJobOrder?.items?.some(it => it.partNumber && it.partNumber.trim() !== ''));
+    }, [selectedJobOrder?.items]);
+
+    const editingJobHasPartNumber = useMemo(() => {
+        return Boolean(editingJobOrder?.items?.some(it => it.partNumber && it.partNumber.trim() !== ''));
+    }, [editingJobOrder?.items]);
 
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
         if (!documents || !loggedInUser?.businessId) return;
@@ -1767,7 +1776,7 @@ export default function JobOrdersPage() {
     
     const handleExportTemplate = async () => {
         if (!loggedInUser?.businessId) return;
-        const headers = ["S/N", "Equipment", "Quantity", "Price"];
+        const headers = ["S/N", "Part Number", "Equipment", "Quantity", "Price"];
         const csv = Papa.unparse([headers]);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const fileName = "job_order_items_template.csv";
@@ -1796,6 +1805,7 @@ export default function JobOrdersPage() {
                 try {
                     const newItems = results.data.map((row: any, index: number) => {
                         const serialNumber = row['S/N'] || String((editingJobOrder.items?.length || 0) + index + 1);
+                        const partNumber = row['Part Number'] || row['Part No'] || row['Part #'] || row['Part No.'] || row.partNumber || '';
                         const description = row.Equipment || row.description;
                         const quantity = parseInt(row.Quantity || row.quantity, 10);
                         const price = parseFloat(row.Price || row.price);
@@ -1808,6 +1818,7 @@ export default function JobOrdersPage() {
                             id: uid(),
                             description,
                             serialNumber,
+                            partNumber: partNumber ? String(partNumber).trim() : undefined,
                             quantity,
                             price,
                             remark: 'Pending',
@@ -3313,6 +3324,22 @@ export default function JobOrdersPage() {
         setSessionHistoryId(recordId);
         setActiveHistoryRecord(newRecord);
         return newRecord;
+    };
+
+    const handleSnapshotItemPartNumberChange = (itemId: string, value: string) => {
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            const updatedItems = (prev.items || []).map(it => it.id === itemId ? { ...it, partNumber: value } : it);
+            const updatedJobItems = (prev.jobOrder.items || []).map(it => it.id === itemId ? { ...it, partNumber: value } : it);
+            return {
+                ...prev,
+                items: updatedItems,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    items: updatedJobItems,
+                }
+            };
+        });
     };
 
     const handleSnapshotItemChange = (itemId: string, field: 'quantity' | 'price', value: number) => {
@@ -5924,6 +5951,7 @@ export default function JobOrdersPage() {
                                         <TableHeader>
                                             <TableRow>
                                                 <TableHead className="w-16 hidden sm:table-cell">S/N</TableHead>
+                                                {selectedJobHasPartNumber && <TableHead className="w-28 hidden sm:table-cell">Part #</TableHead>}
                                                 <TableHead>Equipment Description</TableHead>
                                                 <TableHead className="text-center w-20">Qty</TableHead>
                                                 {selectedJobOrder.type === 'Rental' && <TableHead className="text-center w-20 hidden md:table-cell">Days</TableHead>}
@@ -5937,6 +5965,7 @@ export default function JobOrdersPage() {
                                             {selectedJobOrder.items.length > 0 ? selectedJobOrder.items.map(item => (
                                                 <TableRow key={item.id}>
                                                     <TableCell className="hidden sm:table-cell">{item.serialNumber}</TableCell>
+                                                    {selectedJobHasPartNumber && <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">{item.partNumber || '—'}</TableCell>}
                                                     <TableCell className="font-medium">
                                                         <div>{item.description}</div>
                                                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs">
@@ -7469,6 +7498,7 @@ export default function JobOrdersPage() {
                                                     <TableHeader>
                                                         <TableRow>
                                                             <TableHead className="w-12">S/N</TableHead>
+                                                            {editingJobHasPartNumber && <TableHead className="w-24 text-xs">Part #</TableHead>}
                                                             <TableHead>Description</TableHead>
                                                             <TableHead className="w-14 text-center">Qty</TableHead>
                                                             {editingJobOrder.type === 'Rental' ? (
@@ -7493,6 +7523,7 @@ export default function JobOrdersPage() {
                                                             (editingJobOrder.items || []).map(item => (
                                                                 <TableRow key={item.id}>
                                                                     <TableCell className="text-xs">{item.serialNumber}</TableCell>
+                                                                    {editingJobHasPartNumber && <TableCell className="text-xs font-mono text-muted-foreground">{item.partNumber || "—"}</TableCell>}
                                                                     <TableCell className="text-xs font-medium">{item.description}</TableCell>
                                                                     <TableCell className="text-xs text-center">{item.quantity}</TableCell>
                                                                     {editingJobOrder.type === 'Rental' ? (
@@ -8060,12 +8091,37 @@ export default function JobOrdersPage() {
                                         </ScrollArea>
                                     </PopoverContent>
                                 </Popover>
+                                <div className="space-y-2 pt-1">
+                                    <Label htmlFor="item-part-no-inv" className="flex items-center gap-1.5 text-xs">
+                                        Part Number <span className="text-[11px] text-muted-foreground font-normal">(Optional)</span>
+                                    </Label>
+                                    <Input
+                                        id="item-part-no-inv"
+                                        placeholder="e.g. PN-45920 or OEM-012"
+                                        value={editingItem?.partNumber || ''}
+                                        onChange={(e) => setEditingItem(prev => prev ? { ...prev, partNumber: e.target.value } : null)}
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
                           </div>
                       ) : (
                         <>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-sn">S/N</Label>
-                                <Input id="item-sn" value={editingItem?.serialNumber || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, serialNumber: e.target.value} : null)} />
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-sn">S/N</Label>
+                                    <Input id="item-sn" value={editingItem?.serialNumber || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, serialNumber: e.target.value} : null)} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-part-no" className="flex items-center gap-1.5">
+                                        Part Number <span className="text-[11px] text-muted-foreground font-normal">(Optional)</span>
+                                    </Label>
+                                    <Input
+                                        id="item-part-no"
+                                        placeholder="e.g. PN-45920 or OEM-012"
+                                        value={editingItem?.partNumber || ''}
+                                        onChange={(e) => setEditingItem(prev => prev ? { ...prev, partNumber: e.target.value } : null)}
+                                    />
+                                </div>
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="item-desc">Equipment Description</Label>
@@ -9381,6 +9437,16 @@ export default function JobOrdersPage() {
                                                     </label>
                                                     {isChecked && (
                                                         <div className="flex items-center gap-2 shrink-0">
+                                                            <div className="flex items-center gap-1">
+                                                                <span className="text-[10px] text-muted-foreground font-mono">Part #:</span>
+                                                                <Input
+                                                                    type="text"
+                                                                    placeholder="Optional"
+                                                                    value={lineItem.partNumber || ''}
+                                                                    onChange={(e) => handleSnapshotItemPartNumberChange(item.id, e.target.value)}
+                                                                    className="h-6 w-24 text-[11px] font-mono px-1.5 bg-background"
+                                                                />
+                                                            </div>
                                                             <div className="flex items-center gap-1">
                                                                 <span className="text-[10px] text-muted-foreground font-mono">Qty:</span>
                                                                 <Input

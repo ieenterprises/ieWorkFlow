@@ -213,6 +213,7 @@ export type RentalCharge = {
 export type JobOrderItem = {
     id: string;
     serialNumber: string;
+    partNumber?: string;
     description: string;
     quantity: number;
     remark: string;

@@ -193,29 +193,7 @@ export function generateJobOrderPdf(
 
   y += 42;
 
-  // Table Header
-  doc.setFillColor(...primaryColor);
-  doc.rect(margin, y, contentWidth, 8, "F");
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(255, 255, 255);
-
-  const colSn = margin + 4;
-  const colDesc = margin + 18;
-  const colQty = margin + 105;
-  const colPrice = margin + 135;
-  const colTotal = pageWidth - margin - 4;
-
-  doc.text("S/N", colSn, y + 5.5);
-  doc.text("Equipment / Service Description", colDesc, y + 5.5);
-  doc.text("Qty", colQty, y + 5.5, { align: "center" });
-  doc.text("Unit Price", colPrice, y + 5.5, { align: "right" });
-  doc.text("Total", colTotal, y + 5.5, { align: "right" });
-
-  y += 8;
-
-  // Table Rows
+  // Table Rows calculation
   const items = (jobOrder.items && jobOrder.items.length > 0)
     ? jobOrder.items
     : [
@@ -228,6 +206,34 @@ export function generateJobOrderPdf(
           remark: "",
         },
       ];
+
+  const hasPartNumber = items.some(it => it.partNumber && String(it.partNumber).trim() !== '');
+
+  // Table Header
+  doc.setFillColor(...primaryColor);
+  doc.rect(margin, y, contentWidth, 8, "F");
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(255, 255, 255);
+
+  const colSn = margin + 4;
+  const colPart = margin + 16;
+  const colDesc = hasPartNumber ? margin + 42 : margin + 18;
+  const colQty = margin + 105;
+  const colPrice = margin + 135;
+  const colTotal = pageWidth - margin - 4;
+
+  doc.text("S/N", colSn, y + 5.5);
+  if (hasPartNumber) {
+    doc.text("Part #", colPart, y + 5.5);
+  }
+  doc.text("Equipment / Service Description", colDesc, y + 5.5);
+  doc.text("Qty", colQty, y + 5.5, { align: "center" });
+  doc.text("Unit Price", colPrice, y + 5.5, { align: "right" });
+  doc.text("Total", colTotal, y + 5.5, { align: "right" });
+
+  y += 8;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
@@ -254,8 +260,12 @@ export function generateJobOrderPdf(
     doc.setTextColor(...darkText);
     doc.text(String(item.serialNumber || index + 1), colSn, y + 5.5);
 
+    if (hasPartNumber) {
+      doc.text(String(item.partNumber || "—").slice(0, 14), colPart, y + 5.5);
+    }
+
     const descText = item.description || "Service item";
-    doc.text(descText.slice(0, 48), colDesc, y + 5.5);
+    doc.text(descText.slice(0, hasPartNumber ? 36 : 48), colDesc, y + 5.5);
 
     doc.text(String(qty), colQty, y + 5.5, { align: "center" });
     doc.text(formatCurrency(price, currency), colPrice, y + 5.5, { align: "right" });

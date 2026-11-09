@@ -330,6 +330,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     }, [jobOrder.paymentStatus, totalPaid, finalGrandTotal]);
     
     const itemsToDisplay = items;
+    const hasPartNumber = (itemsToDisplay && itemsToDisplay.length > 0 ? itemsToDisplay : (jobOrder.items || [])).some(
+      (it) => Boolean(it.partNumber && String(it.partNumber).trim() !== '')
+    );
 
     if (type === 'Full Report') {
         const associatedCost = jobOrderRequests.reduce((acc, req) => acc + req.items.reduce((itemAcc, item) => itemAcc + (item.utilizedQuantity || 0) * item.price, 0), 0);
@@ -447,6 +450,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <TableHeader>
                             <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
                                 <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
+                                {hasPartNumber && <TableHead className="w-24 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">Part #</TableHead>}
                                 <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Description</TableHead>
                                 <TableHead className="text-center w-20 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Qty</TableHead>
                                 {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Days</TableHead>}
@@ -464,6 +468,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 return (
                                 <TableRow key={item.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                                     <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
+                                    {hasPartNumber && (
+                                        <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px] font-semibold text-gray-800">
+                                            {item.partNumber || '—'}
+                                        </TableCell>
+                                    )}
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">
                                         <div>
                                             <p className="font-medium text-[11px] leading-tight">{item.description}</p>
@@ -1017,6 +1026,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <TableHeader>
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
                 <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
+                {hasPartNumber && (
+                  <TableHead className="w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">Part #</TableHead>
+                )}
                 <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">{type === 'Waybill' ? 'Equipment / Item Description' : (isRental ? 'Equipment Description' : 'Item / Service Description')}</TableHead>
                 <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Quantity</TableHead>
                 {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Days</TableHead>}
@@ -1048,6 +1060,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 return (
                   <TableRow key={index} className="border-b border-black">
                     <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
+                    {hasPartNumber && (
+                      <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs font-semibold text-gray-800">
+                        {item.partNumber || '—'}
+                      </TableCell>
+                    )}
                     <TableCell className="border-r border-black py-1.5 px-2 text-xs">
                       <p className="font-medium">{item.description}</p>
                       {item.remark && item.remark !== 'Pending' && <p className="text-[11px] text-gray-500 italic pl-2">- {item.remark}</p>}
@@ -1061,7 +1078,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
               })}
               {itemsToDisplay.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={isRental ? (type === 'Waybill' || effectiveHidePrices ? 4 : 6) : (type === 'Waybill' || effectiveHidePrices ? 3 : 5)} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
+                  <TableCell colSpan={(isRental ? (type === 'Waybill' || effectiveHidePrices ? 4 : 6) : (type === 'Waybill' || effectiveHidePrices ? 3 : 5)) + (hasPartNumber ? 1 : 0)} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
                 </TableRow>
               )}
             </TableBody>
