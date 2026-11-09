@@ -594,25 +594,25 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div className={cn("grid gap-6", isRequestMode ? "grid-cols-2 max-w-md mx-auto" : "grid-cols-3")}>
                  {/* 1. REQUESTED BY */}
                  <div className="text-center">
-                    <div className="h-11 flex items-end justify-center pb-0.5">
+                    <div className="h-16 flex items-end justify-center pb-1">
                         {effectiveRequesterSignatureUrl ? (
                             <div className="flex items-center justify-center gap-1.5">
                                 {isRequesterSigningFor && (
-                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                 )}
                                 <img
                                     src={effectiveRequesterSignatureUrl}
                                     alt="Requester Signature"
-                                    className="h-10 max-w-[140px] object-contain"
+                                    className="h-14 max-h-14 max-w-[180px] object-contain"
                                 />
                             </div>
                         ) : (
                             effectiveRequesterSignatory ? (
                                 <div className="flex items-center justify-center gap-1.5">
                                     {isRequesterSigningFor && (
-                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                        <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                     )}
-                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                    <span className="font-serif italic font-semibold text-sm text-gray-800 tracking-wide">
                                         {isRequesterSigningFor ? effectiveRequesterSignerName : ''}
                                     </span>
                                 </div>
@@ -632,25 +632,25 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 
                 {/* 2. APPROVED BY */}
                 <div className="text-center">
-                    <div className="h-11 flex items-end justify-center pb-0.5">
+                    <div className="h-16 flex items-end justify-center pb-1">
                         {effectiveAuthorizerSignatureUrl ? (
                             <div className="flex items-center justify-center gap-1.5">
                                 {isAuthorizerSigningFor && (
-                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                 )}
                                 <img
                                     src={effectiveAuthorizerSignatureUrl}
                                     alt="Authorizer Signature"
-                                    className="h-10 max-w-[140px] object-contain"
+                                    className="h-14 max-h-14 max-w-[180px] object-contain"
                                 />
                             </div>
                         ) : (
                             effectiveAuthorizerSignatory ? (
                                 <div className="flex items-center justify-center gap-1.5">
                                     {isAuthorizerSigningFor && (
-                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                        <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                     )}
-                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                    <span className="font-serif italic font-semibold text-sm text-gray-800 tracking-wide">
                                         {isAuthorizerSigningFor ? effectiveAuthorizerSignerName : ''}
                                     </span>
                                 </div>
@@ -668,25 +668,25 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 {/* 3. RECEIVED BY */}
                 {!isRequestMode && (
                   <div className="text-center">
-                      <div className="h-11 flex items-end justify-center pb-0.5">
+                      <div className="h-16 flex items-end justify-center pb-1">
                           {effectiveReceivedBySignatureUrl ? (
                               <div className="flex items-center justify-center gap-1.5">
                                   {isReceivedBySigningFor && (
-                                      <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                      <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                   )}
                                   <img
                                       src={effectiveReceivedBySignatureUrl}
                                       alt="Received By Signature"
-                                      className="h-10 max-w-[140px] object-contain"
+                                      className="h-14 max-h-14 max-w-[180px] object-contain"
                                   />
                               </div>
                           ) : (
                               effectiveReceivedBySignatory ? (
                                   <div className="flex items-center justify-center gap-1.5">
                                       {isReceivedBySigningFor && (
-                                          <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                          <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                       )}
-                                      <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                      <span className="font-serif italic font-semibold text-sm text-gray-800 tracking-wide">
                                           {isReceivedBySigningFor ? effectiveReceivedBySignerName : ''}
                                       </span>
                                   </div>

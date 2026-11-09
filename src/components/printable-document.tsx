@@ -1246,25 +1246,25 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
             <div className="grid grid-cols-2 gap-12">
                 <div className="text-center">
-                    <div className="h-11 flex items-end justify-center pb-0.5">
+                    <div className="h-16 flex items-end justify-center pb-1">
                         {effectiveSignerSignatureUrl ? (
                             <div className="flex items-center justify-center gap-1.5">
                                 {isSigningForAnother && (
-                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                 )}
                                 <img
                                     src={effectiveSignerSignatureUrl}
                                     alt="Authorized Signature"
-                                    className="h-10 max-w-[140px] object-contain"
+                                    className="h-14 max-h-14 max-w-[200px] object-contain"
                                 />
                             </div>
                         ) : (
                             authorizedSignatory ? (
                                 <div className="flex items-center justify-center gap-1.5">
                                     {isSigningForAnother && (
-                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                        <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
                                     )}
-                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                    <span className="font-serif italic font-semibold text-sm text-gray-800 tracking-wide">
                                         {isSigningForAnother ? effectiveSignerName : authorizedSignatory}
                                     </span>
                                 </div>
@@ -1281,7 +1281,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                 </div>
                  <div className="text-center">
-                    <div className="h-11 flex items-end justify-center pb-0.5">
+                    <div className="h-16 flex items-end justify-center pb-1">
                         {/* Always empty for Customer Signatory so the customer can physically hand-sign */}
                     </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>

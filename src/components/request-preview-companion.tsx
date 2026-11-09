@@ -719,7 +719,7 @@ export function RequestPreviewCompanion({
                     {requesterSignatureUrl && (
                       <div className="mt-1 flex items-center gap-2">
                         <span className="text-[10px] text-muted-foreground">Signature Preview:</span>
-                        <img src={requesterSignatureUrl} alt="Signature" className="h-5 max-w-[80px] object-contain border rounded px-1 bg-white" />
+                        <img src={requesterSignatureUrl} alt="Signature" className="h-8 max-w-[120px] object-contain border rounded px-1.5 py-0.5 bg-white shadow-xs" />
                       </div>
                     )}
                   </div>
@@ -839,7 +839,7 @@ export function RequestPreviewCompanion({
                     {authorizerSignatureUrl && (
                       <div className="mt-1 flex items-center gap-2">
                         <span className="text-[10px] text-muted-foreground">Signature Preview:</span>
-                        <img src={authorizerSignatureUrl} alt="Signature" className="h-5 max-w-[80px] object-contain border rounded px-1 bg-white" />
+                        <img src={authorizerSignatureUrl} alt="Signature" className="h-8 max-w-[120px] object-contain border rounded px-1.5 py-0.5 bg-white shadow-xs" />
                       </div>
                     )}
                   </div>
@@ -965,7 +965,7 @@ export function RequestPreviewCompanion({
                         {receivedBySignatureUrl && (
                           <div className="mt-1 flex items-center gap-2">
                             <span className="text-[10px] text-muted-foreground">Signature Preview:</span>
-                            <img src={receivedBySignatureUrl} alt="Signature" className="h-5 max-w-[80px] object-contain border rounded px-1 bg-white" />
+                            <img src={receivedBySignatureUrl} alt="Signature" className="h-8 max-w-[120px] object-contain border rounded px-1.5 py-0.5 bg-white shadow-xs" />
                           </div>
                         )}
                       </div>
