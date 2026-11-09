@@ -202,17 +202,16 @@ export function generateWorkshopRegisterPdf(
   // Column definitions (Sum must equal 273mm)
   const columns: RegisterColumn[] = [
     { key: "sn", header: "S/N", width: 10, align: "center" },
-    { key: "jobOrderNumber", header: "Job Order #", width: 25, align: "left" },
     { key: "dateStr", header: "Date", width: 22, align: "left" },
-    { key: "customerName", header: "Customer / Client", width: 44, align: "left" },
-    { key: "partNumber", header: "Part No.", width: 24, align: "left" },
-    { key: "description", header: "Item / Equipment Description", width: 62, align: "left" },
+    { key: "jobOrderNumber", header: "Job Order #", width: 26, align: "left" },
+    { key: "customerName", header: "Customer / Client", width: 45, align: "left" },
+    { key: "partNumber", header: "Part No.", width: 20, align: "left" },
+    { key: "description", header: "Item / Equipment Description", width: 64, align: "left" },
     { key: "orderQuantity", header: "Qty", width: 12, align: "center" },
-    { key: "completedQuantity", header: "Done", width: 12, align: "center" },
-    { key: "deliveredQuantity", header: "Deliv.", width: 12, align: "center" },
-    { key: "onGroundQuantity", header: "Ground", width: 14, align: "center" },
-    { key: "status", header: "Status", width: 24, align: "left" },
-    { key: "check", header: "Check", width: 12, align: "center" },
+    { key: "completedQuantity", header: "Done", width: 16, align: "center" },
+    { key: "deliveredQuantity", header: "Deliv.", width: 16, align: "center" },
+    { key: "onGroundQuantity", header: "Ground", width: 16, align: "center" },
+    { key: "remark", header: "Remark", width: 26, align: "center" },
   ];
 
   let currentY = margin;
@@ -358,20 +357,21 @@ export function generateWorkshopRegisterPdf(
   const paddingY = 2;
 
   rows.forEach((row, rowIndex) => {
-    // Calculate required height based on wrapped text in customer and description
+    // Calculate required height based on wrapped text in customer, description and remark
     const customerLines = doc.splitTextToSize(row.customerName, columns[3].width - 4);
     const descLines = doc.splitTextToSize(row.description, columns[5].width - 4);
     const partLines = doc.splitTextToSize(row.partNumber, columns[4].width - 4);
-    const statusLines = doc.splitTextToSize(row.status, columns[10].width - 4);
+    const remarkText = (row.remark && row.remark.trim()) ? row.remark.trim() : (row.status || "");
+    const remarkLines = doc.splitTextToSize(remarkText, columns[10].width - 5);
 
     const maxLines = Math.max(
       customerLines.length,
       descLines.length,
       partLines.length,
-      statusLines.length,
+      remarkLines.length,
       1
     );
-    const rowHeight = Math.max(7, maxLines * rowLineHeight + paddingY * 2);
+    const rowHeight = Math.max(7.5, maxLines * rowLineHeight + paddingY * 2);
 
     // Check if row exceeds page height (leaving 25mm for signature on last page or footer)
     if (currentY + rowHeight > pageHeight - margin - 15) {
@@ -402,11 +402,11 @@ export function generateWorkshopRegisterPdf(
 
       if (col.key === "sn") {
         doc.text(row.sn.toString(), colX + col.width / 2, textStartY, { align: "center" });
+      } else if (col.key === "dateStr") {
+        doc.text(row.dateStr, colX + 2, textStartY);
       } else if (col.key === "jobOrderNumber") {
         doc.setFont("helvetica", "bold");
         doc.text(row.jobOrderNumber, colX + 2, textStartY);
-      } else if (col.key === "dateStr") {
-        doc.text(row.dateStr, colX + 2, textStartY);
       } else if (col.key === "customerName") {
         doc.text(customerLines, colX + 2, textStartY);
       } else if (col.key === "partNumber") {
@@ -420,32 +420,75 @@ export function generateWorkshopRegisterPdf(
           align: "center",
         });
       } else if (col.key === "completedQuantity") {
-        doc.text(row.completedQuantity.toString(), colX + col.width / 2, textStartY, {
-          align: "center",
-        });
-      } else if (col.key === "deliveredQuantity") {
-        doc.text(row.deliveredQuantity.toString(), colX + col.width / 2, textStartY, {
-          align: "center",
-        });
-      } else if (col.key === "onGroundQuantity") {
-        if (row.onGroundQuantity > 0) {
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(...alertAmber);
-        }
-        doc.text(row.onGroundQuantity.toString(), colX + col.width / 2, textStartY, {
-          align: "center",
-        });
-        doc.setTextColor(...textDark);
-      } else if (col.key === "status") {
-        doc.setFontSize(7);
-        doc.text(statusLines, colX + 2, textStartY);
-      } else if (col.key === "check") {
-        // Draw verification checkbox square: 3.5mm x 3.5mm
-        const boxSize = 3.5;
-        const boxX = colX + (col.width - boxSize) / 2;
-        const boxY = currentY + (rowHeight - boxSize) / 2;
+        // Done Box
+        const boxW = 10;
+        const boxH = 5;
+        const boxX = colX + (col.width - boxW) / 2;
+        const boxY = currentY + (rowHeight - boxH) / 2;
+        doc.setFillColor(255, 255, 255);
         doc.setDrawColor(148, 163, 184); // slate-400
-        doc.rect(boxX, boxY, boxSize, boxSize);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...textDark);
+        doc.text(row.completedQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
+      } else if (col.key === "deliveredQuantity") {
+        // Deliv Box
+        const boxW = 10;
+        const boxH = 5;
+        const boxX = colX + (col.width - boxW) / 2;
+        const boxY = currentY + (rowHeight - boxH) / 2;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(148, 163, 184); // slate-400
+        doc.setLineWidth(0.25);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...textDark);
+        doc.text(row.deliveredQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
+      } else if (col.key === "onGroundQuantity") {
+        // Ground Box
+        const boxW = 10;
+        const boxH = 5;
+        const boxX = colX + (col.width - boxW) / 2;
+        const boxY = currentY + (rowHeight - boxH) / 2;
+        doc.setFillColor(255, 255, 255);
+        if (row.onGroundQuantity > 0) {
+          doc.setDrawColor(217, 119, 6); // alert amber
+        } else {
+          doc.setDrawColor(148, 163, 184);
+        }
+        doc.setLineWidth(0.25);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        if (row.onGroundQuantity > 0) {
+          doc.setTextColor(...alertAmber);
+        } else {
+          doc.setTextColor(...textDark);
+        }
+        doc.text(row.onGroundQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
+      } else if (col.key === "remark") {
+        // Remark Box
+        const boxW = col.width - 3;
+        const boxH = Math.max(5, rowHeight - 2.6);
+        const boxX = colX + 1.5;
+        const boxY = currentY + (rowHeight - boxH) / 2;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(148, 163, 184); // slate-400
+        doc.setLineWidth(0.25);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
+
+        if (remarkText) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(6.5);
+          doc.setTextColor(...textDark);
+          doc.text(remarkLines, boxX + 1.5, boxY + 3.2);
+        }
       }
 
       colX += col.width;

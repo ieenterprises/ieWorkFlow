@@ -4730,19 +4730,17 @@ export default function JobOrdersPage() {
 
             const csvRows = rows.map(r => ({
                 "S/N": r.sn,
-                "Job Order #": r.jobOrderNumber,
                 "Date": r.dateStr,
+                "Job Order #": r.jobOrderNumber,
                 "Customer / Client": r.customerName,
                 "Part Number": r.partNumber,
                 "Equipment / Item Description": r.description,
                 "Serial Number": r.serialNumber || "—",
-                "Order Quantity": r.orderQuantity,
-                "Workshop Completed Qty": r.completedQuantity,
-                "Delivered / Waybilled Qty": r.deliveredQuantity,
-                "Still on Ground Qty": r.onGroundQuantity,
-                "Status": r.status,
-                "Workshop Verified [Tick]": "[  ]",
-                "Remark / Notes": r.remark || "—",
+                "Quantity": r.orderQuantity,
+                "Done": r.completedQuantity,
+                "Deliv.": r.deliveredQuantity,
+                "Ground": r.onGroundQuantity,
+                "Remark": r.remark || r.status || "",
             }));
 
             const csvString = Papa.unparse(csvRows);
