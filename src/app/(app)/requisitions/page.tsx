@@ -475,14 +475,11 @@ export default function RequisitionsPage() {
     if (!editingRequisition) return;
     const amt = amtValue === '' ? undefined : parseFloat(amtValue);
     const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
-    const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
-      ? Math.round(((amt / subtotal) * 100) * 100) / 100
-      : undefined;
 
     setEditingRequisition(prev => prev ? ({
       ...prev,
       discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
-      discountPercentage: pct !== undefined ? pct : undefined,
+      discountPercentage: undefined,
       totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
     }) : null);
   };

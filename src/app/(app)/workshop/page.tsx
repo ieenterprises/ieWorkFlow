@@ -355,11 +355,8 @@ export default function WorkFlowPage() {
     const handleWorkshopDiscountAmountChange = (amtValue: string) => {
         const amt = amtValue === '' ? undefined : parseFloat(amtValue);
         const subtotal = getWorkshopGrossSubtotal();
-        const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
-            ? Math.round(((amt / subtotal) * 100) * 100) / 100
-            : undefined;
         setWorkshopDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
-        setWorkshopDiscountPercentage(pct);
+        setWorkshopDiscountPercentage(undefined);
         const netAfterDisc = Math.max(0, subtotal - (amt || 0));
         let vatAmt = workshopVat || 0;
         if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {

@@ -280,10 +280,21 @@ export function getJobOrderTrueFinancials(jo?: any | null): JobOrderFinancials {
   }
 
   let discount = 0;
-  if (jo.discountPercentage && Number(jo.discountPercentage) > 0) {
-    discount = Math.round(((gross * Number(jo.discountPercentage)) / 100) * 100) / 100;
-  } else if (jo.discount && Number(jo.discount) > 0) {
+  const hasExplicitDisc = jo.discount !== undefined && jo.discount !== null && Number(jo.discount) > 0;
+  const hasDiscPct = jo.discountPercentage !== undefined && jo.discountPercentage !== null && Number(jo.discountPercentage) > 0;
+  if (hasExplicitDisc && hasDiscPct) {
+    const pctAmt = Math.round(((gross * Number(jo.discountPercentage)) / 100) * 100) / 100;
+    // If the percentage produces a different value than the explicit monetary discount (due to percentage rounding),
+    // always honor the exact monetary discount entered by the user!
+    if (Math.abs(pctAmt - Number(jo.discount)) > 0.05) {
+      discount = Math.min(gross, Number(jo.discount));
+    } else {
+      discount = pctAmt;
+    }
+  } else if (hasExplicitDisc) {
     discount = Math.min(gross, Number(jo.discount));
+  } else if (hasDiscPct) {
+    discount = Math.round(((gross * Number(jo.discountPercentage)) / 100) * 100) / 100;
   }
 
   const netAfterDiscount = Math.max(0, gross - discount);
