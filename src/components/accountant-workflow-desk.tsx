@@ -179,6 +179,7 @@ import {
   Warehouse,
   Camera,
   FolderSync,
+  ClipboardList,
 } from "lucide-react";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
@@ -327,6 +328,7 @@ export function AccountantWorkflowDesk() {
   const [isPrintVoucherModalOpen, setIsPrintVoucherModalOpen] = useState(false);
   const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
   const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
+  const [isVoucherRequestMode, setIsVoucherRequestMode] = useState<boolean>(false);
   const [invoiceSplitPercentage, setInvoiceSplitPercentage] = useState<number>(100);
   const [invoicePoIndex, setInvoicePoIndex] = useState<number>(0);
   const [invoicePoSuffix, setInvoicePoSuffix] = useState<string>('');
@@ -3192,6 +3194,7 @@ export function AccountantWorkflowDesk() {
     setSelectedExpense(exp);
     setSelectedVoucherPrintCurrency(exp.currency || currency || "NGN");
     setVoucherSplitPercentage(100);
+    setIsVoucherRequestMode(false);
     setIsPrintVoucherModalOpen(true);
   };
 
@@ -9692,6 +9695,26 @@ export function AccountantWorkflowDesk() {
                 </Badge>
               )}
             </div>
+
+            {/* Request Mode Toggle (Request from Client) */}
+            <div className="flex items-center gap-2 p-1.5 px-2.5 bg-blue-50/70 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="voucher-request-mode-switch"
+                  checked={isVoucherRequestMode}
+                  onCheckedChange={setIsVoucherRequestMode}
+                />
+                <Label htmlFor="voucher-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
+                  <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                  <span>Request Mode (Request from client)</span>
+                </Label>
+              </div>
+              {isVoucherRequestMode && (
+                <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
+                  Hides pricing, Total Cost & Received By
+                </Badge>
+              )}
+            </div>
           </div>
 
           <div className="flex-1 min-h-0">
@@ -9706,6 +9729,7 @@ export function AccountantWorkflowDesk() {
                     conversionRate={voucherPrintConversion.rate}
                     originalCurrency={selectedExpense.currency || currency || "NGN"}
                     splitPercentage={voucherSplitPercentage}
+                    isRequestMode={isVoucherRequestMode}
                   />
                 )}
               </div>

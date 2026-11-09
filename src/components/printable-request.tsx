@@ -7,7 +7,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
-import { numberToWords } from "@/lib/utils";
+import { numberToWords, cn } from "@/lib/utils";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { getCurrencySymbol } from "@/lib/currency";
 
@@ -19,10 +19,11 @@ type PrintableRequestProps = {
   originalCurrency?: string;
   splitPercentage?: number;
   headerStyle?: 'standard' | 'banner';
+  isRequestMode?: boolean;
 };
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
-  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage, headerStyle }, ref) => {
+  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage, headerStyle, isRequestMode }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
 
@@ -101,7 +102,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       ? jobOrders.find(jo => jo.id === data.jobOrderId) 
       : null;
 
-    const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
+    const documentTitle = isRequestMode 
+      ? "Purchase Request (Client Inquiry)" 
+      : (type === 'Request' ? "Request for Materials" : "Purchase Requisition");
     
     const requestSubtotal = useMemo(() => {
       if (data.items && data.items.length > 0) {
@@ -151,7 +154,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 <h2 className="text-2xl font-bold uppercase text-gray-800 tracking-wide">{documentTitle}</h2>
                 <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
                 <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
-                <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                {isRequestMode ? (
+                  <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request from Client</span></p>
+                ) : (
+                  <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                )}
               </div>
             </div>
           </header>
@@ -185,7 +192,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               <h2 className="text-2xl font-bold uppercase text-gray-700">{documentTitle}</h2>
               <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
               <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
-              <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+              {isRequestMode ? (
+                <p className="text-xs font-semibold text-blue-700 mt-0.5">Mode: <span className="font-bold">Request from Client</span></p>
+              ) : (
+                <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+              )}
             </div>
           </header>
         )}
@@ -245,7 +256,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </section>
         )}
 
-        {isSplit && !isFromStock && (
+        {isSplit && !isFromStock && !isRequestMode && (
             <div className="my-2 p-2 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
                 <span className="font-bold flex items-center gap-1.5">
                     <span className="inline-block w-2 h-2 rounded-full bg-amber-600"></span>
@@ -263,7 +274,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
                 <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
                 <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Item Description</TableHead>
-                {!canViewFinancials ? (
+                {isRequestMode ? (
+                  <TableHead className="text-center w-36 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Requested</TableHead>
+                ) : !canViewFinancials ? (
                   <>
                     <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isForStock || isFromStock ? "Qty Requested" : "Quantity"}
@@ -320,7 +333,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                   <TableRow key={item.id} className="border-b border-black">
                     <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
                     <TableCell className="border-r border-black py-1.5 px-2 font-medium text-xs">{item.name}</TableCell>
-                    {!canViewFinancials ? (
+                    {isRequestMode ? (
+                      <TableCell className="text-center border-r border-black font-semibold py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                    ) : !canViewFinancials ? (
                       <>
                         <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
                         {isForStock && (
@@ -400,7 +415,20 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </TableBody>
           </Table>
 
-          {canViewFinancials ? (
+          {isRequestMode ? (
+            <div className="flex justify-end mt-2.5">
+              <div className="w-64 p-2 rounded border border-gray-300 bg-gray-50 text-right text-xs">
+                <div className="flex justify-between items-center text-gray-700">
+                  <span className="font-semibold">Total Line Items:</span>
+                  <span className="font-mono font-bold">{data.items.length}</span>
+                </div>
+                <div className="flex justify-between items-center text-gray-900 mt-1">
+                  <span className="font-semibold">Total Qty Requested:</span>
+                  <span className="font-mono font-bold text-sm">{data.items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)} units</span>
+                </div>
+              </div>
+            </div>
+          ) : canViewFinancials ? (
             <>
               <div className="flex justify-end mt-2.5">
                 <div className="w-1/2 space-y-1.5 text-xs">
@@ -471,7 +499,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         </section>
 
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
-            <div className="grid grid-cols-3 gap-6">
+            <div className={cn("grid gap-6", isRequestMode ? "grid-cols-2 max-w-md mx-auto" : "grid-cols-3")}>
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-1.5"/>
                     <p className="font-semibold text-xs text-black">{requester?.name || creator?.name || '____________________'}</p>
@@ -487,11 +515,13 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <p className="text-[11px]">Approved By</p>
                 </div>
 
-                 <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-1.5"/>
-                    <p className="font-semibold text-xs text-black">{receivedByName || '____________________'}</p>
-                    <p className="text-[11px]">Received By</p>
-                </div>
+                {!isRequestMode && (
+                  <div className="text-center">
+                      <Separator className="bg-black h-[1px] mb-1.5"/>
+                      <p className="font-semibold text-xs text-black">{receivedByName || '____________________'}</p>
+                      <p className="text-[11px]">Received By</p>
+                  </div>
+                )}
             </div>
           <p className="text-center text-[11px]">Thank you for your business!</p>
         </footer>

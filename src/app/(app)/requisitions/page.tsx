@@ -40,7 +40,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -169,6 +169,7 @@ export default function RequisitionsPage() {
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
   const [splitPercentage, setSplitPercentage] = useState<number>(100);
   const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
+  const [isRequestMode, setIsRequestMode] = useState<boolean>(false);
   const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord<RequestItem> | null>(null);
   const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
   const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -1137,6 +1138,7 @@ export default function RequisitionsPage() {
     setActiveHistoryRecord(null);
     setSessionHistoryId(null);
     setSplitPercentage(100);
+    setIsRequestMode(false);
     setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
     setRequisitionToPrint(requisition);
     setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
@@ -1188,6 +1190,7 @@ export default function RequisitionsPage() {
       totalItemsInJob: (targetRequest.items || []).length,
       headerStyle: printHeaderStyle,
       requestSnapshot: reqSnapshot,
+      hidePrices: isRequestMode,
     };
 
     const existingHistory = targetRequest.generatedHistory || [];
@@ -1234,6 +1237,7 @@ export default function RequisitionsPage() {
     setSessionHistoryId(record.id);
     setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+    setIsRequestMode(Boolean(record.hidePrices));
 
     // Restore Header Style faithfully from snapshot
     if (record.headerStyle) {
@@ -3700,6 +3704,25 @@ export default function RequisitionsPage() {
                             </div>
                         </div>
                     )}
+                    {/* Request Mode Toggle (Request from Client) */}
+                    <div className="flex items-center gap-2 p-1.5 px-2.5 bg-blue-50/70 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
+                        <div className="flex items-center space-x-2">
+                            <Switch
+                                id="requisition-request-mode-switch"
+                                checked={isRequestMode}
+                                onCheckedChange={setIsRequestMode}
+                            />
+                            <Label htmlFor="requisition-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
+                                <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                                <span>Request Mode (Request from client)</span>
+                            </Label>
+                        </div>
+                        {isRequestMode && (
+                            <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
+                                Hides pricing, Total Cost & Received By
+                            </Badge>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -3716,6 +3739,7 @@ export default function RequisitionsPage() {
                             originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
                             splitPercentage={splitPercentage}
                             headerStyle={printHeaderStyle}
+                            isRequestMode={isRequestMode}
                         />
                     )}
                 </div>
