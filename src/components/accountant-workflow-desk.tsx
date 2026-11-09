@@ -32,6 +32,7 @@ import { cn, sanitizeFirestoreData } from "@/lib/utils";
 import { generateJobOrderNumber, generatePurchaseOrderNumber } from "@/lib/numbering";
 import { PrintableDocument } from "@/components/printable-document";
 import { PrintableRequest } from "@/components/printable-request";
+import { RequestPreviewCompanion } from "@/components/request-preview-companion";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { db } from "@/lib/firebase";
@@ -329,6 +330,20 @@ export function AccountantWorkflowDesk() {
   const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
   const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
   const [isVoucherRequestMode, setIsVoucherRequestMode] = useState<boolean>(false);
+  const [isVoucherCompanionOpen, setIsVoucherCompanionOpen] = useState<boolean>(false);
+  const [voucherHeaderStyle, setVoucherHeaderStyle] = useState<'standard' | 'banner'>('standard');
+  const [voucherRequesterSignatory, setVoucherRequesterSignatory] = useState<string>('');
+  const [voucherRequesterSignatoryTitle, setVoucherRequesterSignatoryTitle] = useState<string>('');
+  const [voucherRequesterSignerName, setVoucherRequesterSignerName] = useState<string>('');
+  const [voucherRequesterSignatureUrl, setVoucherRequesterSignatureUrl] = useState<string>('');
+  const [voucherAuthorizerSignatory, setVoucherAuthorizerSignatory] = useState<string>('');
+  const [voucherAuthorizerSignatoryTitle, setVoucherAuthorizerSignatoryTitle] = useState<string>('');
+  const [voucherAuthorizerSignerName, setVoucherAuthorizerSignerName] = useState<string>('');
+  const [voucherAuthorizerSignatureUrl, setVoucherAuthorizerSignatureUrl] = useState<string>('');
+  const [voucherReceivedBySignatory, setVoucherReceivedBySignatory] = useState<string>('');
+  const [voucherReceivedBySignatoryTitle, setVoucherReceivedBySignatoryTitle] = useState<string>('');
+  const [voucherReceivedBySignerName, setVoucherReceivedBySignerName] = useState<string>('');
+  const [voucherReceivedBySignatureUrl, setVoucherReceivedBySignatureUrl] = useState<string>('');
   const [invoiceSplitPercentage, setInvoiceSplitPercentage] = useState<number>(100);
   const [invoicePoIndex, setInvoicePoIndex] = useState<number>(0);
   const [invoicePoSuffix, setInvoicePoSuffix] = useState<string>('');
@@ -3195,6 +3210,42 @@ export function AccountantWorkflowDesk() {
     setSelectedVoucherPrintCurrency(exp.currency || currency || "NGN");
     setVoucherSplitPercentage(100);
     setIsVoucherRequestMode(false);
+    setIsVoucherCompanionOpen(false);
+    setVoucherHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
+
+    // Requester
+    const reqUser = users.find(u => u.id === exp.requestedById) || (exp.createdBy ? users.find(u => u.id === exp.createdBy) : null);
+    const reqName = reqUser ? reqUser.name : '';
+    setVoucherRequesterSignatory(reqName);
+    setVoucherRequesterSignatoryTitle(reqUser?.portfolio || reqUser?.department || 'Requester');
+    setVoucherRequesterSignerName(reqName);
+    setVoucherRequesterSignatureUrl(reqUser?.signatureUrl || '');
+
+    // Authorizer
+    const verbalApproval = (exp.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
+    const approverUser = exp.approvedById ? users.find(u => u.id === exp.approvedById) : null;
+    const authName = verbalApproval
+      ? verbalApproval.userName
+      : approverUser
+      ? approverUser.name
+      : (exp.approvals && exp.approvals.length > 0)
+      ? exp.approvals[exp.approvals.length - 1]?.userName || ''
+      : '';
+    const matchedAuthUser = users.find(u => u.name === authName || u.id === exp.approvedById);
+    setVoucherAuthorizerSignatory(authName);
+    setVoucherAuthorizerSignatoryTitle(matchedAuthUser?.portfolio || matchedAuthUser?.department || (authName ? 'Authorizer / Approver' : ''));
+    setVoucherAuthorizerSignerName(authName);
+    setVoucherAuthorizerSignatureUrl(matchedAuthUser?.signatureUrl || '');
+
+    // Received By
+    const recUser = exp.receivedById ? users.find(u => u.id === exp.receivedById) : null;
+    const recName = exp.receivedByName || recUser?.name || '';
+    const matchedRecUser = users.find(u => u.name === recName || u.id === exp.receivedById);
+    setVoucherReceivedBySignatory(recName);
+    setVoucherReceivedBySignatoryTitle(matchedRecUser?.portfolio || matchedRecUser?.department || (recName ? 'Received By' : ''));
+    setVoucherReceivedBySignerName(recName);
+    setVoucherReceivedBySignatureUrl(matchedRecUser?.signatureUrl || '');
+
     setIsPrintVoucherModalOpen(true);
   };
 
@@ -9622,98 +9673,537 @@ export function AccountantWorkflowDesk() {
       <Dialog open={isPrintVoucherModalOpen} onOpenChange={setIsPrintVoucherModalOpen}>
         <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle>Print Preview: Purchase Requisition / Voucher</DialogTitle>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <DialogTitle>Print Preview: Purchase Requisition / Voucher</DialogTitle>
+              <Button
+                type="button"
+                size="sm"
+                variant={isVoucherCompanionOpen ? "default" : "outline"}
+                onClick={() => setIsVoucherCompanionOpen(!isVoucherCompanionOpen)}
+                className={`h-7 px-2.5 text-xs font-semibold gap-1.5 shadow-xs transition-all ${
+                  isVoucherCompanionOpen
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white border-0'
+                    : 'border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+                <span>{isVoucherCompanionOpen ? 'Hide Companion' : 'Document Companion'}</span>
+              </Button>
+            </div>
             <DialogDescription>Review the requisition document before printing or downloading.</DialogDescription>
           </DialogHeader>
 
-          <div className="flex items-center justify-between gap-4 py-2 border-b">
-            <div className="text-xs text-muted-foreground">
-              Original Currency: <span className="font-semibold text-foreground">{selectedExpense?.currency || currency || "NGN"}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Label htmlFor="desk-voucher-currency" className="whitespace-nowrap text-xs font-semibold">
-                Display Currency:
-              </Label>
-              <Select
-                value={selectedVoucherPrintCurrency}
-                onValueChange={(val) => setSelectedVoucherPrintCurrency(val)}
-              >
-                <SelectTrigger id="desk-voucher-currency" className="w-[180px] h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <SelectItem key={c.code} value={c.code}>
-                      {c.code} ({c.symbol}) - {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          <div className="flex flex-col gap-3 py-1 border-b pb-3 max-h-[42vh] overflow-y-auto pr-1">
+            {/* Request Preview Companion Walkthrough */}
+            {isVoucherCompanionOpen && selectedExpense && (
+              <RequestPreviewCompanion
+                isOpen={isVoucherCompanionOpen}
+                onClose={() => setIsVoucherCompanionOpen(false)}
+                documentType="Requisition"
+                request={selectedExpense}
+                selectedPrintCurrency={selectedVoucherPrintCurrency}
+                onCurrencyChange={setSelectedVoucherPrintCurrency}
+                splitPercentage={voucherSplitPercentage}
+                onSplitPercentageChange={setVoucherSplitPercentage}
+                headerStyle={voucherHeaderStyle}
+                hasHeaderBanner={Boolean(businessProfile?.headerBannerUrl)}
+                onHeaderStyleChange={setVoucherHeaderStyle}
+                isRequestMode={isVoucherRequestMode}
+                onIsRequestModeChange={setIsVoucherRequestMode}
+                users={users}
+                loggedInUser={loggedInUser}
+                requesterSignatory={voucherRequesterSignatory}
+                requesterSignatoryTitle={voucherRequesterSignatoryTitle}
+                onRequesterSignatoryChange={(name, title) => {
+                  setVoucherRequesterSignatory(name);
+                  setVoucherRequesterSignatoryTitle(title);
+                }}
+                requesterSignerName={voucherRequesterSignerName}
+                requesterSignatureUrl={voucherRequesterSignatureUrl}
+                onRequesterSignerChange={(name, sigUrl) => {
+                  setVoucherRequesterSignerName(name);
+                  setVoucherRequesterSignatureUrl(sigUrl);
+                }}
+                authorizerSignatory={voucherAuthorizerSignatory}
+                authorizerSignatoryTitle={voucherAuthorizerSignatoryTitle}
+                onAuthorizerSignatoryChange={(name, title) => {
+                  setVoucherAuthorizerSignatory(name);
+                  setVoucherAuthorizerSignatoryTitle(title);
+                }}
+                authorizerSignerName={voucherAuthorizerSignerName}
+                authorizerSignatureUrl={voucherAuthorizerSignatureUrl}
+                onAuthorizerSignerChange={(name, sigUrl) => {
+                  setVoucherAuthorizerSignerName(name);
+                  setVoucherAuthorizerSignatureUrl(sigUrl);
+                }}
+                receivedBySignatory={voucherReceivedBySignatory}
+                receivedBySignatoryTitle={voucherReceivedBySignatoryTitle}
+                onReceivedBySignatoryChange={(name, title) => {
+                  setVoucherReceivedBySignatory(name);
+                  setVoucherReceivedBySignatoryTitle(title);
+                }}
+                receivedBySignerName={voucherReceivedBySignerName}
+                receivedBySignatureUrl={voucherReceivedBySignatureUrl}
+                onReceivedBySignerChange={(name, sigUrl) => {
+                  setVoucherReceivedBySignerName(name);
+                  setVoucherReceivedBySignatureUrl(sigUrl);
+                }}
+                onDownloadPdf={handleDownloadVoucherPdf}
+                onDownloadExcel={handleGenerateVoucherExcel}
+                onPrint={handlePrintVoucher}
+              />
+            )}
 
-          <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
-            <div className="flex items-center gap-1.5">
-              <Percent className="h-4 w-4 text-amber-600" />
-              <Label htmlFor="desk-voucher-split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
-                Split Rate & Total (%):
-              </Label>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1">
-                <Input
-                  id="desk-voucher-split-percentage-input"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={voucherSplitPercentage}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    setVoucherSplitPercentage(isNaN(val) ? 100 : val);
-                  }}
-                  className="h-8 text-xs w-20 bg-background font-bold text-center"
-                />
-                <span className="text-xs font-bold">%</span>
+            {!isVoucherCompanionOpen && (
+              <div className="flex items-center justify-between p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/40 text-xs">
+                <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
+                  <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>Need guidance? The Document Companion walks you through currency, split %, request mode, signatories & signatures step-by-step.</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setIsVoucherCompanionOpen(true)}
+                  className="h-6 px-2 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium shrink-0"
+                >
+                  Start Companion
+                </Button>
               </div>
-              <div className="flex items-center gap-1">
-                {[100, 60, 50, 40].map((pct) => (
-                  <Button
-                    key={pct}
-                    type="button"
-                    size="sm"
-                    variant={voucherSplitPercentage === pct ? "default" : "outline"}
-                    className={`h-7 px-2 text-[11px] ${voucherSplitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
-                    onClick={() => setVoucherSplitPercentage(pct)}
-                  >
-                    {pct}%
-                  </Button>
-                ))}
+            )}
+
+            <div className="flex items-center justify-between gap-4 p-2.5 bg-muted/40 rounded-lg border">
+              <div className="text-xs text-muted-foreground">
+                Original Currency: <span className="font-semibold text-foreground">{selectedExpense?.currency || currency || "NGN"}</span>
               </div>
-              {voucherSplitPercentage !== 100 && (
-                <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
-                  Voucher will show RATE {voucherSplitPercentage}% & TOTAL {voucherSplitPercentage}%
-                </Badge>
-              )}
+              <div className="flex items-center gap-2">
+                <Label htmlFor="desk-voucher-currency" className="whitespace-nowrap text-xs font-semibold">
+                  Display Currency:
+                </Label>
+                <Select
+                  value={selectedVoucherPrintCurrency}
+                  onValueChange={(val) => setSelectedVoucherPrintCurrency(val)}
+                >
+                  <SelectTrigger id="desk-voucher-currency" className="w-[180px] h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.code} ({c.symbol}) - {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
-            {/* Request Mode Toggle (Request from Client) */}
-            <div className="flex items-center gap-2 p-1.5 px-2.5 bg-blue-50/70 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="voucher-request-mode-switch"
-                  checked={isVoucherRequestMode}
-                  onCheckedChange={setIsVoucherRequestMode}
-                />
-                <Label htmlFor="voucher-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
-                  <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                  <span>Request Mode</span>
+            <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+              <div className="flex items-center gap-1.5">
+                <Percent className="h-4 w-4 text-amber-600" />
+                <Label htmlFor="desk-voucher-split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                  Split Rate & Total (%):
                 </Label>
               </div>
-              {isVoucherRequestMode && (
-                <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
-                  Hides pricing, Total Cost & Received By
-                </Badge>
-              )}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1">
+                  <Input
+                    id="desk-voucher-split-percentage-input"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={voucherSplitPercentage}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setVoucherSplitPercentage(isNaN(val) ? 100 : val);
+                    }}
+                    className="h-8 text-xs w-20 bg-background font-bold text-center"
+                  />
+                  <span className="text-xs font-bold">%</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {[100, 60, 50, 40].map((pct) => (
+                    <Button
+                      key={pct}
+                      type="button"
+                      size="sm"
+                      variant={voucherSplitPercentage === pct ? "default" : "outline"}
+                      className={`h-7 px-2 text-[11px] ${voucherSplitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                      onClick={() => setVoucherSplitPercentage(pct)}
+                    >
+                      {pct}%
+                    </Button>
+                  ))}
+                </div>
+                {voucherSplitPercentage !== 100 && (
+                  <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                    Voucher will show RATE {voucherSplitPercentage}% & TOTAL {voucherSplitPercentage}%
+                  </Badge>
+                )}
+              </div>
+
+              {/* Request Mode Toggle (Request from Client) */}
+              <div className="flex items-center gap-2 p-1.5 px-2.5 bg-blue-50/70 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="voucher-request-mode-switch"
+                    checked={isVoucherRequestMode}
+                    onCheckedChange={setIsVoucherRequestMode}
+                  />
+                  <Label htmlFor="voucher-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
+                    <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <span>Request Mode</span>
+                  </Label>
+                </div>
+                {isVoucherRequestMode && (
+                  <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
+                    Hides pricing, Total Cost & Received By
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            {/* Document Signatories Card */}
+            <div className="p-3 bg-slate-50/70 dark:bg-slate-900/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FileSignature className="h-4 w-4 text-blue-600" />
+                  <span className="font-semibold text-xs text-foreground">Document Signatories:</span>
+                </div>
+                <span className="text-[11px] text-muted-foreground">Select signers or use &ldquo;Sign For&rdquo;</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* 1. Requested By */}
+                <div className="p-2.5 rounded border bg-background space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">1. Requested By:</Label>
+                    {voucherRequesterSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVoucherRequesterSignatory('');
+                          setVoucherRequesterSignerName('');
+                          setVoucherRequesterSignatureUrl('');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
+                    <Select
+                      value={voucherRequesterSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherRequesterSignatory('');
+                          setVoucherRequesterSignatoryTitle('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          const name = u ? u.name : val;
+                          setVoucherRequesterSignatory(name);
+                          setVoucherRequesterSignatoryTitle(u?.portfolio || u?.department || 'Requester');
+                          if (!voucherRequesterSignerName) {
+                            setVoucherRequesterSignerName(name);
+                            setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
+                          }
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Requester..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
+                      {voucherRequesterSignerName && voucherRequesterSignatory && voucherRequesterSignerName !== voucherRequesterSignatory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVoucherRequesterSignerName(voucherRequesterSignatory);
+                            const u = users.find(x => x.name === voucherRequesterSignatory);
+                            setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
+                          }}
+                          className="text-[10px] text-indigo-600 hover:underline"
+                        >
+                          Same as Req
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      value={voucherRequesterSignerName || voucherRequesterSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherRequesterSignerName('');
+                          setVoucherRequesterSignatureUrl('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          setVoucherRequesterSignerName(u ? u.name : val);
+                          setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Signer..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {voucherRequesterSignerName && (
+                    <div className="pt-0.5">
+                      {voucherRequesterSignatory && voucherRequesterSignerName.trim().toLowerCase() !== voucherRequesterSignatory.trim().toLowerCase() ? (
+                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
+                          Signing <span className="underline">For:</span> {voucherRequesterSignatory}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
+                          Signing for themself
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Approved By */}
+                <div className="p-2.5 rounded border bg-background space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">2. Approved By:</Label>
+                    {voucherAuthorizerSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVoucherAuthorizerSignatory('');
+                          setVoucherAuthorizerSignerName('');
+                          setVoucherAuthorizerSignatureUrl('');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
+                    <Select
+                      value={voucherAuthorizerSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherAuthorizerSignatory('');
+                          setVoucherAuthorizerSignatoryTitle('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          const name = u ? u.name : val;
+                          setVoucherAuthorizerSignatory(name);
+                          setVoucherAuthorizerSignatoryTitle(u?.portfolio || u?.department || 'Authorizer / Approver');
+                          if (!voucherAuthorizerSignerName) {
+                            setVoucherAuthorizerSignerName(name);
+                            setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
+                          }
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Authorizer..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
+                      {voucherAuthorizerSignerName && voucherAuthorizerSignatory && voucherAuthorizerSignerName !== voucherAuthorizerSignatory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVoucherAuthorizerSignerName(voucherAuthorizerSignatory);
+                            const u = users.find(x => x.name === voucherAuthorizerSignatory);
+                            setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
+                          }}
+                          className="text-[10px] text-indigo-600 hover:underline"
+                        >
+                          Same as Auth
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      value={voucherAuthorizerSignerName || voucherAuthorizerSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherAuthorizerSignerName('');
+                          setVoucherAuthorizerSignatureUrl('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          setVoucherAuthorizerSignerName(u ? u.name : val);
+                          setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Signer..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {voucherAuthorizerSignerName && (
+                    <div className="pt-0.5">
+                      {voucherAuthorizerSignatory && voucherAuthorizerSignerName.trim().toLowerCase() !== voucherAuthorizerSignatory.trim().toLowerCase() ? (
+                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
+                          Signing <span className="underline">For:</span> {voucherAuthorizerSignatory}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
+                          Signing for themself
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Received By */}
+                <div className={`p-2.5 rounded border bg-background space-y-2 ${isVoucherRequestMode ? 'opacity-50 pointer-events-none' : ''}`}>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      3. Received By: {isVoucherRequestMode && <span className="text-[10px] font-normal text-muted-foreground">(Hidden in Request Mode)</span>}
+                    </Label>
+                    {!isVoucherRequestMode && voucherReceivedBySignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVoucherReceivedBySignatory('');
+                          setVoucherReceivedBySignerName('');
+                          setVoucherReceivedBySignatureUrl('');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
+                    <Select
+                      disabled={isVoucherRequestMode}
+                      value={voucherReceivedBySignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherReceivedBySignatory('');
+                          setVoucherReceivedBySignatoryTitle('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          const name = u ? u.name : val;
+                          setVoucherReceivedBySignatory(name);
+                          setVoucherReceivedBySignatoryTitle(u?.portfolio || u?.department || 'Received By');
+                          if (!voucherReceivedBySignerName) {
+                            setVoucherReceivedBySignerName(name);
+                            setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
+                          }
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Receiver..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
+                      {voucherReceivedBySignerName && voucherReceivedBySignatory && voucherReceivedBySignerName !== voucherReceivedBySignatory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVoucherReceivedBySignerName(voucherReceivedBySignatory);
+                            const u = users.find(x => x.name === voucherReceivedBySignatory);
+                            setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
+                          }}
+                          className="text-[10px] text-indigo-600 hover:underline"
+                        >
+                          Same as Rec
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      disabled={isVoucherRequestMode}
+                      value={voucherReceivedBySignerName || voucherReceivedBySignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          setVoucherReceivedBySignerName('');
+                          setVoucherReceivedBySignatureUrl('');
+                        } else {
+                          const u = users.find(x => x.name === val || x.id === val);
+                          setVoucherReceivedBySignerName(u ? u.name : val);
+                          setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Signer..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {!isVoucherRequestMode && voucherReceivedBySignerName && (
+                    <div className="pt-0.5">
+                      {voucherReceivedBySignatory && voucherReceivedBySignerName.trim().toLowerCase() !== voucherReceivedBySignatory.trim().toLowerCase() ? (
+                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
+                          Signing <span className="underline">For:</span> {voucherReceivedBySignatory}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
+                          Signing for themself
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -9730,6 +10220,18 @@ export function AccountantWorkflowDesk() {
                     originalCurrency={selectedExpense.currency || currency || "NGN"}
                     splitPercentage={voucherSplitPercentage}
                     isRequestMode={isVoucherRequestMode}
+                    requesterSignatory={voucherRequesterSignatory}
+                    requesterSignatoryTitle={voucherRequesterSignatoryTitle}
+                    requesterSignerName={voucherRequesterSignerName}
+                    requesterSignatureUrl={voucherRequesterSignatureUrl}
+                    authorizerSignatory={voucherAuthorizerSignatory}
+                    authorizerSignatoryTitle={voucherAuthorizerSignatoryTitle}
+                    authorizerSignerName={voucherAuthorizerSignerName}
+                    authorizerSignatureUrl={voucherAuthorizerSignatureUrl}
+                    receivedBySignatory={voucherReceivedBySignatory}
+                    receivedBySignatoryTitle={voucherReceivedBySignatoryTitle}
+                    receivedBySignerName={voucherReceivedBySignerName}
+                    receivedBySignatureUrl={voucherReceivedBySignatureUrl}
                   />
                 )}
               </div>

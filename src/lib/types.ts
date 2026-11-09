@@ -354,6 +354,18 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     signerName?: string | null;
     signerSignatureUrl?: string | null;
     customerSignatory?: string | null;
+    requesterSignatory?: string | null;
+    requesterSignatoryTitle?: string | null;
+    requesterSignerName?: string | null;
+    requesterSignatureUrl?: string | null;
+    authorizerSignatory?: string | null;
+    authorizerSignatoryTitle?: string | null;
+    authorizerSignerName?: string | null;
+    authorizerSignatureUrl?: string | null;
+    receivedBySignatory?: string | null;
+    receivedBySignatoryTitle?: string | null;
+    receivedBySignerName?: string | null;
+    receivedBySignatureUrl?: string | null;
     headerStyle?: 'standard' | 'banner' | null;
     jobOrderSnapshot?: Partial<JobOrder> | null;
     requestSnapshot?: Partial<Request> | null;

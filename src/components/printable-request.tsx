@@ -20,10 +20,47 @@ type PrintableRequestProps = {
   splitPercentage?: number;
   headerStyle?: 'standard' | 'banner';
   isRequestMode?: boolean;
+
+  // Signatories
+  requesterSignatory?: string;
+  requesterSignatoryTitle?: string;
+  requesterSignerName?: string;
+  requesterSignatureUrl?: string;
+
+  authorizerSignatory?: string;
+  authorizerSignatoryTitle?: string;
+  authorizerSignerName?: string;
+  authorizerSignatureUrl?: string;
+
+  receivedBySignatory?: string;
+  receivedBySignatoryTitle?: string;
+  receivedBySignerName?: string;
+  receivedBySignatureUrl?: string;
 };
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
-  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage, headerStyle, isRequestMode }, ref) => {
+  ({
+    data,
+    type,
+    displayCurrency,
+    conversionRate,
+    originalCurrency,
+    splitPercentage,
+    headerStyle,
+    isRequestMode,
+    requesterSignatory,
+    requesterSignatoryTitle,
+    requesterSignerName,
+    requesterSignatureUrl,
+    authorizerSignatory,
+    authorizerSignatoryTitle,
+    authorizerSignerName,
+    authorizerSignatureUrl,
+    receivedBySignatory,
+    receivedBySignatoryTitle,
+    receivedBySignerName,
+    receivedBySignatureUrl,
+  }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
 
@@ -82,6 +119,61 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       : 'N/A';
 
     const receivedByName = data.receivedByName || (data.receivedById ? users.find(u => u.id === data.receivedById)?.name : null);
+
+    // 1. Requester Signatory Resolution
+    const defaultRequesterName = requester?.name || creator?.name || '';
+    const effectiveRequesterSignatory = requesterSignatory !== undefined ? requesterSignatory : defaultRequesterName;
+    const effectiveRequesterSignatoryTitle = requesterSignatoryTitle !== undefined 
+      ? requesterSignatoryTitle 
+      : (requester?.portfolio || requester?.department || '');
+    const effectiveRequesterSignerName = requesterSignerName !== undefined 
+      ? requesterSignerName 
+      : effectiveRequesterSignatory;
+    const effectiveRequesterSignatureUrl = requesterSignatureUrl !== undefined 
+      ? requesterSignatureUrl 
+      : (users.find(u => u.name === effectiveRequesterSignerName || u.id === effectiveRequesterSignerName)?.signatureUrl || '');
+    const isRequesterSigningFor = Boolean(
+      effectiveRequesterSignatory && 
+      effectiveRequesterSignerName && 
+      effectiveRequesterSignerName.trim().toLowerCase() !== effectiveRequesterSignatory.trim().toLowerCase()
+    );
+
+    // 2. Authorizer Signatory Resolution
+    const defaultAuthorizerName = approvedByName !== 'N/A' ? approvedByName : '';
+    const effectiveAuthorizerSignatory = authorizerSignatory !== undefined ? authorizerSignatory : defaultAuthorizerName;
+    const effectiveAuthorizerSignatoryTitle = authorizerSignatoryTitle !== undefined
+      ? authorizerSignatoryTitle
+      : (approverUser?.portfolio || approverUser?.department || (effectiveAuthorizerSignatory ? 'Authorizer / Approver' : ''));
+    const effectiveAuthorizerSignerName = authorizerSignerName !== undefined
+      ? authorizerSignerName
+      : effectiveAuthorizerSignatory;
+    const effectiveAuthorizerSignatureUrl = authorizerSignatureUrl !== undefined
+      ? authorizerSignatureUrl
+      : (users.find(u => u.name === effectiveAuthorizerSignerName || u.id === effectiveAuthorizerSignerName)?.signatureUrl || '');
+    const isAuthorizerSigningFor = Boolean(
+      effectiveAuthorizerSignatory &&
+      effectiveAuthorizerSignerName &&
+      effectiveAuthorizerSignerName.trim().toLowerCase() !== effectiveAuthorizerSignatory.trim().toLowerCase()
+    );
+
+    // 3. Received By Signatory Resolution
+    const defaultReceiverName = receivedByName || '';
+    const receiverUser = data.receivedById ? users.find(u => u.id === data.receivedById) : null;
+    const effectiveReceivedBySignatory = receivedBySignatory !== undefined ? receivedBySignatory : defaultReceiverName;
+    const effectiveReceivedBySignatoryTitle = receivedBySignatoryTitle !== undefined
+      ? receivedBySignatoryTitle
+      : (receiverUser?.portfolio || receiverUser?.department || '');
+    const effectiveReceivedBySignerName = receivedBySignerName !== undefined
+      ? receivedBySignerName
+      : effectiveReceivedBySignatory;
+    const effectiveReceivedBySignatureUrl = receivedBySignatureUrl !== undefined
+      ? receivedBySignatureUrl
+      : (users.find(u => u.name === effectiveReceivedBySignerName || u.id === effectiveReceivedBySignerName)?.signatureUrl || '');
+    const isReceivedBySigningFor = Boolean(
+      effectiveReceivedBySignatory &&
+      effectiveReceivedBySignerName &&
+      effectiveReceivedBySignerName.trim().toLowerCase() !== effectiveReceivedBySignatory.trim().toLowerCase()
+    );
 
     const isNonCurrentAsset =
       data.requestAssociation === 'NON_CURRENT_ASSET' ||
@@ -500,26 +592,113 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
             <div className={cn("grid gap-6", isRequestMode ? "grid-cols-2 max-w-md mx-auto" : "grid-cols-3")}>
+                 {/* 1. REQUESTED BY */}
                  <div className="text-center">
+                    <div className="h-11 flex items-end justify-center pb-0.5">
+                        {effectiveRequesterSignatureUrl ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                                {isRequesterSigningFor && (
+                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                )}
+                                <img
+                                    src={effectiveRequesterSignatureUrl}
+                                    alt="Requester Signature"
+                                    className="h-10 max-w-[140px] object-contain"
+                                />
+                            </div>
+                        ) : (
+                            effectiveRequesterSignatory ? (
+                                <div className="flex items-center justify-center gap-1.5">
+                                    {isRequesterSigningFor && (
+                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    )}
+                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                        {isRequesterSigningFor ? effectiveRequesterSignerName : ''}
+                                    </span>
+                                </div>
+                            ) : null
+                        )}
+                    </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
-                    <p className="font-semibold text-xs text-black">{requester?.name || creator?.name || '____________________'}</p>
-                    <p className="text-[11px]">Requested By</p>
+                    <p className="font-semibold text-xs text-black">{effectiveRequesterSignatory || '____________________'}</p>
+                    <p className="text-[11px] text-gray-600 font-medium uppercase tracking-wide">Requested By</p>
+                    {effectiveRequesterSignatoryTitle && (
+                        <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveRequesterSignatoryTitle}</p>
+                    )}
                     {showCreatedBy && (
                         <p className="text-[10px] text-gray-500 mt-0.5">(Entered by {creator?.name})</p>
                     )}
                 </div>
                 
+                {/* 2. APPROVED BY */}
                 <div className="text-center">
+                    <div className="h-11 flex items-end justify-center pb-0.5">
+                        {effectiveAuthorizerSignatureUrl ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                                {isAuthorizerSigningFor && (
+                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                )}
+                                <img
+                                    src={effectiveAuthorizerSignatureUrl}
+                                    alt="Authorizer Signature"
+                                    className="h-10 max-w-[140px] object-contain"
+                                />
+                            </div>
+                        ) : (
+                            effectiveAuthorizerSignatory ? (
+                                <div className="flex items-center justify-center gap-1.5">
+                                    {isAuthorizerSigningFor && (
+                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    )}
+                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                        {isAuthorizerSigningFor ? effectiveAuthorizerSignerName : ''}
+                                    </span>
+                                </div>
+                            ) : null
+                        )}
+                    </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
-                    <p className="font-semibold text-xs text-black">{approvedByName !== 'N/A' ? approvedByName : '____________________'}</p>
-                    <p className="text-[11px]">Approved By</p>
+                    <p className="font-semibold text-xs text-black">{effectiveAuthorizerSignatory || '____________________'}</p>
+                    <p className="text-[11px] text-gray-600 font-medium uppercase tracking-wide">Approved By</p>
+                    {effectiveAuthorizerSignatoryTitle && (
+                        <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveAuthorizerSignatoryTitle}</p>
+                    )}
                 </div>
 
+                {/* 3. RECEIVED BY */}
                 {!isRequestMode && (
                   <div className="text-center">
+                      <div className="h-11 flex items-end justify-center pb-0.5">
+                          {effectiveReceivedBySignatureUrl ? (
+                              <div className="flex items-center justify-center gap-1.5">
+                                  {isReceivedBySigningFor && (
+                                      <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                  )}
+                                  <img
+                                      src={effectiveReceivedBySignatureUrl}
+                                      alt="Received By Signature"
+                                      className="h-10 max-w-[140px] object-contain"
+                                  />
+                              </div>
+                          ) : (
+                              effectiveReceivedBySignatory ? (
+                                  <div className="flex items-center justify-center gap-1.5">
+                                      {isReceivedBySigningFor && (
+                                          <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                      )}
+                                      <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                          {isReceivedBySigningFor ? effectiveReceivedBySignerName : ''}
+                                      </span>
+                                  </div>
+                              ) : null
+                          )}
+                      </div>
                       <Separator className="bg-black h-[1px] mb-1.5"/>
-                      <p className="font-semibold text-xs text-black">{receivedByName || '____________________'}</p>
-                      <p className="text-[11px]">Received By</p>
+                      <p className="font-semibold text-xs text-black">{effectiveReceivedBySignatory || '____________________'}</p>
+                      <p className="text-[11px] text-gray-600 font-medium uppercase tracking-wide">Received By</p>
+                      {effectiveReceivedBySignatoryTitle && (
+                          <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveReceivedBySignatoryTitle}</p>
+                      )}
                   </div>
                 )}
             </div>
