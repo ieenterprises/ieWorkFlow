@@ -159,6 +159,53 @@ export function extractWorkshopRegisterRows(jobOrders: JobOrder[]): {
 }
 
 /**
+ * Safely wraps text within a maximum width, breaking long hyphenated strings (like job numbers)
+ * or continuous text to prevent any overlap across columns.
+ */
+function wrapTextSafely(doc: jsPDF, text: string, maxWidth: number): string[] {
+  if (!text) return [""];
+  if (doc.getTextWidth(text) <= maxWidth) return [text];
+
+  const initialLines = doc.splitTextToSize(text, maxWidth);
+  const finalLines: string[] = [];
+
+  for (const line of initialLines) {
+    if (doc.getTextWidth(line) <= maxWidth) {
+      finalLines.push(line);
+      continue;
+    }
+    // Break on hyphens, slashes, or underscores
+    const segments = line.split(/([-\/_])/);
+    let cur = "";
+    for (const segment of segments) {
+      if (doc.getTextWidth(cur + segment) <= maxWidth) {
+        cur += segment;
+      } else {
+        if (cur) {
+          finalLines.push(cur);
+          cur = "";
+        }
+        if (doc.getTextWidth(segment) > maxWidth) {
+          for (const char of segment) {
+            if (doc.getTextWidth(cur + char) <= maxWidth) {
+              cur += char;
+            } else {
+              if (cur) finalLines.push(cur);
+              cur = char;
+            }
+          }
+        } else {
+          cur = segment;
+        }
+      }
+    }
+    if (cur) finalLines.push(cur);
+  }
+
+  return finalLines.length > 0 ? finalLines : [text];
+}
+
+/**
  * Generates an official Landscape A4 Workshop & Delivery Crosscheck Manifest PDF.
  * Contains NO financial numbers or prices.
  */
@@ -200,18 +247,19 @@ export function generateWorkshopRegisterPdf(
   }
 
   // Column definitions (Sum must equal 273mm)
+  // Perfectly balanced to give generous space to Job Order #, Customer and Description without any collision
   const columns: RegisterColumn[] = [
-    { key: "sn", header: "S/N", width: 10, align: "center" },
-    { key: "dateStr", header: "Date", width: 22, align: "left" },
-    { key: "jobOrderNumber", header: "Job Order #", width: 26, align: "left" },
+    { key: "sn", header: "S/N", width: 8, align: "center" },
+    { key: "dateStr", header: "Date", width: 20, align: "left" },
+    { key: "jobOrderNumber", header: "Job Order #", width: 32, align: "left" },
     { key: "customerName", header: "Customer / Client", width: 45, align: "left" },
-    { key: "partNumber", header: "Part No.", width: 20, align: "left" },
-    { key: "description", header: "Item / Equipment Description", width: 64, align: "left" },
-    { key: "orderQuantity", header: "Qty", width: 12, align: "center" },
-    { key: "completedQuantity", header: "Done", width: 16, align: "center" },
-    { key: "deliveredQuantity", header: "Deliv.", width: 16, align: "center" },
-    { key: "onGroundQuantity", header: "Ground", width: 16, align: "center" },
-    { key: "remark", header: "Remark", width: 26, align: "center" },
+    { key: "partNumber", header: "Part No.", width: 18, align: "left" },
+    { key: "description", header: "Item / Equipment Description", width: 60, align: "left" },
+    { key: "orderQuantity", header: "Qty", width: 10, align: "center" },
+    { key: "completedQuantity", header: "Done", width: 15, align: "center" },
+    { key: "deliveredQuantity", header: "Deliv.", width: 15, align: "center" },
+    { key: "onGroundQuantity", header: "Ground", width: 15, align: "center" },
+    { key: "remark", header: "Remark", width: 35, align: "center" },
   ];
 
   let currentY = margin;
@@ -352,20 +400,26 @@ export function generateWorkshopRegisterPdf(
   renderHeader(true);
 
   // Render Table Rows
-  doc.setFont("helvetica", "normal");
-  const rowLineHeight = 3.6;
+  const rowLineHeight = 3.4;
   const paddingY = 2;
 
   rows.forEach((row, rowIndex) => {
-    // Calculate required height based on wrapped text in customer and description
-    const customerLines = doc.splitTextToSize(row.customerName, columns[3].width - 4);
-    const descLines = doc.splitTextToSize(row.description, columns[5].width - 4);
-    const partLines = doc.splitTextToSize(row.partNumber, columns[4].width - 4);
+    // Measure and wrap every text column with padding to guarantee NO overlapping between columns
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.2);
+
+    const dateLines = wrapTextSafely(doc, row.dateStr, columns[1].width - 3);
+    const jobLines = wrapTextSafely(doc, row.jobOrderNumber, columns[2].width - 3);
+    const customerLines = wrapTextSafely(doc, row.customerName, columns[3].width - 3);
+    const partLines = wrapTextSafely(doc, row.partNumber, columns[4].width - 3);
+    const descLines = wrapTextSafely(doc, row.description, columns[5].width - 3);
 
     const maxLines = Math.max(
+      dateLines.length,
+      jobLines.length,
       customerLines.length,
-      descLines.length,
       partLines.length,
+      descLines.length,
       1
     );
     const rowHeight = Math.max(7.5, maxLines * rowLineHeight + paddingY * 2);
@@ -390,27 +444,27 @@ export function generateWorkshopRegisterPdf(
 
     // Text rendering
     let colX = margin;
-    const textStartY = currentY + paddingY + 2.8;
+    const textStartY = currentY + paddingY + 2.5;
 
     columns.forEach((col) => {
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
+      doc.setFontSize(7.2);
       doc.setTextColor(...textDark);
 
       if (col.key === "sn") {
         doc.text(row.sn.toString(), colX + col.width / 2, textStartY, { align: "center" });
       } else if (col.key === "dateStr") {
-        doc.text(row.dateStr, colX + 2, textStartY);
+        doc.text(dateLines, colX + 1.5, textStartY);
       } else if (col.key === "jobOrderNumber") {
         doc.setFont("helvetica", "bold");
-        doc.text(row.jobOrderNumber, colX + 2, textStartY);
+        doc.text(jobLines, colX + 1.5, textStartY);
       } else if (col.key === "customerName") {
-        doc.text(customerLines, colX + 2, textStartY);
+        doc.text(customerLines, colX + 1.5, textStartY);
       } else if (col.key === "partNumber") {
         doc.setFont("helvetica", row.partNumber !== "—" ? "bold" : "normal");
-        doc.text(partLines, colX + 2, textStartY);
+        doc.text(partLines, colX + 1.5, textStartY);
       } else if (col.key === "description") {
-        doc.text(descLines, colX + 2, textStartY);
+        doc.text(descLines, colX + 1.5, textStartY);
       } else if (col.key === "orderQuantity") {
         doc.setFont("helvetica", "bold");
         doc.text(row.orderQuantity.toString(), colX + col.width / 2, textStartY, {
@@ -418,8 +472,8 @@ export function generateWorkshopRegisterPdf(
         });
       } else if (col.key === "completedQuantity") {
         // Done Box (Empty for workshop physical verification)
-        const boxW = 10;
-        const boxH = 5;
+        const boxW = 9;
+        const boxH = 4.8;
         const boxX = colX + (col.width - boxW) / 2;
         const boxY = currentY + (rowHeight - boxH) / 2;
         doc.setFillColor(255, 255, 255);
@@ -428,8 +482,8 @@ export function generateWorkshopRegisterPdf(
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
       } else if (col.key === "deliveredQuantity") {
         // Deliv Box (Empty for workshop physical verification)
-        const boxW = 10;
-        const boxH = 5;
+        const boxW = 9;
+        const boxH = 4.8;
         const boxX = colX + (col.width - boxW) / 2;
         const boxY = currentY + (rowHeight - boxH) / 2;
         doc.setFillColor(255, 255, 255);
@@ -438,8 +492,8 @@ export function generateWorkshopRegisterPdf(
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
       } else if (col.key === "onGroundQuantity") {
         // Ground Box (Empty for workshop physical verification)
-        const boxW = 10;
-        const boxH = 5;
+        const boxW = 9;
+        const boxH = 4.8;
         const boxX = colX + (col.width - boxW) / 2;
         const boxY = currentY + (rowHeight - boxH) / 2;
         doc.setFillColor(255, 255, 255);
@@ -448,9 +502,9 @@ export function generateWorkshopRegisterPdf(
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
       } else if (col.key === "remark") {
         // Remark Box (Empty for workshop handwritten notes / verification)
-        const boxW = col.width - 3;
-        const boxH = Math.max(5, rowHeight - 2.6);
-        const boxX = colX + 1.5;
+        const boxW = col.width - 4;
+        const boxH = Math.max(4.8, rowHeight - 2.6);
+        const boxX = colX + 2;
         const boxY = currentY + (rowHeight - boxH) / 2;
         doc.setFillColor(255, 255, 255);
         doc.setDrawColor(148, 163, 184); // slate-400
