@@ -357,18 +357,15 @@ export function generateWorkshopRegisterPdf(
   const paddingY = 2;
 
   rows.forEach((row, rowIndex) => {
-    // Calculate required height based on wrapped text in customer, description and remark
+    // Calculate required height based on wrapped text in customer and description
     const customerLines = doc.splitTextToSize(row.customerName, columns[3].width - 4);
     const descLines = doc.splitTextToSize(row.description, columns[5].width - 4);
     const partLines = doc.splitTextToSize(row.partNumber, columns[4].width - 4);
-    const remarkText = (row.remark && row.remark.trim()) ? row.remark.trim() : (row.status || "");
-    const remarkLines = doc.splitTextToSize(remarkText, columns[10].width - 5);
 
     const maxLines = Math.max(
       customerLines.length,
       descLines.length,
       partLines.length,
-      remarkLines.length,
       1
     );
     const rowHeight = Math.max(7.5, maxLines * rowLineHeight + paddingY * 2);
@@ -420,7 +417,7 @@ export function generateWorkshopRegisterPdf(
           align: "center",
         });
       } else if (col.key === "completedQuantity") {
-        // Done Box
+        // Done Box (Empty for workshop physical verification)
         const boxW = 10;
         const boxH = 5;
         const boxX = colX + (col.width - boxW) / 2;
@@ -429,13 +426,8 @@ export function generateWorkshopRegisterPdf(
         doc.setDrawColor(148, 163, 184); // slate-400
         doc.setLineWidth(0.25);
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
-
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(7.5);
-        doc.setTextColor(...textDark);
-        doc.text(row.completedQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
       } else if (col.key === "deliveredQuantity") {
-        // Deliv Box
+        // Deliv Box (Empty for workshop physical verification)
         const boxW = 10;
         const boxH = 5;
         const boxX = colX + (col.width - boxW) / 2;
@@ -444,36 +436,18 @@ export function generateWorkshopRegisterPdf(
         doc.setDrawColor(148, 163, 184); // slate-400
         doc.setLineWidth(0.25);
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
-
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(7.5);
-        doc.setTextColor(...textDark);
-        doc.text(row.deliveredQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
       } else if (col.key === "onGroundQuantity") {
-        // Ground Box
+        // Ground Box (Empty for workshop physical verification)
         const boxW = 10;
         const boxH = 5;
         const boxX = colX + (col.width - boxW) / 2;
         const boxY = currentY + (rowHeight - boxH) / 2;
         doc.setFillColor(255, 255, 255);
-        if (row.onGroundQuantity > 0) {
-          doc.setDrawColor(217, 119, 6); // alert amber
-        } else {
-          doc.setDrawColor(148, 163, 184);
-        }
+        doc.setDrawColor(148, 163, 184); // slate-400
         doc.setLineWidth(0.25);
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
-
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.5);
-        if (row.onGroundQuantity > 0) {
-          doc.setTextColor(...alertAmber);
-        } else {
-          doc.setTextColor(...textDark);
-        }
-        doc.text(row.onGroundQuantity.toString(), boxX + boxW / 2, boxY + boxH / 2 + 1.2, { align: "center" });
       } else if (col.key === "remark") {
-        // Remark Box
+        // Remark Box (Empty for workshop handwritten notes / verification)
         const boxW = col.width - 3;
         const boxH = Math.max(5, rowHeight - 2.6);
         const boxX = colX + 1.5;
@@ -482,13 +456,6 @@ export function generateWorkshopRegisterPdf(
         doc.setDrawColor(148, 163, 184); // slate-400
         doc.setLineWidth(0.25);
         doc.roundedRect(boxX, boxY, boxW, boxH, 0.8, 0.8, "FD");
-
-        if (remarkText) {
-          doc.setFont("helvetica", "normal");
-          doc.setFontSize(6.5);
-          doc.setTextColor(...textDark);
-          doc.text(remarkLines, boxX + 1.5, boxY + 3.2);
-        }
       }
 
       colX += col.width;

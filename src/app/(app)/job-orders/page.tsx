@@ -4737,10 +4737,10 @@ export default function JobOrdersPage() {
                 "Equipment / Item Description": r.description,
                 "Serial Number": r.serialNumber || "—",
                 "Quantity": r.orderQuantity,
-                "Done": r.completedQuantity,
-                "Deliv.": r.deliveredQuantity,
-                "Ground": r.onGroundQuantity,
-                "Remark": r.remark || r.status || "",
+                "Done": "",
+                "Deliv.": "",
+                "Ground": "",
+                "Remark": "",
             }));
 
             const csvString = Papa.unparse(csvRows);
