@@ -509,8 +509,24 @@ export function AccountantWorkflowDesk() {
 
   const selectedInvoiceItems = useMemo(() => {
     if (!selectedJobOrder?.items) return [];
-    return selectedJobOrder.items.filter((item) => selectedItemIdsForInvoice.has(item.id));
-  }, [selectedJobOrder?.items, selectedItemIdsForInvoice]);
+    const baseItems = selectedJobOrder.items.filter((item) => selectedItemIdsForInvoice.has(item.id));
+    if (!invoiceWaybillTrancheId) return baseItems;
+
+    const activeWb = (selectedJobOrder.generatedHistory || []).find(h => h.id === invoiceWaybillTrancheId);
+    if (!activeWb?.items || activeWb.items.length === 0) return baseItems;
+
+    return baseItems.map(item => {
+      const wbItem = activeWb.items!.find(w => w.id === item.id);
+      if (wbItem && wbItem.quantity !== undefined && wbItem.quantity !== null && Number(wbItem.quantity) > 0) {
+        return {
+          ...item,
+          quantity: Number(wbItem.quantity),
+          price: (wbItem.price !== undefined && wbItem.price !== null && Number(wbItem.price) > 0) ? Number(wbItem.price) : item.price,
+        };
+      }
+      return item;
+    });
+  }, [selectedJobOrder?.items, selectedJobOrder?.generatedHistory, selectedItemIdsForInvoice, invoiceWaybillTrancheId]);
 
   // =========================================================================
   // STANDARD NUMBERING GENERATION PATTERNS (From Job Orders & Requests Pages)

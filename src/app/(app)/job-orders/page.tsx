@@ -2654,10 +2654,27 @@ export default function JobOrdersPage() {
             setSelectedTaxIds(new Set());
         }
 
-        // Match items to the items in this specific delivery waybill
-        const wbItemIds = new Set((waybill.items || []).map(i => i.id));
-        const matchedItems = (jobOrder.items || []).filter(item => wbItemIds.has(item.id));
-        const finalItems = matchedItems.length > 0 ? matchedItems : (waybill.items || []);
+        // Use the exact items and delivered quantities from this delivery waybill!
+        const finalItems: JobOrderItem[] = (waybill.items && waybill.items.length > 0)
+            ? waybill.items.map(wbItem => {
+                const joItem = (jobOrder.items || []).find(j => j.id === wbItem.id);
+                const deliveredQty = (wbItem.quantity !== undefined && wbItem.quantity !== null && Number(wbItem.quantity) > 0)
+                    ? Number(wbItem.quantity)
+                    : (joItem?.quantity || 1);
+                const unitPrice = (wbItem.price !== undefined && wbItem.price !== null && Number(wbItem.price) > 0)
+                    ? Number(wbItem.price)
+                    : (joItem?.price || 0);
+                return {
+                    ...(joItem || {}),
+                    ...wbItem,
+                    quantity: deliveredQty,
+                    price: unitPrice,
+                    rentalDays: wbItem.rentalDays ?? joItem?.rentalDays ?? jobOrder.rentalDays,
+                    partNumber: wbItem.partNumber || joItem?.partNumber || '',
+                } as JobOrderItem;
+            })
+            : (jobOrder.items || []);
+
         setSelectedPrintItemIds(new Set(finalItems.map(i => i.id)));
 
         const trancheSuffix = `WB${trancheIdx + 1}`;
@@ -2700,7 +2717,11 @@ export default function JobOrdersPage() {
             setCustomerSignatory('');
         }
 
-        setDocumentToPrint({ jobOrder, type: 'Invoice', items: finalItems });
+        const trancheJobOrder: JobOrder = {
+            ...jobOrder,
+            items: finalItems,
+        };
+        setDocumentToPrint({ jobOrder: trancheJobOrder, type: 'Invoice', items: finalItems });
         setIsPrintDialogOpen(true);
         toast({
             title: `Invoice for Delivery Tranche #${trancheIdx + 1}`,
@@ -8738,8 +8759,21 @@ export default function JobOrdersPage() {
                                                     setSelectedWaybillTrancheSuffix('');
                                                     setActiveWaybillNumber('');
                                                     setActiveWaybillDate('');
-                                                    handleSelectAllPrintItems();
-                                                    const base = documentToPrint?.jobOrder.jobOrderNumber;
+                                                    const origItems = selectedJobOrder?.items || [];
+                                                    const allIds = new Set(origItems.map(it => it.id));
+                                                    setSelectedPrintItemIds(allIds);
+                                                    setDocumentToPrint(prev => {
+                                                        if (!prev) return null;
+                                                        return {
+                                                            ...prev,
+                                                            items: [...origItems],
+                                                            jobOrder: {
+                                                                ...prev.jobOrder,
+                                                                items: [...origItems],
+                                                            }
+                                                        };
+                                                    });
+                                                    const base = selectedJobOrder?.jobOrderNumber || documentToPrint?.jobOrder.jobOrderNumber;
                                                     if (base) {
                                                         if (selectedPoSuffix) {
                                                             setCustomInvoiceNumber(`${base}-${selectedPoSuffix}`);
@@ -8768,9 +8802,42 @@ export default function JobOrdersPage() {
                                                             setSelectedWaybillTrancheSuffix(suffix);
                                                             setActiveWaybillNumber(wbNum);
                                                             setActiveWaybillDate(wb.date);
-                                                            const wbItemIds = new Set((wb.items || []).map(it => it.id));
+
+                                                            const trancheItems: JobOrderItem[] = (wb.items && wb.items.length > 0)
+                                                                ? wb.items.map(wbItem => {
+                                                                    const joItem = (selectedJobOrder?.items || []).find(j => j.id === wbItem.id);
+                                                                    const deliveredQty = (wbItem.quantity !== undefined && wbItem.quantity !== null && Number(wbItem.quantity) > 0)
+                                                                        ? Number(wbItem.quantity)
+                                                                        : (joItem?.quantity || 1);
+                                                                    const unitPrice = (wbItem.price !== undefined && wbItem.price !== null && Number(wbItem.price) > 0)
+                                                                        ? Number(wbItem.price)
+                                                                        : (joItem?.price || 0);
+                                                                    return {
+                                                                        ...(joItem || {}),
+                                                                        ...wbItem,
+                                                                        quantity: deliveredQty,
+                                                                        price: unitPrice,
+                                                                        rentalDays: wbItem.rentalDays ?? joItem?.rentalDays ?? selectedJobOrder?.rentalDays,
+                                                                        partNumber: wbItem.partNumber || joItem?.partNumber || '',
+                                                                    } as JobOrderItem;
+                                                                })
+                                                                : (selectedJobOrder?.items || []);
+
+                                                            const wbItemIds = new Set(trancheItems.map(it => it.id));
                                                             setSelectedPrintItemIds(wbItemIds);
-                                                            const base = documentToPrint?.jobOrder.jobOrderNumber;
+                                                            setDocumentToPrint(prev => {
+                                                                if (!prev) return null;
+                                                                return {
+                                                                    ...prev,
+                                                                    items: trancheItems,
+                                                                    jobOrder: {
+                                                                        ...prev.jobOrder,
+                                                                        items: trancheItems,
+                                                                    }
+                                                                };
+                                                            });
+
+                                                            const base = selectedJobOrder?.jobOrderNumber || documentToPrint?.jobOrder.jobOrderNumber;
                                                             if (base) {
                                                                 setCustomInvoiceNumber(`${base}-${suffix}`);
                                                             }
