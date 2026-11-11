@@ -1,6 +1,7 @@
 import { db } from "@/lib/firebase";
 import { collection, doc, getDoc, addDoc, setDoc, deleteDoc } from "firebase/firestore";
-import type { User, Business } from "@/lib/types";
+import type { User, Business, Request } from "@/lib/types";
+import { revertRequestInventoryImpact } from "@/lib/inventory-reversal-utils";
 
 export interface DeletedLogEntry {
   id: string;
@@ -292,6 +293,17 @@ export async function restoreDeletedItem(log: DeletedLogEntry): Promise<{ succes
       originalData.createdAt = nowIso;
       originalData.created_at = nowIso;
       delete originalData.selfDeletedReason;
+    }
+
+    // If restoring a Request, re-apply any inventory impact that was rolled back on deletion
+    if (log.collectionName === "requests") {
+      try {
+        await revertRequestInventoryImpact(originalData as Request, "RESTORE", {
+          businessId: log.businessId || originalData.businessId,
+        });
+      } catch (invErr) {
+        console.warn("Could not re-apply inventory impact on request restore:", invErr);
+      }
     }
 
     // Restore to original collection

@@ -14,6 +14,7 @@ import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl as getStoragePublicUrl } from '@/lib/firebase-storage';
 import { useToast } from './use-toast';
 import { archiveAndSoftDelete } from '@/lib/deleted-log-utils';
+import { revertRequestInventoryImpact } from '@/lib/inventory-reversal-utils';
 import { DEFAULT_EXCHANGE_RATES } from '@/lib/currency';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption, User, AccessCode, WorkshopStage, BankAccount, Business, SubscriptionRequest } from '@/lib/types';
@@ -1053,35 +1054,76 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         await updateDocFactory('requests')(id, data);
     };
     const deleteRequest = async (idOrPo: string) => {
-        const matchingReq = requests.find((r: Request) => r.id === idOrPo || r.purchaseOrderNumber === idOrPo);
+        let matchingReq = requests.find((r: Request) => r.id === idOrPo || r.purchaseOrderNumber === idOrPo);
         const targetId = matchingReq?.id || idOrPo;
         // Optimistically update local state immediately so UI refreshes without delay
         setRequestsState(prev => prev.filter((r: Request) => r.id !== targetId && r.purchaseOrderNumber !== idOrPo));
 
         if (isOnline) {
             try {
+                // Fetch full data if matchingReq wasn't in memory
+                if (!matchingReq) {
+                    const snap = await getDoc(doc(db, 'requests', targetId));
+                    if (snap.exists()) {
+                        matchingReq = { id: snap.id, ...snap.data() } as Request;
+                    } else {
+                        const q1 = query(collection(db, 'requests'), where('purchaseOrderNumber', '==', idOrPo));
+                        const snap1 = await getDocs(q1);
+                        if (!snap1.empty) {
+                            matchingReq = { id: snap1.docs[0].id, ...snap1.docs[0].data() } as Request;
+                        }
+                    }
+                }
+
+                // If this request moved inventory in or out, automatically reverse the impact!
+                if (matchingReq) {
+                    const reversal = await revertRequestInventoryImpact(matchingReq, 'DELETE', {
+                        inventoryCatalog: inventory,
+                        businessId: loggedInUser?.businessId || matchingReq.businessId
+                    });
+                    if (reversal.adjustments.length > 0) {
+                        setInventoryState(prev => prev.map(inv => {
+                            const adj = reversal.adjustments.find(a => a.inventoryId === inv.id || a.itemName.toLowerCase() === (inv.name || '').toLowerCase());
+                            return adj ? { ...inv, quantity: adj.newQty } : inv;
+                        }));
+                    }
+                }
+
                 await archiveAndSoftDelete({
                     collectionName: 'requests',
                     id: targetId,
                     docData: matchingReq,
                     user: loggedInUser,
-                    businessId: loggedInUser?.businessId
+                    businessId: loggedInUser?.businessId || matchingReq?.businessId
                 });
             } catch (error) {
                 console.error("Error archiving and deleting request from Firestore by doc ID:", error);
             }
-            // Fallback: delete any requests that match either id or purchaseOrderNumber
+            // Fallback: delete any secondary requests that match either id or purchaseOrderNumber
             try {
                 const q1 = query(collection(db, 'requests'), where('purchaseOrderNumber', '==', idOrPo));
                 const snap1 = await getDocs(q1);
                 snap1.forEach(async (d) => {
-                    await archiveAndSoftDelete({
-                        collectionName: 'requests',
-                        id: d.id,
-                        docData: d.data(),
-                        user: loggedInUser,
-                        businessId: loggedInUser?.businessId
-                    });
+                    if (d.id !== targetId) {
+                        const dData = d.data() as Request;
+                        const rev = await revertRequestInventoryImpact(dData, 'DELETE', {
+                            inventoryCatalog: inventory,
+                            businessId: loggedInUser?.businessId || dData.businessId
+                        });
+                        if (rev.adjustments.length > 0) {
+                            setInventoryState(prev => prev.map(inv => {
+                                const adj = rev.adjustments.find(a => a.inventoryId === inv.id || a.itemName.toLowerCase() === (inv.name || '').toLowerCase());
+                                return adj ? { ...inv, quantity: adj.newQty } : inv;
+                            }));
+                        }
+                        await archiveAndSoftDelete({
+                            collectionName: 'requests',
+                            id: d.id,
+                            docData: dData,
+                            user: loggedInUser,
+                            businessId: loggedInUser?.businessId || dData.businessId
+                        });
+                    }
                 });
             } catch (e) {
                 // Ignore query error if not indexed or offline
