@@ -7,9 +7,10 @@ import {
   query, 
   where, 
   updateDoc, 
-  setDoc 
+  setDoc,
+  deleteDoc
 } from "firebase/firestore";
-import type { Request, InventoryItem } from "@/lib/types";
+import type { Request, InventoryItem, RequestItem } from "@/lib/types";
 
 export interface InventoryAdjustmentRecord {
   inventoryId: string;
@@ -75,13 +76,38 @@ export async function revertRequestInventoryImpact(
 
   const wasStockedIn = Boolean(request.isMovedToInventory);
 
-  // If request had not actually moved inventory (e.g. pending/draft), nothing to revert
+  // If request had not actually moved inventory (e.g. pending/draft), nothing to revert physically.
+  // HOWEVER, if a pending "FOR_STOCK" or "FROM_STOCK" request is being deleted, any unstocked 0-quantity
+  // placeholder items created for it in the Out of Stock table should be safely cleaned up!
   if (!wasIssued && !wasStockedIn) {
+    if ((isForStock || isFromStock) && action === "DELETE") {
+      for (const item of items) {
+        let targetId = item.inventoryItemId;
+        if (!targetId && item.name) {
+          const match = catalog.find((c) => (c.name || "").trim().toLowerCase() === (item.name || "").trim().toLowerCase());
+          if (match?.id) targetId = match.id;
+        }
+        if (targetId) {
+          try {
+            const snap = await getDoc(doc(db, "inventory", targetId));
+            if (snap.exists() && Number(snap.data().quantity) <= 0) {
+              await deleteDoc(doc(db, "inventory", targetId));
+              adjustments.push({
+                inventoryId: targetId,
+                itemName: item.name || snap.data().name || "Item",
+                deltaQty: 0,
+                newQty: 0,
+              });
+            }
+          } catch (_) {}
+        }
+      }
+    }
     return {
       success: true,
-      affected: false,
-      reason: "Request had not altered physical inventory stock",
-      adjustments: [],
+      affected: adjustments.length > 0,
+      reason: adjustments.length > 0 ? "Cleaned up unstocked 0-quantity placeholders from Out of Stock table" : "Request had not altered physical inventory stock",
+      adjustments,
     };
   }
 
@@ -234,4 +260,211 @@ export async function revertRequestInventoryImpact(
       adjustments,
     };
   }
+}
+
+export interface SyncRequestItemsOptions {
+  originalReq?: Partial<Request> | null;
+  updatedItems: RequestItem[];
+  requestAssociation?: string;
+  businessId: string;
+  inventoryCatalog?: InventoryItem[];
+  defaultCategoryId?: string;
+}
+
+/**
+ * Synchronizes request items with the Inventory / Out of Stock table when a "For Stock" or "From Stock" request is edited or saved.
+ * 
+ * 1. If an item was removed from the request on edit:
+ *    - If that item exists in inventory with quantity <= 0 (unstocked placeholder or deficit), it is automatically deleted from inventory, removing it from the Out of Stock table!
+ * 2. If a new item was added on edit:
+ *    - If it does not exist in inventory, an unstocked (0 quantity) placeholder is created so it is tracked in the Out of Stock table, and its ID is linked.
+ * 3. If an item was renamed or price modified:
+ *    - If the linked item has quantity <= 0, its name and price in inventory are updated to keep both in sync.
+ */
+export async function syncRequestItemsWithInventory(
+  options: SyncRequestItemsOptions
+): Promise<{
+  updatedItems: RequestItem[];
+  removedInventoryIds: string[];
+  createdInventoryIds: string[];
+}> {
+  const { originalReq, requestAssociation, businessId, defaultCategoryId } = options;
+  const newItems: RequestItem[] = options.updatedItems.map((it) => ({ ...it }));
+  const removedInventoryIds: string[] = [];
+  const createdInventoryIds: string[] = [];
+
+  const isForStock =
+    requestAssociation === "FOR_STOCK" ||
+    originalReq?.requestAssociation === "FOR_STOCK" ||
+    Boolean(originalReq?.isPurchaseForStock);
+
+  const isFromStock =
+    requestAssociation === "FROM_STOCK" ||
+    originalReq?.requestAssociation === "FROM_STOCK" ||
+    Boolean(originalReq?.isStockRequisition) ||
+    originalReq?.jobOrderId === "From Stock";
+
+  // Only run synchronization for store-related requests
+  if (!isForStock && !isFromStock) {
+    return { updatedItems: newItems, removedInventoryIds, createdInventoryIds };
+  }
+
+  const oldItems = originalReq?.items || [];
+  const catalog = options.inventoryCatalog || [];
+
+  // 1. Detect Removed Items: Present in oldItems but NOT in newItems
+  for (const oldItem of oldItems) {
+    const cleanOldName = (oldItem.name || "").trim().toLowerCase();
+    const stillPresent = newItems.some((n) => {
+      if (oldItem.inventoryItemId && n.inventoryItemId === oldItem.inventoryItemId) return true;
+      const cleanNewName = (n.name || "").trim().toLowerCase();
+      return Boolean(cleanNewName && cleanNewName === cleanOldName);
+    });
+
+    if (!stillPresent) {
+      let targetInvId = oldItem.inventoryItemId || null;
+      let existingInvData: any = null;
+
+      if (targetInvId) {
+        try {
+          const snap = await getDoc(doc(db, "inventory", targetInvId));
+          if (snap.exists()) {
+            existingInvData = snap.data();
+          } else {
+            targetInvId = null;
+          }
+        } catch (_) {
+          targetInvId = null;
+        }
+      }
+
+      if (!existingInvData && cleanOldName) {
+        const catMatch = catalog.find((c) => (c.name || "").trim().toLowerCase() === cleanOldName);
+        if (catMatch?.id) {
+          targetInvId = catMatch.id;
+          try {
+            const snap = await getDoc(doc(db, "inventory", targetInvId));
+            if (snap.exists()) existingInvData = snap.data();
+          } catch (_) {}
+        }
+      }
+
+      if (!existingInvData && cleanOldName && businessId) {
+        try {
+          const q = query(
+            collection(db, "inventory"),
+            where("businessId", "==", businessId),
+            where("name", "==", (oldItem.name || "").trim())
+          );
+          const qSnap = await getDocs(q);
+          if (!qSnap.empty) {
+            targetInvId = qSnap.docs[0].id;
+            existingInvData = qSnap.docs[0].data();
+          }
+        } catch (_) {}
+      }
+
+      // If the item exists and its stock is <= 0 (unstocked placeholder or deficit), delete it from inventory!
+      if (targetInvId && existingInvData && Number(existingInvData.quantity) <= 0) {
+        try {
+          await deleteDoc(doc(db, "inventory", targetInvId));
+          removedInventoryIds.push(targetInvId);
+        } catch (err) {
+          console.error(`Failed to delete removed 0-stock inventory item (${targetInvId}):`, err);
+        }
+      }
+    }
+  }
+
+  // 2. Detect New Items or Modified Items in newItems
+  for (let i = 0; i < newItems.length; i++) {
+    const item = newItems[i];
+    const cleanName = (item.name || "").trim();
+    if (!cleanName) continue;
+
+    let targetInvId = item.inventoryItemId || null;
+    let existingInvData: any = null;
+
+    if (targetInvId) {
+      try {
+        const snap = await getDoc(doc(db, "inventory", targetInvId));
+        if (snap.exists()) {
+          existingInvData = snap.data();
+        } else {
+          targetInvId = null;
+        }
+      } catch (_) {
+        targetInvId = null;
+      }
+    }
+
+    if (!targetInvId && cleanName) {
+      const catMatch = catalog.find((c) => (c.name || "").trim().toLowerCase() === cleanName.toLowerCase());
+      if (catMatch?.id) {
+        targetInvId = catMatch.id;
+        try {
+          const snap = await getDoc(doc(db, "inventory", targetInvId));
+          if (snap.exists()) {
+            existingInvData = snap.data();
+            newItems[i] = { ...item, inventoryItemId: targetInvId };
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!targetInvId && cleanName && businessId) {
+      try {
+        const q = query(
+          collection(db, "inventory"),
+          where("businessId", "==", businessId),
+          where("name", "==", cleanName)
+        );
+        const qSnap = await getDocs(q);
+        if (!qSnap.empty) {
+          targetInvId = qSnap.docs[0].id;
+          existingInvData = qSnap.docs[0].data();
+          newItems[i] = { ...item, inventoryItemId: targetInvId };
+        }
+      } catch (_) {}
+    }
+
+    // If item does not exist in inventory, create 0-stock placeholder
+    if (!targetInvId && businessId) {
+      try {
+        const newRef = doc(collection(db, "inventory"));
+        const initialQty = 0;
+        await setDoc(newRef, {
+          id: newRef.id,
+          name: cleanName,
+          quantity: initialQty,
+          price: item.price || 0,
+          inventoryCategoryId: defaultCategoryId || "uncategorized",
+          businessId,
+          createdAt: new Date().toISOString(),
+          isNonCurrentAsset: false,
+          imageUrl: null,
+          invoicePath: null,
+          lastStockAdjustmentReason: `Auto-registered awaiting intake for Request #${originalReq?.purchaseOrderNumber || originalReq?.id || "PO"}`,
+        });
+        targetInvId = newRef.id;
+        newItems[i] = { ...item, inventoryItemId: targetInvId };
+        createdInventoryIds.push(targetInvId);
+      } catch (err) {
+        console.error("Failed to auto-create inventory placeholder for item:", err);
+      }
+    } else if (targetInvId && existingInvData && Number(existingInvData.quantity) <= 0) {
+      // 3. Detect Renamed or Price Changed item (where stock is <= 0)
+      if (existingInvData.name !== cleanName || (item.price !== undefined && existingInvData.price !== item.price)) {
+        try {
+          await updateDoc(doc(db, "inventory", targetInvId), {
+            name: cleanName,
+            price: item.price !== undefined ? item.price : existingInvData.price,
+            lastStockAdjustmentAt: new Date().toISOString(),
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  return { updatedItems: newItems, removedInventoryIds, createdInventoryIds };
 }

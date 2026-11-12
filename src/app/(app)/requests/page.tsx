@@ -29,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
+import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, RotateCcw, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, ClipboardList, Sparkles, FileSignature } from "lucide-react";
@@ -765,6 +766,26 @@ export default function RequestsPage() {
       requisitionData.receiptNote = null as any;
       requisitionData.isPurchased = false;
       requisitionData.deskOrigin = "REGISTRY_IMPORT";
+    }
+
+    // Synchronize request items with Out of Stock inventory table for Store requests
+    if ((isForStock || isFromStock) && loggedInUser?.businessId) {
+      try {
+        const syncResult = await syncRequestItemsWithInventory({
+          originalReq: originalReq,
+          updatedItems: finalItems,
+          requestAssociation: requisitionData.requestAssociation,
+          businessId: loggedInUser.businessId,
+          inventoryCatalog: inventory,
+          defaultCategoryId: inventoryCategories[0]?.id || "uncategorized",
+        });
+        requisitionData.items = syncResult.updatedItems;
+        if (syncResult.removedInventoryIds.length > 0) {
+          setInventory(prev => prev.filter(inv => !syncResult.removedInventoryIds.includes(inv.id)));
+        }
+      } catch (syncErr) {
+        console.warn("Could not sync items with inventory:", syncErr);
+      }
     }
 
     // Filter out any undefined fields so Firestore never rejects the document

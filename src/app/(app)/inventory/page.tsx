@@ -28,6 +28,7 @@ import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inv
 import { FileManagerPickerModal, SelectedFileReference } from "@/components/file-manager-picker-modal";
 import { AddMultipleInventoryItemsDialog } from "@/components/add-multiple-inventory-items-dialog";
 import { StockInAndIssueDialog } from "@/components/stock-in-and-issue-dialog";
+import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import { MonthlyStockUsageAuditModal } from "@/components/monthly-stock-usage-audit-modal";
 import { downloadInventoryTemplate, exportInventoryToCSV } from "@/components/inventory-import-modal";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
@@ -2216,37 +2217,19 @@ export default function InventoryPage() {
       }
       finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
 
-      if (isForStock && !reqIsDirectAmount && loggedInUser?.businessId) {
-        const uncategorizedCat = inventoryCategories.find(c => c.name.toLowerCase() === 'uncategorized' || c.id === 'uncategorized');
-        const targetCatId = uncategorizedCat?.id || 'uncategorized';
-        for (let i = 0; i < finalItems.length; i++) {
-          const it = finalItems[i];
-          if (!it.inventoryItemId) {
-            const normName = (it.name || "").trim().toLowerCase();
-            const matched = inventory.find(
-              inv => (inv.name || "").trim().toLowerCase() === normName && !inv.isNonCurrentAsset
-            );
-            if (matched) {
-              finalItems[i] = { ...it, inventoryItemId: matched.id };
-            } else if (normName) {
-              try {
-                const newInvRef = await addDoc(collection(db, "inventory"), {
-                  name: it.name.trim(),
-                  quantity: 0,
-                  price: it.price || 0,
-                  inventoryCategoryId: targetCatId,
-                  businessId: loggedInUser.businessId,
-                  createdAt: new Date().toISOString(),
-                  isNonCurrentAsset: false,
-                  imageUrl: null,
-                  invoicePath: null,
-                });
-                finalItems[i] = { ...it, inventoryItemId: newInvRef.id };
-              } catch (err) {
-                console.error("Error auto-registering item into inventory:", err);
-              }
-            }
-          }
+      if ((isForStock || isFromStock) && !reqIsDirectAmount && loggedInUser?.businessId) {
+        try {
+          const syncResult = await syncRequestItemsWithInventory({
+            originalReq: editingRequisitionId ? requests.find(r => r.id === editingRequisitionId) : null,
+            updatedItems: finalItems,
+            requestAssociation: requisitionFormData.requestAssociation,
+            businessId: loggedInUser.businessId,
+            inventoryCatalog: inventory,
+            defaultCategoryId: inventoryCategories[0]?.id || "uncategorized",
+          });
+          finalItems = syncResult.updatedItems;
+        } catch (syncErr) {
+          console.warn("Could not sync items with inventory:", syncErr);
         }
       }
     }
@@ -4515,7 +4498,20 @@ export default function InventoryPage() {
                 <div className="py-4 space-y-4 pr-6">
                     {movingItems.map(item => (
                         <div key={item.id} className="space-y-4 p-4 border rounded-lg">
-                            <h4 className="font-semibold">{item.name}</h4>
+                            <div className="flex items-center justify-between">
+                                <h4 className="font-semibold">{item.name}</h4>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 text-xs text-destructive hover:bg-destructive/10 px-2 gap-1"
+                                    onClick={() => setMovingItems(prev => prev.filter(m => m.id !== item.id))}
+                                    title="Exclude item (Not received on ground)"
+                                >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Not Received</span>
+                                </Button>
+                            </div>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div className="space-y-2">
                                     <Label htmlFor={`move-qty-${item.id}`}>Quantity</Label>

@@ -26,6 +26,7 @@ import {
   getClientDeliveryWaybills,
   ClientPurchaseOrderEntry,
 } from "@/lib/types";
+import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn, sanitizeFirestoreData } from "@/lib/utils";
@@ -2748,6 +2749,27 @@ export function AccountantWorkflowDesk() {
         requestData.expenseCategoryId = expenseCategoryId;
         if (categoryName) {
           requestData.expenseCategoryName = categoryName;
+        }
+      }
+
+      // Synchronize request items with Out of Stock inventory table for Store requests
+      if ((isForStock || isFromStock) && loggedInUser?.businessId) {
+        try {
+          const originalReq = editingExpenseId ? requests.find((r) => r.id === editingExpenseId) : null;
+          const syncResult = await syncRequestItemsWithInventory({
+            originalReq: originalReq,
+            updatedItems: formattedItems,
+            requestAssociation: requestData.requestAssociation,
+            businessId: loggedInUser.businessId,
+            inventoryCatalog: inventory,
+            defaultCategoryId: inventoryCategories[0]?.id || "uncategorized",
+          });
+          requestData.items = syncResult.updatedItems;
+          if (syncResult.removedInventoryIds.length > 0) {
+            setInventory((prev) => prev.filter((inv) => !syncResult.removedInventoryIds.includes(inv.id)));
+          }
+        } catch (syncErr) {
+          console.warn("Could not sync items with inventory:", syncErr);
         }
       }
 

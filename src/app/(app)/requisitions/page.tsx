@@ -70,6 +70,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
+import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
@@ -796,6 +797,26 @@ export default function RequisitionsPage() {
       requisitionData.receiptNote = null as any;
       requisitionData.isPurchased = false;
       requisitionData.deskOrigin = "REGISTRY_IMPORT";
+    }
+
+    // Synchronize request items with Out of Stock inventory table for Store requests
+    if ((isForStock || isFromStock) && loggedInUser?.businessId) {
+      try {
+        const syncResult = await syncRequestItemsWithInventory({
+          originalReq: originalReq,
+          updatedItems: finalItems,
+          requestAssociation: requisitionData.requestAssociation,
+          businessId: loggedInUser.businessId,
+          inventoryCatalog: inventory,
+          defaultCategoryId: inventoryCategories[0]?.id || "uncategorized",
+        });
+        requisitionData.items = syncResult.updatedItems;
+        if (syncResult.removedInventoryIds.length > 0) {
+          setInventory(prev => prev.filter(inv => !syncResult.removedInventoryIds.includes(inv.id)));
+        }
+      } catch (syncErr) {
+        console.warn("Could not sync items with inventory:", syncErr);
+      }
     }
 
     // Filter out any undefined fields so Firestore never rejects the document

@@ -648,6 +648,41 @@ export default function StockInAndStockOutPage() {
         stockedInById: loggedInUser?.id || "",
         stockedInByName: loggedInUser?.name || "Storekeeper",
       };
+
+      // Detect any items that were on the original request but excluded during intake (discrepancy)
+      const originalItems = selectedStockInReq.items || [];
+      const movingItemIds = new Set(stockInMovingItems.map((m) => m.id));
+      const excludedItems = originalItems.filter((it) => !movingItemIds.has(it.id));
+      if (excludedItems.length > 0) {
+        // Clean up unstocked placeholders from inventory
+        for (const exc of excludedItems) {
+          let targetInvId = exc.inventoryItemId;
+          if (!targetInvId && exc.name) {
+            const match = inventory.find((i) => (i.name || "").trim().toLowerCase() === (exc.name || "").trim().toLowerCase());
+            if (match) targetInvId = match.id;
+          }
+          if (targetInvId) {
+            try {
+              const snap = await getDoc(doc(db, "inventory", targetInvId));
+              if (snap.exists() && Number(snap.data().quantity) <= 0) {
+                await deleteDoc(doc(db, "inventory", targetInvId));
+              }
+            } catch (_) {}
+          }
+        }
+
+        const discrepancyNote = `\n[Stock In Discrepancy ${new Date().toLocaleDateString()}]: Excluded from inventory intake (not received on ground): ${excludedItems.map((e) => `${e.name} (Qty: ${e.quantity})`).join(", ")}.`;
+        reqUpdate.description = ((selectedStockInReq.description || "") + discrepancyNote).trim();
+        reqUpdate.items = stockInMovingItems.map((m) => ({
+          id: m.id,
+          name: m.name,
+          quantity: m.quantity,
+          price: m.price,
+          inventoryItemId: m.inventoryItemId,
+        }));
+        reqUpdate.totalCost = stockInMovingItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+      }
+
       if (finalUploadedInvoicePath) {
         reqUpdate.invoicePath = finalUploadedInvoicePath;
         const currentDocs = selectedStockInReq.requestDocuments || [];
@@ -843,9 +878,28 @@ export default function StockInAndStockOutPage() {
           note: `Physical Store Release: Requested by ${requester?.name || "Staff"}, Authorized by ${authorizer?.name || "Manager"}, Received by ${recipient?.name || "Staff"}. Released from store by ${loggedInUser.name}.`,
         };
 
+        const unissuedItems = updatedItems.filter((it) => (it.utilizedQuantity || 0) <= 0);
+        let finalDescription = currentRequest.description || selectedRequest.description || "";
+        if (unissuedItems.length > 0) {
+          const discrepancyNote = `\n[Store Issuance Discrepancy ${new Date().toLocaleDateString()}]: Item(s) unavailable in store and not issued: ${unissuedItems.map((u) => `${u.name} (Qty: ${u.quantity})`).join(", ")}.`;
+          finalDescription = (finalDescription + discrepancyNote).trim();
+        }
+
+        // Clean up unissued items from inventory if they have 0 or negative stock
+        for (const unissued of unissuedItems) {
+          const invInfo = inventoryRefs[unissued.id];
+          if (invInfo && invInfo.ref && invInfo.doc) {
+            const currentQty = invInfo.doc.data()?.quantity || 0;
+            if (currentQty <= 0) {
+              transaction.delete(invInfo.ref);
+            }
+          }
+        }
+
         // Update Request (Sanitize payload to strip any undefined values that Firestore rejects)
         const updatePayload = sanitizeFirestoreData({
           items: updatedItems,
+          description: finalDescription,
           status: "Completed",
           approvedById: authorizer?.id || authorizerId || null,
           receivedById: issueRecipientId || null,
@@ -2279,10 +2333,23 @@ export default function StockInAndStockOutPage() {
                     <div key={item.id} className="p-3.5 border rounded-lg bg-card space-y-3 shadow-xs">
                       <div className="flex items-center justify-between">
                         <h4 className="font-semibold text-sm">{item.name}</h4>
-                        <span className="text-xs text-muted-foreground font-mono">
-                          Subtotal: {currency}
-                          {(item.price * item.quantity).toFixed(2)}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground font-mono">
+                            Subtotal: {currency}
+                            {(item.price * item.quantity).toFixed(2)}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 text-xs text-destructive hover:bg-destructive/10 px-2 gap-1"
+                            onClick={() => setStockInMovingItems((prev) => prev.filter((it) => it.id !== item.id))}
+                            title="Exclude from intake (Item not received on ground)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Not Received</span>
+                          </Button>
+                        </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="space-y-1">
@@ -2441,18 +2508,22 @@ export default function StockInAndStockOutPage() {
                         <TableHead>Item Name</TableHead>
                         <TableHead className="text-center">Current Store Stock</TableHead>
                         <TableHead className="text-center">Requested</TableHead>
-                        <TableHead className="text-right w-32">Issue Qty</TableHead>
+                        <TableHead className="text-right w-28">Issue Qty</TableHead>
+                        <TableHead className="text-center w-24">Action</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {(selectedRequest.items || []).map((item) => {
                         const inv = inventory.find((i) => i.id === item.inventoryItemId);
                         const currentStock = inv?.quantity ?? 0;
-                        const isDeficitRisk = currentStock < (issueQuantities[item.id] || item.quantity);
+                        const currentIssueQty = issueQuantities[item.id] !== undefined ? issueQuantities[item.id] : (item.quantity || 1);
+                        const isSkipped = currentIssueQty === 0;
                         return (
-                          <TableRow key={item.id}>
+                          <TableRow key={item.id} className={isSkipped ? "opacity-60 bg-muted/20" : ""}>
                             <TableCell className="font-medium text-xs">
-                              {item.name}
+                              <span className={isSkipped ? "line-through text-muted-foreground" : ""}>
+                                {item.name}
+                              </span>
                             </TableCell>
                             <TableCell className="text-center text-xs">
                               <Badge
@@ -2469,7 +2540,7 @@ export default function StockInAndStockOutPage() {
                               <Input
                                 type="number"
                                 className="h-8 text-right font-mono text-xs w-24 ml-auto"
-                                value={issueQuantities[item.id] || 0}
+                                value={currentIssueQty}
                                 onChange={(e) =>
                                   setIssueQuantities((p) => ({
                                     ...p,
@@ -2477,6 +2548,37 @@ export default function StockInAndStockOutPage() {
                                   }))
                                 }
                               />
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className={`h-7 px-2 text-xs gap-1 ${
+                                  isSkipped
+                                    ? "bg-destructive/10 text-destructive font-semibold"
+                                    : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                }`}
+                                onClick={() => {
+                                  setIssueQuantities((p) => ({
+                                    ...p,
+                                    [item.id]: isSkipped ? (item.quantity || 1) : 0,
+                                  }));
+                                }}
+                                title={isSkipped ? "Re-include item for issuance" : "Do not issue (Item unavailable/out of stock)"}
+                              >
+                                {isSkipped ? (
+                                  <>
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span className="text-[10px]">Skipped</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Trash2 className="h-3 w-3" />
+                                    <span className="text-[10px]">Skip</span>
+                                  </>
+                                )}
+                              </Button>
                             </TableCell>
                           </TableRow>
                         );

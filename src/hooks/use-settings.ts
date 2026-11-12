@@ -1246,7 +1246,43 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             }
         }
         
-        batch.update(doc(db, "requests", requisition.id), { isMovedToInventory: true });
+        // Check for any items from requisition.items that were NOT included in movingItems (discrepancy: not received on ground)
+        const movingItemIds = new Set(movingItems.map(m => m.id));
+        const excludedItems = (requisition.items || []).filter(it => !movingItemIds.has(it.id));
+        
+        if (excludedItems.length > 0) {
+            for (const exc of excludedItems) {
+                const cleanExcName = (exc.name || "").trim().toLowerCase();
+                const existingItem = inventory.find(
+                    (invItem) =>
+                        (exc.inventoryItemId && invItem.id === exc.inventoryItemId) ||
+                        (cleanExcName && (invItem.name || "").trim().toLowerCase() === cleanExcName)
+                );
+                // If item has quantity <= 0 (placeholder waiting for intake), remove it so it vanishes from Out of Stock table!
+                if (existingItem && Number(existingItem.quantity) <= 0) {
+                    batch.delete(doc(db, "inventory", existingItem.id));
+                }
+            }
+
+            const discrepancyNote = `\n[Stock In Discrepancy ${new Date().toLocaleDateString()}]: Excluded from inventory intake (not received on ground): ${excludedItems.map(e => `${e.name} (Qty: ${e.quantity})`).join(", ")}.`;
+            const cleanMovingItems: RequestItem[] = movingItems.map(m => ({
+                id: m.id,
+                name: m.name,
+                quantity: m.quantity,
+                price: m.price,
+                inventoryItemId: m.inventoryItemId,
+            }));
+            const updatedTotalCost = cleanMovingItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+            
+            batch.update(doc(db, "requests", requisition.id), { 
+                isMovedToInventory: true,
+                items: cleanMovingItems,
+                totalCost: updatedTotalCost,
+                description: ((requisition.description || "") + discrepancyNote).trim()
+            });
+        } else {
+            batch.update(doc(db, "requests", requisition.id), { isMovedToInventory: true });
+        }
     
         try {
             await batch.commit();
