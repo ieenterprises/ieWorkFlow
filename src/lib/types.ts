@@ -133,6 +133,8 @@ export type Business = {
     themeColors?: string[]; // Array of 4 hex colors: Business Name, Table Header BG, Quote Total BG, Invoice Total BG
     registrationNumber?: string | null; // e.g. RC-38989
     taxIdentificationNumber?: string | null; // e.g. TIN-119398843894
+    apiKey?: string | null; // Single API Key for REST API and MCP/CLI
+    apiKeyCreatedAt?: string;
 }
 
 export type SubscriptionRequest = {

@@ -12,6 +12,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "cli": "node scripts/ieworkflow-tool.mjs",
+    "mcp": "node scripts/ieworkflow-tool.mjs --mcp",
     "postinstall": "patch-package"
   },
   "dependencies": {

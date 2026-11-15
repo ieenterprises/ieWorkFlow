@@ -32,12 +32,14 @@ import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/lib/permissions";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { SUPPORTED_CURRENCIES, DEFAULT_EXCHANGE_RATES, getCurrencySymbol, getCurrencyCode, fetchLiveExchangeRates } from "@/lib/currency";
+import { ApiIntegrationsCard } from "@/components/api-integrations-card";
 
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
   { id: "taxes_currency", label: "Currency & Taxes", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
+  { id: "api_integrations", label: "API & AI Agent", icon: KeyRound },
   { id: "subscription", label: "Subscription", icon: ShoppingCart },
 ];
 
@@ -1270,6 +1272,10 @@ export default function SettingsPage() {
                         </Table>
                     </CardContent>
                 </Card>
+            )}
+
+            {activeSection === 'api_integrations' && (
+              <ApiIntegrationsCard businessId={businessProfile?.id || loggedInUser?.businessId || ""} />
             )}
 
             {activeSection === 'subscription' && (

@@ -77,6 +77,10 @@ export async function revertRequestInventoryImpact(
   const wasStockedIn = Boolean(request.isMovedToInventory);
 
   // If request had not actually moved inventory (e.g. pending/draft), nothing to revert physically.
+  const businessId = options?.businessId || request.businessId || "";
+  const catalog = options?.inventoryCatalog || [];
+  const adjustments: InventoryAdjustmentRecord[] = [];
+
   // HOWEVER, if a pending "FOR_STOCK" or "FROM_STOCK" request is being deleted, any unstocked 0-quantity
   // placeholder items created for it in the Out of Stock table should be safely cleaned up!
   if (!wasIssued && !wasStockedIn) {
@@ -110,10 +114,6 @@ export async function revertRequestInventoryImpact(
       adjustments,
     };
   }
-
-  const businessId = options?.businessId || request.businessId || "";
-  const catalog = options?.inventoryCatalog || [];
-  const adjustments: InventoryAdjustmentRecord[] = [];
 
   try {
     for (const item of items) {
