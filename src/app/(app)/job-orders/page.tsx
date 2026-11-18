@@ -283,6 +283,7 @@ export default function JobOrdersPage() {
     const [showCorrespondingBank, setShowCorrespondingBank] = useState(false);
     const [paymentTerms, setPaymentTerms] = useState('');
     const [hideInvoicePaymentStatus, setHideInvoicePaymentStatus] = useState<boolean>(true);
+    const [hideRentalTotal, setHideRentalTotal] = useState<boolean>(false);
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [printDiscountPercentage, setPrintDiscountPercentage] = useState<number | null>(null);
@@ -2569,6 +2570,7 @@ export default function JobOrdersPage() {
       setShowCorrespondingBank(false);
       setPaymentTerms('');
       setHideInvoicePaymentStatus(true);
+      setHideRentalTotal(selectedJobOrder.type === 'Rental' && type === 'Quote');
       
       // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
@@ -2813,6 +2815,7 @@ export default function JobOrdersPage() {
         setShowCorrespondingBank(Boolean(record.showCorrespondingBank));
         setPaymentTerms(record.paymentTerms || '');
         setHideInvoicePaymentStatus(record.hideInvoicePaymentStatus !== undefined && record.hideInvoicePaymentStatus !== null ? Boolean(record.hideInvoicePaymentStatus) : true);
+        setHideRentalTotal(record.hideRentalTotal !== undefined && record.hideRentalTotal !== null ? Boolean(record.hideRentalTotal) : Boolean((record.jobOrderSnapshot?.type === 'Rental' || selectedJobOrder.type === 'Rental') && record.type === 'Quote'));
 
         // Restore Header Style exactly as it was when captured
         if (record.headerStyle) {
@@ -3327,6 +3330,7 @@ export default function JobOrdersPage() {
             showCorrespondingBank: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showCorrespondingBank) : null,
             paymentTerms: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') && paymentTerms.trim().length > 0 ? paymentTerms.trim() : null,
             hideInvoicePaymentStatus: documentToPrint.type === 'Invoice' ? Boolean(hideInvoicePaymentStatus) : null,
+            hideRentalTotal: Boolean(hideRentalTotal),
             initiatorName: initiatorName || loggedInUser?.name || null,
             initiatorEmail: initiatorEmail || loggedInUser?.email || null,
             initiatorPortfolio: initiatorPortfolio || null,
@@ -8941,6 +8945,9 @@ export default function JobOrdersPage() {
                                     onPaymentTermsChange={setPaymentTerms}
                                     hideInvoicePaymentStatus={hideInvoicePaymentStatus}
                                     onHideInvoicePaymentStatusChange={setHideInvoicePaymentStatus}
+                                    isRental={documentToPrint.jobOrder.type === 'Rental'}
+                                    hideRentalTotal={hideRentalTotal}
+                                    onHideRentalTotalChange={setHideRentalTotal}
                                     onSaveToJobOrder={handleCompanionSaveToJobOrder}
                                     onSaveToHistory={() => saveGeneratedDocumentToHistory('PDF')}
                                     onDownloadPdf={handleGeneratePdf}
@@ -9502,6 +9509,23 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
+                            {/* Rate Schedule / Hide Total Toggle for Rental Orders / Quotes */}
+                            {(documentToPrint?.jobOrder?.type === 'Rental' || documentToPrint?.type === 'Quote') && (
+                                <div className="p-2.5 rounded-lg border bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/80 flex items-center justify-between flex-wrap gap-2">
+                                    <div className="flex items-center space-x-2">
+                                        <Checkbox
+                                            id="toggle-hide-rental-total"
+                                            checked={hideRentalTotal}
+                                            onCheckedChange={(checked) => setHideRentalTotal(Boolean(checked))}
+                                        />
+                                        <Label htmlFor="toggle-hide-rental-total" className="text-xs font-semibold cursor-pointer text-emerald-950 dark:text-emerald-200">
+                                            Rate Schedule Mode: Hide Lump-Sum Total & Amount in Words (Display TOTAL: TBD)
+                                        </Label>
+                                    </div>
+                                    <span className="text-[11px] text-muted-foreground italic">(Recommended for Rental Quotes with daily rates & conditional replacement charges)</span>
+                                </div>
+                            )}
+
                             {/* Header Design Selector (Option 1 vs Option 2) */}
                             {businessProfile?.headerBannerUrl && (
                                 <div className="p-2.5 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40 flex items-center justify-between flex-wrap gap-2">
@@ -9937,6 +9961,7 @@ export default function JobOrdersPage() {
                                             showCorrespondingBank={showCorrespondingBank}
                                             paymentTerms={paymentTerms}
                                             hideInvoicePaymentStatus={documentToPrint.type === 'Invoice' ? hideInvoicePaymentStatus : false}
+                                            hideRentalTotal={hideRentalTotal}
                                             initiatorName={initiatorName}
                                             initiatorEmail={initiatorEmail}
                                             initiatorPortfolio={initiatorPortfolio}

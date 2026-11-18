@@ -365,6 +365,7 @@ export function AccountantWorkflowDesk() {
   const [invoiceShowCorrespondingBank, setInvoiceShowCorrespondingBank] = useState(false);
   const [invoicePaymentTerms, setInvoicePaymentTerms] = useState('');
   const [invoiceHidePaymentStatus, setInvoiceHidePaymentStatus] = useState<boolean>(true);
+  const [invoiceHideRentalTotal, setInvoiceHideRentalTotal] = useState<boolean>(false);
   const [invoiceInitiatorName, setInvoiceInitiatorName] = useState<string>('');
   const [invoiceInitiatorEmail, setInvoiceInitiatorEmail] = useState<string>('');
   const [invoiceInitiatorPortfolio, setInvoiceInitiatorPortfolio] = useState<string>('');
@@ -3199,6 +3200,7 @@ export function AccountantWorkflowDesk() {
       showCorrespondingBank: Boolean(invoiceShowCorrespondingBank),
       paymentTerms: invoicePaymentTerms.trim().length > 0 ? invoicePaymentTerms.trim() : null,
       hideInvoicePaymentStatus: Boolean(invoiceHidePaymentStatus),
+      hideRentalTotal: Boolean(invoiceHideRentalTotal),
       initiatorName: invoiceInitiatorName || loggedInUser?.name || null,
       initiatorEmail: invoiceInitiatorEmail || loggedInUser?.email || null,
       initiatorPortfolio: invoiceInitiatorPortfolio || null,
@@ -9317,6 +9319,23 @@ export function AccountantWorkflowDesk() {
               <span className="text-[11px] text-muted-foreground italic">(Default for single invoice to client; uncheck for internal company copy)</span>
             </div>
 
+            {/* Rate Schedule / Hide Total Toggle for Rental Orders / Quotes */}
+            {(selectedJobOrder?.type === 'Rental') && (
+              <div className="p-2.5 rounded-lg border bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/80 flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="desk-toggle-hide-rental-total"
+                    checked={invoiceHideRentalTotal}
+                    onCheckedChange={(checked) => setInvoiceHideRentalTotal(Boolean(checked))}
+                  />
+                  <Label htmlFor="desk-toggle-hide-rental-total" className="text-xs font-semibold cursor-pointer text-emerald-950 dark:text-emerald-200">
+                    Rate Schedule Mode: Hide Lump-Sum Total & Amount in Words (Display TOTAL: TBD)
+                  </Label>
+                </div>
+                <span className="text-[11px] text-muted-foreground italic">(Recommended for Rental Quotes with daily rates & conditional replacement charges)</span>
+              </div>
+            )}
+
             {/* Document Signatories Configuration */}
             <div className="p-3 rounded-lg border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200/80 space-y-2.5">
               <div className="flex items-center gap-2">
@@ -9659,6 +9678,7 @@ export function AccountantWorkflowDesk() {
                     showCorrespondingBank={invoiceShowCorrespondingBank}
                     paymentTerms={invoicePaymentTerms}
                     hideInvoicePaymentStatus={invoiceHidePaymentStatus}
+                    hideRentalTotal={invoiceHideRentalTotal}
                     initiatorName={invoiceInitiatorName}
                     initiatorEmail={invoiceInitiatorEmail}
                     initiatorPortfolio={invoiceInitiatorPortfolio}

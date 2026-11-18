@@ -2365,6 +2365,7 @@ export default function WorkFlowPage() {
                                         generatedDate={documentToPrint.generatedDate}
                                         headerStyle={activeHistoryRecord?.headerStyle || undefined}
                                         hideInvoicePaymentStatus={activeHistoryRecord?.hideInvoicePaymentStatus !== undefined && activeHistoryRecord.hideInvoicePaymentStatus !== null ? Boolean(activeHistoryRecord.hideInvoicePaymentStatus) : true}
+                                        hideRentalTotal={Boolean(activeHistoryRecord?.hideRentalTotal)}
                                     />
                                 )}
                             </div>

@@ -48,6 +48,7 @@ type PrintableDocumentProps = {
   showCorrespondingBank?: boolean;
   paymentTerms?: string;
   hideInvoicePaymentStatus?: boolean;
+  hideRentalTotal?: boolean;
   initiatorName?: string;
   initiatorEmail?: string;
   initiatorPortfolio?: string;
@@ -55,7 +56,7 @@ type PrintableDocumentProps = {
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, signerName, signerSignatureUrl, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio, contactPerson }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, signerName, signerSignatureUrl, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, hideRentalTotal = false, initiatorName, initiatorEmail, initiatorPortfolio, contactPerson }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -513,7 +514,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                 </section>
 
-                {!effectiveHidePrices && (
+                {!effectiveHidePrices && !hideRentalTotal && (
                   <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                     <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Financial Summary</h3>
                     <div className="flex justify-end mt-1.5">
@@ -1110,7 +1111,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
           )}
 
-          {type !== 'Waybill' && !effectiveHidePrices && (
+          {type !== 'Waybill' && !effectiveHidePrices && !hideRentalTotal && (
             <div className="flex justify-end mt-2.5">
                 <div className="w-1/2 space-y-1.5 text-xs">
                     {isRental && (
@@ -1193,13 +1194,22 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
            )}
 
-           {type !== 'Waybill' && !effectiveHidePrices && (
+           {hideRentalTotal && type !== 'Waybill' && !effectiveHidePrices && (
+               <div className="flex justify-end mt-2.5 mb-1.5">
+                   <div className="inline-flex border border-black text-xs font-bold shadow-xs">
+                       <span className="px-4 py-1 border-r border-black text-black" style={{ backgroundColor: quoteTotalBg || '#22c55e' }}>TOTAL</span>
+                       <span className="px-6 py-1 bg-amber-400 text-black font-mono tracking-wider">TBD</span>
+                   </div>
+               </div>
+           )}
+
+           {type !== 'Waybill' && !effectiveHidePrices && !hideRentalTotal && (
                <div className="mt-1.5 text-xs italic">
                    <p><span className="font-bold not-italic">Amount in words:</span> {numberToWords(conv(finalGrandTotal), activeCurrency)}</p>
                </div>
            )}
 
-           {isConverted && type !== 'Waybill' && (
+           {isConverted && type !== 'Waybill' && !hideRentalTotal && (
                <div className="mt-1.5 text-[11px] text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-1.5">
                    <span className="font-semibold not-italic">Currency Exchange Note: </span>
                    Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Net Total: {getCurrencySymbol(origCurrency)}{formatNumber(finalGrandTotal)})

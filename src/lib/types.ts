@@ -385,6 +385,7 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     showCorrespondingBank?: boolean | null;
     paymentTerms?: string | null;
     hideInvoicePaymentStatus?: boolean | null;
+    hideRentalTotal?: boolean | null;
     initiatorName?: string | null;
     initiatorEmail?: string | null;
     initiatorPortfolio?: string | null;

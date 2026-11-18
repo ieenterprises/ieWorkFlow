@@ -33,7 +33,8 @@ import {
   Printer, 
   Save, 
   Receipt,
-  RotateCcw
+  RotateCcw,
+  Calculator
 } from 'lucide-react';
 
 export interface DocumentPreviewCompanionProps {
@@ -106,6 +107,9 @@ export interface DocumentPreviewCompanionProps {
   onPaymentTermsChange?: (terms: string) => void;
   hideInvoicePaymentStatus?: boolean;
   onHideInvoicePaymentStatusChange?: (val: boolean) => void;
+  isRental?: boolean;
+  hideRentalTotal?: boolean;
+  onHideRentalTotalChange?: (val: boolean) => void;
   
   // Job Order direct sync on completion
   onSaveToJobOrder?: () => Promise<void> | void;
@@ -127,6 +131,7 @@ type StepKey =
   | 'taxes'
   | 'bankAccounts'
   | 'clientCleanCopy'
+  | 'rentalTotalVisibility'
   | 'signatories'
   | 'items'
   | 'summary';
@@ -190,6 +195,9 @@ export function DocumentPreviewCompanion({
   onPaymentTermsChange,
   hideInvoicePaymentStatus = true,
   onHideInvoicePaymentStatusChange,
+  isRental = false,
+  hideRentalTotal = false,
+  onHideRentalTotalChange,
   onSaveToJobOrder,
   onSaveToHistory,
   onDownloadPdf,
@@ -290,7 +298,17 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 10. Signatories (all documents)
+    // 10. Rental Total & Words Visibility (Rental orders or Quotes)
+    if (((isRental || jobOrder.type === 'Rental') || documentType === 'Quote') && onHideRentalTotalChange) {
+      list.push({
+        key: 'rentalTotalVisibility',
+        title: (isRental || jobOrder.type === 'Rental') ? 'Rental Rate Schedule & Total' : 'Total & Words Visibility',
+        shortLabel: 'Total & Words',
+        icon: Calculator,
+      });
+    }
+
+    // 11. Signatories (all documents)
     list.push({
       key: 'signatories',
       title: 'Document Signatories',
@@ -298,7 +316,7 @@ export function DocumentPreviewCompanion({
       icon: FileSignature,
     });
 
-    // 11. Items Selection (if items exist)
+    // 12. Items Selection (if items exist)
     if (items.length > 0) {
       list.push({
         key: 'items',
@@ -308,7 +326,7 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 12. Final Summary Step
+    // 13. Final Summary Step
     list.push({
       key: 'summary',
       title: 'Review & Finalize',
@@ -317,7 +335,7 @@ export function DocumentPreviewCompanion({
     });
 
     return list;
-  }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices]);
+  }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices, isRental, jobOrder.type, onHideRentalTotalChange]);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
@@ -1250,7 +1268,72 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 10: SIGNATORIES */}
+        {/* STEP: RENTAL TOTAL & WORDS VISIBILITY */}
+        {currentStep.key === 'rentalTotalVisibility' && onHideRentalTotalChange && (
+          <div className="space-y-3">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Calculator className="h-4 w-4 text-emerald-600" />
+                <span>{(isRental || jobOrder.type === 'Rental') ? 'Rental Rate Schedule & Total Mode' : 'Total & Words Visibility'}</span>
+              </h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {(isRental || jobOrder.type === 'Rental')
+                  ? 'For equipment rentals with separate daily rates, replacement costs, and redress charges, choose whether to present a pure rate schedule (with TOTAL: TBD) or a standard calculated lump-sum total.'
+                  : 'Choose whether to hide the bottom lump-sum total section and amount in words.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-background border">
+              <button
+                type="button"
+                onClick={() => {
+                  onHideRentalTotalChange(true);
+                  handleNext();
+                }}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  hideRentalTotal
+                    ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                    : 'hover:bg-muted/50 border-muted'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs text-emerald-950 dark:text-emerald-200">
+                    Rate Schedule / TBD Mode (Recommended)
+                  </span>
+                  {hideRentalTotal && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Strips the lump-sum calculation box and "Amount in words". Displays <strong>TOTAL: TBD</strong> so client only sees applicable daily rates and charges.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onHideRentalTotalChange(false);
+                  handleNext();
+                }}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  !hideRentalTotal
+                    ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-500/20'
+                    : 'hover:bg-muted/50 border-muted'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs text-blue-950 dark:text-blue-200">
+                    Standard Calculated Total
+                  </span>
+                  {!hideRentalTotal && <CheckCircle2 className="h-4 w-4 text-blue-600" />}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Calculates and displays Gross Total, Taxes, Net Total, and full Amount in words.
+                </p>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 11: SIGNATORIES */}
         {currentStep.key === 'signatories' && (
           <div className="space-y-3">
             <div>
@@ -1515,7 +1598,7 @@ export function DocumentPreviewCompanion({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-background border text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 rounded-lg bg-background border text-xs">
               <div className="p-2 rounded bg-muted/20">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Ref No:</span>
                 <span className="font-mono font-bold truncate block">{customInvoiceNumber || `${documentType.toUpperCase()}-${jobOrder.jobOrderNumber}`}</span>
@@ -1529,8 +1612,14 @@ export function DocumentPreviewCompanion({
                 <span className="font-bold truncate block">{customContactPerson || 'None'}</span>
               </div>
               <div className="p-2 rounded bg-muted/20">
-                <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Items Included:</span>
+                <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Items:</span>
                 <span className="font-bold truncate block">{selectedItemIds.size} of {items.length}</span>
+              </div>
+              <div className="p-2 rounded bg-muted/20">
+                <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Total Mode:</span>
+                <span className="font-bold truncate block text-emerald-600 dark:text-emerald-400">
+                  {hideRentalTotal ? 'Hidden (TBD)' : 'Calculated'}
+                </span>
               </div>
             </div>
 
