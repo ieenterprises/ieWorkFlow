@@ -845,7 +845,15 @@ export default function JobOrdersPage() {
             not_started: baseList.filter(j => j.status === 'Not Started').length,
             in_progress: baseList.filter(j => j.status === 'In Progress').length,
             completed: baseList.filter(j => j.status === 'Completed' || j.status === 'Billed').length,
-            rented: baseList.filter(j => j.status === 'Rented Out' || (j.type === 'Rental' && (j.items || []).some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)) && !i.returned))).length,
+            rented: baseList.filter(j => {
+                if (j.type !== 'Rental' && j.status !== 'Rented Out') return false;
+                const items = j.items || [];
+                if (items.length === 0) return j.status === 'Rented Out';
+                const isFullyReturned = items.every(i => i.returned);
+                if (isFullyReturned) return false;
+                const hasBeenDispatched = j.status === 'Rented Out' || items.some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
+                return hasBeenDispatched && items.some(i => !i.returned);
+            }).length,
             returned: baseList.filter(j => j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).some(i => i.returned)).length,
             unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid').length,
             partially_paid: baseList.filter(j => j.paymentStatus === 'Partially Paid').length,
@@ -878,7 +886,15 @@ export default function JobOrdersPage() {
                 if (activeTab === 'not_started') return jo.status === 'Not Started';
                 if (activeTab === 'in_progress') return jo.status === 'In Progress';
                 if (activeTab === 'completed') return jo.status === 'Completed' || jo.status === 'Billed';
-                if (activeTab === 'rented') return jo.status === 'Rented Out' || (jo.type === 'Rental' && (jo.items || []).some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)) && !i.returned));
+                if (activeTab === 'rented') {
+                    if (jo.type !== 'Rental' && jo.status !== 'Rented Out') return false;
+                    const items = jo.items || [];
+                    if (items.length === 0) return jo.status === 'Rented Out';
+                    const isFullyReturned = items.every(i => i.returned);
+                    if (isFullyReturned) return false;
+                    const hasBeenDispatched = jo.status === 'Rented Out' || items.some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
+                    return hasBeenDispatched && items.some(i => !i.returned);
+                }
                 if (activeTab === 'returned') return jo.type === 'Rental' && (jo.items || []).length > 0 && (jo.items || []).some(i => i.returned);
                 if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid';
                 if (activeTab === 'partially_paid') return jo.paymentStatus === 'Partially Paid';
