@@ -166,7 +166,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     return <Badge variant={variant}>{label}</Badge>;
 };
 
-type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'unpaid' | 'paid';
+type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'unpaid' | 'partially_paid' | 'paid';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -845,7 +845,8 @@ export default function JobOrdersPage() {
             not_started: baseList.filter(j => j.status === 'Not Started').length,
             in_progress: baseList.filter(j => j.status === 'In Progress' || j.status === 'Rented Out').length,
             completed: baseList.filter(j => j.status === 'Completed' || j.status === 'Billed').length,
-            unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid' || j.paymentStatus === 'Partially Paid').length,
+            unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid').length,
+            partially_paid: baseList.filter(j => j.paymentStatus === 'Partially Paid').length,
             paid: baseList.filter(j => j.paymentStatus === 'Fully Paid').length,
         };
     }, [jobOrders, date, searchQuery]);
@@ -875,7 +876,8 @@ export default function JobOrdersPage() {
                 if (activeTab === 'not_started') return jo.status === 'Not Started';
                 if (activeTab === 'in_progress') return jo.status === 'In Progress' || jo.status === 'Rented Out';
                 if (activeTab === 'completed') return jo.status === 'Completed' || jo.status === 'Billed';
-                if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid' || jo.paymentStatus === 'Partially Paid';
+                if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid';
+                if (activeTab === 'partially_paid') return jo.paymentStatus === 'Partially Paid';
                 if (activeTab === 'paid') return jo.paymentStatus === 'Fully Paid';
                 return true;
             })
@@ -5997,36 +5999,6 @@ export default function JobOrdersPage() {
                                     className="pl-9"
                                 />
                             </div>
-                            <div className="w-full overflow-x-auto pb-1 scrollbar-none">
-                                <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as JobOrderTabFilter)} className="w-full">
-                                    <TabsList className="grid grid-flow-col auto-cols-max gap-1 p-1 h-auto bg-muted/60">
-                                        <TabsTrigger value="all" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>All</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold">{tabCounts.all}</Badge>
-                                        </TabsTrigger>
-                                        <TabsTrigger value="not_started" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>Not Started</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">{tabCounts.not_started}</Badge>
-                                        </TabsTrigger>
-                                        <TabsTrigger value="in_progress" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>In Progress</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{tabCounts.in_progress}</Badge>
-                                        </TabsTrigger>
-                                        <TabsTrigger value="completed" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>Completed</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">{tabCounts.completed}</Badge>
-                                        </TabsTrigger>
-                                        <TabsTrigger value="unpaid" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>Unpaid</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200">{tabCounts.unpaid}</Badge>
-                                        </TabsTrigger>
-                                        <TabsTrigger value="paid" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-                                            <span>Paid</span>
-                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200">{tabCounts.paid}</Badge>
-                                        </TabsTrigger>
-                                    </TabsList>
-                                </Tabs>
-                            </div>
                             <div className="flex items-center justify-between text-xs text-muted-foreground pt-0.5 px-1">
                                 <div className="flex items-center gap-2">
                                     <Checkbox
@@ -7337,23 +7309,59 @@ export default function JobOrdersPage() {
     );
 
     return (
-        <div className="space-y-8">
-            <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders.">
-                {jobOrdersNotificationCount > 0 && (
-                    <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Active and ongoing job orders">
-                        <Wrench className="h-3.5 w-3.5 text-blue-600" />
-                        <span>{jobOrdersNotificationCount} Active Jobs</span>
-                    </Badge>
-                )}
-            </PageHeader>
+        <div className="space-y-4">
+            <div className="space-y-3">
+                <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders.">
+                    {jobOrdersNotificationCount > 0 && (
+                        <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Active and ongoing job orders">
+                            <Wrench className="h-3.5 w-3.5 text-blue-600" />
+                            <span>{jobOrdersNotificationCount} Active Jobs</span>
+                        </Badge>
+                    )}
+                </PageHeader>
+                <div className="w-full overflow-x-auto pb-1 scrollbar-none">
+                    <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as JobOrderTabFilter)} className="w-full">
+                        <TabsList className="inline-flex h-9 items-center justify-start rounded-lg bg-muted/80 p-1 text-muted-foreground gap-1">
+                            <TabsTrigger value="all" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>All</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold">{tabCounts.all}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="not_started" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Not Started</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">{tabCounts.not_started}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="in_progress" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>In Progress</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{tabCounts.in_progress}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="completed" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Completed</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">{tabCounts.completed}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="unpaid" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Unpaid</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200">{tabCounts.unpaid}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="partially_paid" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Partially Paid</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-orange-100 text-orange-800 dark:bg-orange-900/60 dark:text-orange-200">{tabCounts.partially_paid}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="paid" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Paid</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200">{tabCounts.paid}</Badge>
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
+                </div>
+            </div>
             {isMobile ? (
-                <div className="w-full min-h-[calc(100vh-theme(spacing.32))] rounded-lg border bg-card">
+                <div className="w-full min-h-[calc(100vh-theme(spacing.40))] rounded-lg border bg-card">
                     {selectedJobOrder ? detailPaneContent : listPaneContent}
                 </div>
             ) : (
                 <ResizablePanelGroup
                     direction="horizontal"
-                    className="h-full max-h-[calc(100vh-theme(spacing.32))] w-full rounded-lg border"
+                    className="h-full max-h-[calc(100vh-theme(spacing.40))] w-full rounded-lg border"
                 >
                     <ResizablePanel defaultSize={30} minSize={25}>
                         {listPaneContent}
