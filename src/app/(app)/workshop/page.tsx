@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer } from "lucide-react";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -93,6 +93,22 @@ export default function WorkFlowPage() {
         return Boolean(workshopItems?.some(it => it.partNumber && it.partNumber.trim() !== ''));
     }, [workshopItems]);
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+    const [collapsedJobIds, setCollapsedJobIds] = useState<Set<string>>(new Set());
+    const toggleJobCollapse = (jobId: string) => {
+        setCollapsedJobIds(prev => {
+            const next = new Set(prev);
+            if (next.has(jobId)) next.delete(jobId);
+            else next.add(jobId);
+            return next;
+        });
+    };
+    const toggleCollapseAll = () => {
+        if (collapsedJobIds.size === jobOrderDetails.length) {
+            setCollapsedJobIds(new Set());
+        } else {
+            setCollapsedJobIds(new Set(jobOrderDetails.map(j => j.id)));
+        }
+    };
     const [newCustomerName, setNewCustomerName] = useState("");
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [isSubmittingJob, setIsSubmittingJob] = useState(false);
@@ -1528,16 +1544,42 @@ export default function WorkFlowPage() {
             </PageHeader>
 
             <div className="space-y-6">
+                {jobOrderDetails.length > 0 && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/40 p-3 rounded-lg border">
+                        <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+                            <span>Total In Progress: <strong className="text-foreground font-semibold">{jobOrderDetails.length}</strong></span>
+                            <span>•</span>
+                            <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) > 0) && !j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                            <span>•</span>
+                            <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                        </div>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={toggleCollapseAll}
+                            className="h-8 text-xs gap-1.5 self-start sm:self-auto"
+                        >
+                            <ChevronsUpDown className="h-3.5 w-3.5" />
+                            <span>{collapsedJobIds.size === jobOrderDetails.length ? "Expand All Jobs" : "Collapse All Jobs"}</span>
+                        </Button>
+                    </div>
+                )}
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
                         const allItemsIndividuallyCompleted = job.items.every(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity);
                         const hasCompletedItems = job.items.some(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) > 0);
+                        const allItemsDelivered = job.items.every(item => (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) >= item.quantity);
+                        const hasDeliveredItems = job.items.some(item => (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) > 0);
+                        const totalItemUnits = job.items.reduce((acc, i) => acc + (i.quantity || 1), 0);
+                        const completedItemUnits = job.items.reduce((acc, i) => acc + (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)), 0);
+                        const deliveredItemUnits = job.items.reduce((acc, i) => acc + (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)), 0);
+                        const isCollapsed = collapsedJobIds.has(job.id);
                         const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
 
                         return (
                             <Card key={job.id}>
-                                <CardHeader>
-                                    <div className="flex justify-between items-start">
+                                <CardHeader className={isCollapsed ? "pb-4" : "pb-6"}>
+                                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                                         <div>
                                             <div className="flex items-center gap-2 flex-wrap">
                                                 <CardTitle className="text-xl">
@@ -1557,6 +1599,37 @@ export default function WorkFlowPage() {
                                                         {(job.rentalDays && job.rentalDays > 0) ? `${job.rentalDays} ${job.rentalDays === 1 ? 'Day' : 'Days'}` : 'Open-Ended'}
                                                     </Badge>
                                                 )}
+
+                                                {/* Overall Completion Badge */}
+                                                {allItemsIndividuallyCompleted ? (
+                                                    <Badge className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs">
+                                                        <CheckCircle className="h-3 w-3" />
+                                                        <span>All Items Completed ({completedItemUnits}/{totalItemUnits})</span>
+                                                    </Badge>
+                                                ) : hasCompletedItems ? (
+                                                    <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                        <Clock className="h-3 w-3" />
+                                                        <span>Partially Completed ({completedItemUnits}/{totalItemUnits})</span>
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline" className="border-slate-300 text-slate-600 bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:bg-slate-900/40 font-normal text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                        <Clock className="h-3 w-3" />
+                                                        <span>In Production</span>
+                                                    </Badge>
+                                                )}
+
+                                                {/* Overall Delivery Badge */}
+                                                {allItemsDelivered ? (
+                                                    <Badge className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs">
+                                                        <Truck className="h-3 w-3" />
+                                                        <span>All Delivered ({deliveredItemUnits}/{totalItemUnits})</span>
+                                                    </Badge>
+                                                ) : hasDeliveredItems ? (
+                                                    <Badge variant="outline" className="border-sky-500 text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                        <Truck className="h-3 w-3" />
+                                                        <span>Partially Delivered ({deliveredItemUnits}/{totalItemUnits})</span>
+                                                    </Badge>
+                                                ) : null}
                                             </div>
                                             <CardDescription className="mt-1">
                                                 For {job.customerName}
@@ -1569,14 +1642,14 @@ export default function WorkFlowPage() {
                                                 </p>
                                             )}
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                             {job.type === 'Rental' && allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')} disabled={!canAdvanceStages}>
+                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')} disabled={!canAdvanceStages} className="bg-purple-600 hover:bg-purple-700 text-white font-semibold">
                                                     <Truck className="mr-2 h-4 w-4" /> Dispatch Rental
                                                 </Button>
                                             )}
                                             {job.type !== 'Rental' && allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleJobAction(job.id, 'Completed')} disabled={!canAdvanceStages}>
+                                                <Button onClick={() => handleJobAction(job.id, 'Completed')} disabled={!canAdvanceStages} className="bg-green-600 hover:bg-green-700 text-white font-semibold shadow-sm">
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
                                             )}
@@ -1589,9 +1662,36 @@ export default function WorkFlowPage() {
                                             <Button variant="outline" size="sm" onClick={() => handleOpenUploadDialog(job)}>
                                                 <UploadCloud className="mr-2 h-4 w-4" /> Upload Document
                                             </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => toggleJobCollapse(job.id)}
+                                                className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border"
+                                                title={isCollapsed ? "Expand Job Order" : "Collapse Job Order"}
+                                            >
+                                                <ChevronDown className={cn("h-4 w-4 transition-transform duration-200", isCollapsed ? "-rotate-90" : "rotate-0")} />
+                                                <span className="hidden sm:inline">{isCollapsed ? "Expand" : "Collapse"}</span>
+                                            </Button>
                                         </div>
                                     </div>
+
+                                    {/* Collapsed summary strip */}
+                                    {isCollapsed && (
+                                        <div className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground bg-muted/30 px-3 py-2 rounded-md">
+                                            <div className="flex items-center gap-3 flex-wrap">
+                                                <span><strong>{job.items.length}</strong> {job.items.length === 1 ? 'item' : 'items'}</span>
+                                                <span>•</span>
+                                                <span>Workshop: <strong className={allItemsIndividuallyCompleted ? "text-green-600 dark:text-green-400 font-semibold" : hasCompletedItems ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-foreground"}>{completedItemUnits} of {totalItemUnits} Completed</strong></span>
+                                                <span>•</span>
+                                                <span>Waybilled: <strong className={allItemsDelivered ? "text-blue-600 dark:text-blue-400 font-semibold" : hasDeliveredItems ? "text-sky-600 dark:text-sky-400 font-semibold" : "text-foreground"}>{deliveredItemUnits} of {totalItemUnits} Delivered</strong></span>
+                                            </div>
+                                            <button type="button" onClick={() => toggleJobCollapse(job.id)} className="text-xs text-primary font-medium hover:underline">
+                                                Expand to view items & production workflow ↓
+                                            </button>
+                                        </div>
+                                    )}
                                 </CardHeader>
+                                {!isCollapsed && (
                                 <CardContent>
                                     {lastMovement && (
                                         <div className="mb-6 p-3 border rounded-md bg-primary/5 text-sm flex items-center justify-between">
@@ -1665,13 +1765,41 @@ export default function WorkFlowPage() {
                                                                     <span>Waybilled: <strong className={deliveredQty >= item.quantity ? "text-blue-600 dark:text-blue-400 font-semibold" : "text-foreground"}>{deliveredQty} of {item.quantity} Delivered</strong></span>
                                                                 </div>
                                                             </div>
-                                                            <div>
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                {/* Item Workshop Completion Badge */}
                                                                 {completedQty >= item.quantity ? (
-                                                                    <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium"><CheckCircle className="mr-1.5 h-3.5 w-3.5" />Item Completed ({item.quantity}/{item.quantity})</Badge>
+                                                                    <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <CheckCircle className="h-3 w-3" />
+                                                                        <span>Completed{item.quantity > 1 ? ` (${item.quantity}/${item.quantity})` : ''}</span>
+                                                                    </Badge>
                                                                 ) : completedQty > 0 ? (
-                                                                    <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium">Partially Completed ({completedQty}/{item.quantity})</Badge>
+                                                                    <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <Clock className="h-3 w-3" />
+                                                                        <span>{completedQty} Completed • {item.quantity - completedQty} Pending</span>
+                                                                    </Badge>
                                                                 ) : (
-                                                                    <Badge variant="outline" className="text-muted-foreground">In Production (0/{item.quantity})</Badge>
+                                                                    <Badge variant="outline" className="border-slate-300 text-slate-600 bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:bg-slate-900/40 font-normal text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <Clock className="h-3 w-3" />
+                                                                        <span>{item.quantity} Pending</span>
+                                                                    </Badge>
+                                                                )}
+
+                                                                {/* Item Waybill Delivery Badge */}
+                                                                {deliveredQty >= item.quantity ? (
+                                                                    <Badge variant="default" className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <Truck className="h-3 w-3" />
+                                                                        <span>Delivered{item.quantity > 1 ? ` (${item.quantity}/${item.quantity})` : ''}</span>
+                                                                    </Badge>
+                                                                ) : deliveredQty > 0 ? (
+                                                                    <Badge variant="outline" className="border-sky-500 text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <Truck className="h-3 w-3" />
+                                                                        <span>{deliveredQty} Delivered • {item.quantity - deliveredQty} Pending</span>
+                                                                    </Badge>
+                                                                ) : (
+                                                                    <Badge variant="outline" className="border-slate-200 text-slate-500 bg-slate-50/60 dark:border-slate-800 dark:text-slate-400 dark:bg-slate-950/40 font-normal text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                        <Truck className="h-3 w-3" />
+                                                                        <span>{item.quantity} Undelivered</span>
+                                                                    </Badge>
                                                                 )}
                                                             </div>
                                                         </div>
@@ -1938,6 +2066,7 @@ export default function WorkFlowPage() {
                                     </div>
 
                                 </CardContent>
+                                )}
                             </Card>
                         )
                     })

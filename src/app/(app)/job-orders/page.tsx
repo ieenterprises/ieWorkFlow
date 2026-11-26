@@ -166,7 +166,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     return <Badge variant={variant}>{label}</Badge>;
 };
 
-type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'unpaid' | 'partially_paid' | 'paid';
+type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -843,8 +843,10 @@ export default function JobOrdersPage() {
         return {
             all: baseList.length,
             not_started: baseList.filter(j => j.status === 'Not Started').length,
-            in_progress: baseList.filter(j => j.status === 'In Progress' || j.status === 'Rented Out').length,
+            in_progress: baseList.filter(j => j.status === 'In Progress').length,
             completed: baseList.filter(j => j.status === 'Completed' || j.status === 'Billed').length,
+            rented: baseList.filter(j => j.status === 'Rented Out' || (j.type === 'Rental' && (j.items || []).some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)) && !i.returned))).length,
+            returned: baseList.filter(j => j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).some(i => i.returned)).length,
             unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid').length,
             partially_paid: baseList.filter(j => j.paymentStatus === 'Partially Paid').length,
             paid: baseList.filter(j => j.paymentStatus === 'Fully Paid').length,
@@ -874,8 +876,10 @@ export default function JobOrdersPage() {
             })
             .filter(jo => {
                 if (activeTab === 'not_started') return jo.status === 'Not Started';
-                if (activeTab === 'in_progress') return jo.status === 'In Progress' || jo.status === 'Rented Out';
+                if (activeTab === 'in_progress') return jo.status === 'In Progress';
                 if (activeTab === 'completed') return jo.status === 'Completed' || jo.status === 'Billed';
+                if (activeTab === 'rented') return jo.status === 'Rented Out' || (jo.type === 'Rental' && (jo.items || []).some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)) && !i.returned));
+                if (activeTab === 'returned') return jo.type === 'Rental' && (jo.items || []).length > 0 && (jo.items || []).some(i => i.returned);
                 if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid';
                 if (activeTab === 'partially_paid') return jo.paymentStatus === 'Partially Paid';
                 if (activeTab === 'paid') return jo.paymentStatus === 'Fully Paid';
@@ -6361,17 +6365,64 @@ export default function JobOrdersPage() {
                                                     {selectedJobHasPartNumber && <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">{item.partNumber || '—'}</TableCell>}
                                                     <TableCell className="font-medium">
                                                         <div>{item.description}</div>
-                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs">
-                                                            {((item.completedQuantity !== undefined && item.completedQuantity > 0) || item.isCompleted) && (
-                                                                <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-normal", (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity ? "border-green-500 text-green-700 bg-green-50 dark:bg-green-950/40 dark:text-green-300" : "border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300")}>
-                                                                    Workshop: {item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)}/{item.quantity} Done
-                                                                </Badge>
-                                                            )}
-                                                            {((item.waybilledQuantity !== undefined && item.waybilledQuantity > 0) || item.waybilled) && (
-                                                                <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-normal", (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) >= item.quantity ? "border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-300" : "border-indigo-500 text-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 dark:text-indigo-300")}>
-                                                                    Waybilled: {item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)}/{item.quantity}
-                                                                </Badge>
-                                                            )}
+                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                            {/* Item Workshop Completion Badge */}
+                                                            {(() => {
+                                                                const totalQty = item.quantity || 1;
+                                                                const completedQty = item.completedQuantity ?? (item.isCompleted ? totalQty : 0);
+                                                                const pendingQty = Math.max(0, totalQty - completedQty);
+                                                                if (completedQty >= totalQty) {
+                                                                    return (
+                                                                        <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <CheckCircle className="h-3 w-3" />
+                                                                            <span>Completed{totalQty > 1 ? ` (${totalQty}/${totalQty})` : ''}</span>
+                                                                        </Badge>
+                                                                    );
+                                                                } else if (completedQty > 0) {
+                                                                    return (
+                                                                        <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <Clock className="h-3 w-3" />
+                                                                            <span>{completedQty} Completed • {pendingQty} Pending</span>
+                                                                        </Badge>
+                                                                    );
+                                                                } else {
+                                                                    return (
+                                                                        <Badge variant="outline" className="border-slate-300 text-slate-600 bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:bg-slate-900/40 font-normal text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <Clock className="h-3 w-3" />
+                                                                            <span>{totalQty} Pending</span>
+                                                                        </Badge>
+                                                                    );
+                                                                }
+                                                            })()}
+
+                                                            {/* Item Waybill Delivery Badge */}
+                                                            {(() => {
+                                                                const totalQty = item.quantity || 1;
+                                                                const deliveredQty = item.waybilledQuantity ?? (item.waybilled ? totalQty : 0);
+                                                                const pendingDeliveryQty = Math.max(0, totalQty - deliveredQty);
+                                                                if (deliveredQty >= totalQty) {
+                                                                    return (
+                                                                        <Badge variant="default" className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <Truck className="h-3 w-3" />
+                                                                            <span>Delivered{totalQty > 1 ? ` (${totalQty}/${totalQty})` : ''}</span>
+                                                                        </Badge>
+                                                                    );
+                                                                } else if (deliveredQty > 0) {
+                                                                    return (
+                                                                        <Badge variant="outline" className="border-sky-500 text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300 font-medium text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <Truck className="h-3 w-3" />
+                                                                            <span>{deliveredQty} Delivered • {pendingDeliveryQty} Pending</span>
+                                                                        </Badge>
+                                                                    );
+                                                                } else {
+                                                                    return (
+                                                                        <Badge variant="outline" className="border-slate-200 text-slate-500 bg-slate-50/60 dark:border-slate-800 dark:text-slate-400 dark:bg-slate-950/40 font-normal text-[11px] px-2 py-0.5 flex items-center gap-1">
+                                                                            <Truck className="h-3 w-3" />
+                                                                            <span>{totalQty} Undelivered</span>
+                                                                        </Badge>
+                                                                    );
+                                                                }
+                                                            })()}
                                                         </div>
                                                     </TableCell>
                                                     <TableCell className="text-center">{item.quantity}</TableCell>
@@ -7337,6 +7388,14 @@ export default function JobOrdersPage() {
                             <TabsTrigger value="completed" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>Completed</span>
                                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">{tabCounts.completed}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="rented" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Rented</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200">{tabCounts.rented}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="returned" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Returned</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200">{tabCounts.returned}</Badge>
                             </TabsTrigger>
                             <TabsTrigger value="unpaid" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>Unpaid</span>
