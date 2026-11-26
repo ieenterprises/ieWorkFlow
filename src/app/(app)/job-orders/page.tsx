@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
@@ -164,6 +165,8 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     const { variant, label } = variants[status] || variants['Unpaid'];
     return <Badge variant={variant}>{label}</Badge>;
 };
+
+type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'unpaid' | 'paid';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -535,6 +538,7 @@ export default function JobOrdersPage() {
     const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
     const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [activeTab, setActiveTab] = useState<JobOrderTabFilter>('all');
     
     const [isReturnDialogOpen, setIsReturnDialogOpen] = useState(false);
     const [itemToReturn, setItemToReturn] = useState<JobOrderItem | null>(null);
@@ -815,6 +819,37 @@ export default function JobOrdersPage() {
     }, [editingJobOrder?.items, editingJobOrder?.rentalCharges, editingJobOrder?.rentalDays, editingJobOrder?.type, isDirectAmount]);
 
 
+    const tabCounts = useMemo(() => {
+        const baseList = [...jobOrders].filter(jo => {
+            const lowercasedQuery = searchQuery.toLowerCase();
+            const matchesSearch = searchQuery 
+                ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || 
+                  jo.customerName.toLowerCase().includes(lowercasedQuery) ||
+                  (jo.poNumber && jo.poNumber.toLowerCase().includes(lowercasedQuery)) ||
+                  (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery))
+                : true;
+                
+            if (!matchesSearch) return false;
+            
+            if (!date?.from) return true;
+            const joDate = new Date(jo.date);
+            const fromDate = new Date(date.from);
+            fromDate.setHours(0, 0, 0, 0);
+            const toDate = date.to ? new Date(date.to) : new Date(date.from);
+            toDate.setHours(23, 59, 59, 999);
+            return isWithinInterval(joDate, { start: fromDate, end: toDate });
+        });
+
+        return {
+            all: baseList.length,
+            not_started: baseList.filter(j => j.status === 'Not Started').length,
+            in_progress: baseList.filter(j => j.status === 'In Progress' || j.status === 'Rented Out').length,
+            completed: baseList.filter(j => j.status === 'Completed' || j.status === 'Billed').length,
+            unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid' || j.paymentStatus === 'Partially Paid').length,
+            paid: baseList.filter(j => j.paymentStatus === 'Fully Paid').length,
+        };
+    }, [jobOrders, date, searchQuery]);
+
     const sortedJobOrders = useMemo(() => {
         return [...jobOrders]
             .filter(jo => {
@@ -836,8 +871,16 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
+            .filter(jo => {
+                if (activeTab === 'not_started') return jo.status === 'Not Started';
+                if (activeTab === 'in_progress') return jo.status === 'In Progress' || jo.status === 'Rented Out';
+                if (activeTab === 'completed') return jo.status === 'Completed' || jo.status === 'Billed';
+                if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid' || jo.paymentStatus === 'Partially Paid';
+                if (activeTab === 'paid') return jo.paymentStatus === 'Fully Paid';
+                return true;
+            })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    }, [jobOrders, date, searchQuery]);
+    }, [jobOrders, date, searchQuery, activeTab]);
 
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -5953,6 +5996,36 @@ export default function JobOrdersPage() {
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     className="pl-9"
                                 />
+                            </div>
+                            <div className="w-full overflow-x-auto pb-1 scrollbar-none">
+                                <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as JobOrderTabFilter)} className="w-full">
+                                    <TabsList className="grid grid-flow-col auto-cols-max gap-1 p-1 h-auto bg-muted/60">
+                                        <TabsTrigger value="all" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>All</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold">{tabCounts.all}</Badge>
+                                        </TabsTrigger>
+                                        <TabsTrigger value="not_started" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>Not Started</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">{tabCounts.not_started}</Badge>
+                                        </TabsTrigger>
+                                        <TabsTrigger value="in_progress" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>In Progress</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{tabCounts.in_progress}</Badge>
+                                        </TabsTrigger>
+                                        <TabsTrigger value="completed" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>Completed</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">{tabCounts.completed}</Badge>
+                                        </TabsTrigger>
+                                        <TabsTrigger value="unpaid" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>Unpaid</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200">{tabCounts.unpaid}</Badge>
+                                        </TabsTrigger>
+                                        <TabsTrigger value="paid" className="text-xs px-2.5 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-xs">
+                                            <span>Paid</span>
+                                            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-semibold bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200">{tabCounts.paid}</Badge>
+                                        </TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
                             </div>
                             <div className="flex items-center justify-between text-xs text-muted-foreground pt-0.5 px-1">
                                 <div className="flex items-center gap-2">
