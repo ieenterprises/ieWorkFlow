@@ -1,0 +1,57 @@
+# Render Blueprint Specification for ieWorkFlow
+# Deploys containerized Next.js with attached PostgreSQL database and 20 GB Persistent Disk.
+
+services:
+  - type: web
+    name: ieworkflow-app
+    runtime: image
+    image:
+      url: ghcr.io/ieenterprises/ieworkflow:main
+    plan: starter
+    healthCheckPath: /api/v1/health
+    disk:
+      name: ieworkflow-data
+      mountPath: /app/data
+      sizeGB: 20
+    envVars:
+      - key: PORT
+        value: 3000
+      - key: NODE_ENV
+        value: production
+      - key: DATA_BACKEND
+        value: postgres # Options: 'postgres' (Render self-hosted) or 'firebase' (Google Cloud)
+      - key: DB_TYPE
+        value: postgres
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ieworkflow-db
+          property: connectionString
+      - key: DB_HOST
+        fromDatabase:
+          name: ieworkflow-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: ieworkflow-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: ieworkflow-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: ieworkflow-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: ieworkflow-db
+          property: password
+      - key: STORAGE_PATH
+        value: /app/data/uploads
+
+databases:
+  - name: ieworkflow-db
+    databaseName: ieworkflow
+    user: ieworkflow_user
+    plan: starter
+    postgresMajorVersion: 16

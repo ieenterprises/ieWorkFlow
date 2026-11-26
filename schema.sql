@@ -1,213 +1,198 @@
--- Drop tables in reverse order of creation to handle dependencies
-DROP TABLE IF EXISTS public.debts;
-DROP TABLE IF EXISTS public.open_tickets;
-DROP TABLE IF EXISTS public.reservations;
-DROP TABLE IF EXISTS public.sales;
-DROP TABLE IF EXISTS public.printers;
-DROP TABLE IF EXISTS public.pos_devices;
-DROP TABLE IF EXISTS public.products;
-DROP TABLE IF EXISTS public.categories;
-DROP TABLE IF EXISTS public.customers;
-DROP TABLE IF EXISTS public.users;
-DROP TABLE IF EXISTS public.stores;
+-- ====================================================================
+-- ieWorkFlow Production PostgreSQL Schema
+-- Suitable for Render PostgreSQL (ieworkflow-db) or Supabase
+-- ====================================================================
 
--- Drop functions and other objects if they exist
-DROP FUNCTION IF EXISTS public.handle_new_user;
+-- Enable UUID extension
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Create stores table first as other tables depend on it
-CREATE TABLE public.stores (
-    id TEXT PRIMARY KEY NOT NULL,
-    name TEXT NOT NULL,
-    address TEXT NOT NULL
-);
-
--- Create users table
-CREATE TABLE public.users (
-    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL,
+-- 1. Users Table
+CREATE TABLE IF NOT EXISTS users (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'Staff',
     avatar_url TEXT,
-    permissions JSONB,
-    created_at TIMESTAMPTZ DEFAULT now()
+    pin VARCHAR(64),
+    permissions JSONB DEFAULT '{}'::jsonb,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Create categories table
-CREATE TABLE public.categories (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Create products table
-CREATE TABLE public.products (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    price REAL NOT NULL,
-    stock INTEGER NOT NULL,
-    image_url TEXT,
-    category_id UUID REFERENCES public.categories(id) ON DELETE SET NULL,
-    status TEXT NOT NULL DEFAULT 'Available',
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Create customers table
-CREATE TABLE public.customers (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    email TEXT NOT NULL,
-    phone TEXT,
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Create pos_devices table
-CREATE TABLE public.pos_devices (
-    id TEXT PRIMARY KEY NOT NULL,
-    name TEXT NOT NULL,
-    store_id TEXT NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE
-);
-
--- Create sales table
-CREATE TABLE public.sales (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    order_number SERIAL,
-    total REAL NOT NULL,
-    items JSONB NOT NULL,
-    payment_methods JSONB NOT NULL,
-    status TEXT NOT NULL,
-    employee_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
-    customer_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
-    pos_device_id TEXT REFERENCES public.pos_devices(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Create debts table
-CREATE TABLE public.debts (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    sale_id UUID REFERENCES public.sales(id) ON DELETE SET NULL,
-    customer_id UUID REFERENCES public.customers(id) ON DELETE CASCADE,
-    amount REAL NOT NULL,
-    status TEXT NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Create open_tickets table
-CREATE TABLE public.open_tickets (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    ticket_name TEXT,
-    items JSONB NOT NULL,
-    total REAL NOT NULL,
+-- 2. Customers Table
+CREATE TABLE IF NOT EXISTS customers (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255),
+    phone VARCHAR(50),
+    address TEXT,
+    contact_person VARCHAR(255),
     notes TEXT,
-    employee_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
-    customer_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
+
+-- 3. Inventory Categories Table
+CREATE TABLE IF NOT EXISTS inventory_categories (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name VARCHAR(255) NOT NULL UNIQUE,
+    description TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Create reservations table
-CREATE TABLE public.reservations (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    guest_name TEXT NOT NULL,
-    product_id UUID REFERENCES public.products(id) ON DELETE SET NULL,
-    check_in TIMESTAMPTZ NOT NULL,
-    check_out TIMESTAMPTZ NOT NULL,
-    status TEXT NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
+-- 4. Inventory Items Table
+CREATE TABLE IF NOT EXISTS inventory (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name VARCHAR(255) NOT NULL,
+    serial_number VARCHAR(100),
+    part_number VARCHAR(100),
+    category VARCHAR(100),
+    quantity NUMERIC(12, 2) DEFAULT 0,
+    unit_price NUMERIC(15, 2) DEFAULT 0,
+    min_stock NUMERIC(12, 2) DEFAULT 0,
+    location VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'Available',
+    attributes JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_name ON inventory(name);
+CREATE INDEX IF NOT EXISTS idx_inventory_serial ON inventory(serial_number);
+
+-- 5. Job Orders Table
+CREATE TABLE IF NOT EXISTS job_orders (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    job_order_number VARCHAR(100) NOT NULL UNIQUE,
+    customer_id VARCHAR(128) REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name VARCHAR(255) NOT NULL,
+    contact_person VARCHAR(255),
+    po_number VARCHAR(100),
+    date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deadline TIMESTAMPTZ,
+    status VARCHAR(50) NOT NULL DEFAULT 'Not Started',
+    payment_status VARCHAR(50) NOT NULL DEFAULT 'Unpaid',
+    type VARCHAR(50) NOT NULL DEFAULT 'Order',
+    rental_days INT DEFAULT 0,
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    rental_charges JSONB DEFAULT '[]'::jsonb,
+    final_cost NUMERIC(15, 2) DEFAULT 0,
+    currency VARCHAR(10) DEFAULT 'NGN',
+    exchange_rate NUMERIC(15, 4) DEFAULT 1,
+    discount NUMERIC(15, 2) DEFAULT 0,
+    discount_percentage NUMERIC(5, 2) DEFAULT 0,
+    vat_percentage NUMERIC(5, 2) DEFAULT 0,
+    generated_history JSONB DEFAULT '[]'::jsonb,
+    movements JSONB DEFAULT '[]'::jsonb,
+    complaints JSONB DEFAULT '[]'::jsonb,
+    is_merged BOOLEAN DEFAULT false,
+    merged_into VARCHAR(128),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_job_orders_status ON job_orders(status);
+CREATE INDEX IF NOT EXISTS idx_job_orders_payment_status ON job_orders(payment_status);
+CREATE INDEX IF NOT EXISTS idx_job_orders_number ON job_orders(job_order_number);
+CREATE INDEX IF NOT EXISTS idx_job_orders_customer ON job_orders(customer_name);
+
+-- 6. Requests (Material & Service Requisitions) Table
+CREATE TABLE IF NOT EXISTS requests (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    request_number VARCHAR(100) NOT NULL UNIQUE,
+    job_order_id VARCHAR(128),
+    requested_by VARCHAR(255),
+    date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status VARCHAR(50) DEFAULT 'Pending',
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    used_cost NUMERIC(15, 2) DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_requests_job_order ON requests(job_order_id);
+
+-- 7. Tasks Table
+CREATE TABLE IF NOT EXISTS tasks (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    assigned_to_id VARCHAR(128),
+    assigned_to_name VARCHAR(255),
+    job_order_id VARCHAR(128),
+    due_date TIMESTAMPTZ,
+    status VARCHAR(50) DEFAULT 'Pending',
+    priority VARCHAR(50) DEFAULT 'Normal',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Function to handle new user creation
-CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
-BEGIN
-    INSERT INTO public.users (id, name, email, role, avatar_url, permissions)
-    VALUES (
-        new.id,
-        new.raw_user_meta_data->>'name',
-        new.email,
-        new.raw_user_meta_data->>'role',
-        new.raw_user_meta_data->>'avatar_url',
-        (new.raw_user_meta_data->>'permissions')::jsonb
-    );
-    RETURN new;
-END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- 8. Complaints Table
+CREATE TABLE IF NOT EXISTS complaints (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    job_order_id VARCHAR(128),
+    subject VARCHAR(255) NOT NULL,
+    complaint TEXT NOT NULL,
+    status VARCHAR(50) DEFAULT 'Open',
+    date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolution TEXT,
+    resolved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
--- Trigger to call the function on new user signup
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
-    AFTER INSERT ON auth.users
-    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+-- 9. Payments Table
+CREATE TABLE IF NOT EXISTS payments (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    job_order_id VARCHAR(128) NOT NULL,
+    amount NUMERIC(15, 2) NOT NULL,
+    date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payment_method VARCHAR(50) DEFAULT 'Bank Transfer',
+    bank_account_id VARCHAR(128),
+    reference VARCHAR(100),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payments_job_order ON payments(job_order_id);
 
--- Enable Row Level Security (RLS) for all tables
-ALTER TABLE public.stores ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.pos_devices ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.sales ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.debts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.open_tickets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.reservations ENABLE ROW LEVEL SECURITY;
+-- 10. Bank Accounts Table
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    bank_name VARCHAR(255) NOT NULL,
+    account_number VARCHAR(100) NOT NULL,
+    account_name VARCHAR(255) NOT NULL,
+    currency VARCHAR(10) DEFAULT 'NGN',
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
--- Policies for public access (users can see their own data, etc.)
--- Allow public access to stores (all users need this info)
-DROP POLICY IF EXISTS "Allow public read access to stores" ON public.stores;
-CREATE POLICY "Allow public read access to stores" ON public.stores FOR SELECT USING (true);
+-- 11. Taxes Table
+CREATE TABLE IF NOT EXISTS taxes (
+    id VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name VARCHAR(100) NOT NULL,
+    percentage NUMERIC(5, 2) NOT NULL,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
--- Allow users to view their own profile
-DROP POLICY IF EXISTS "Allow individual read access to users" ON public.users;
-CREATE POLICY "Allow individual read access to users" ON public.users FOR SELECT USING (auth.uid() = id);
+-- 12. Business Profile Table (Singleton)
+CREATE TABLE IF NOT EXISTS business_profile (
+    id VARCHAR(128) PRIMARY KEY DEFAULT 'primary_profile',
+    name VARCHAR(255) NOT NULL DEFAULT 'Icon Oasis Services Limited',
+    email VARCHAR(255),
+    phone VARCHAR(100),
+    address TEXT,
+    logo_url TEXT,
+    registration_number VARCHAR(100),
+    tax_id VARCHAR(100),
+    terms_and_conditions TEXT,
+    settings JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 
--- Allow users to update their own profile
-DROP POLICY IF EXISTS "Allow individual update access to users" ON public.users;
-CREATE POLICY "Allow individual update access to users" ON public.users FOR UPDATE USING (auth.uid() = id);
-
--- Allow read access to all authenticated users for some tables
-DROP POLICY IF EXISTS "Allow authenticated read access to categories" ON public.categories;
-CREATE POLICY "Allow authenticated read access to categories" ON public.categories FOR SELECT TO authenticated USING (true);
-
-DROP POLICY IF EXISTS "Allow authenticated read access to products" ON public.products;
-CREATE POLICY "Allow authenticated read access to products" ON public.products FOR SELECT TO authenticated USING (true);
-
-DROP POLICY IF EXISTS "Allow authenticated read access to customers" ON public.customers;
-CREATE POLICY "Allow authenticated read access to customers" ON public.customers FOR SELECT TO authenticated USING (true);
-
--- Allow service_role to manage everything (needed for admin operations)
--- Example for one table, repeat for others as necessary or create a role
-DROP POLICY IF EXISTS "Allow admin full access" ON public.users;
-CREATE POLICY "Allow admin full access" ON public.users FOR ALL USING (true) WITH CHECK (true);
--- You would create similar admin policies for all tables for full control from server-side admin client
-
--- Allow authenticated users to perform actions based on their role (more complex policies)
--- For example, allow users to insert sales
-DROP POLICY IF EXISTS "Allow authenticated users to create sales" ON public.sales;
-CREATE POLICY "Allow authenticated users to create sales" ON public.sales FOR INSERT TO authenticated WITH CHECK (true);
-
--- Allow users to view sales they created
-DROP POLICY IF EXISTS "Allow individual read access to sales" ON public.sales;
-CREATE POLICY "Allow individual read access to sales" ON public.sales FOR SELECT TO authenticated USING (auth.uid() = employee_id);
-
-
--- Policies for full access to all tables for the 'service_role' key
--- This is crucial for server-side actions (`supabaseAdmin`).
-CREATE POLICY "Allow service role full access on stores" ON public.stores FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on users" ON public.users FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on categories" ON public.categories FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on products" ON public.products FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on customers" ON public.customers FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on pos_devices" ON public.pos_devices FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on sales" ON public.sales FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on debts" ON public.debts FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on open_tickets" ON public.open_tickets FOR ALL TO service_role;
-CREATE POLICY "Allow service role full access on reservations" ON public.reservations FOR ALL TO service_role;
-
-
--- Pre-populate some data (optional, but helpful for development)
-
--- Insert a default "Walk-in Customer"
-INSERT INTO public.customers (name, email, phone) VALUES ('Walk-in Customer', 'walkin@example.com', NULL)
-ON CONFLICT (email) DO NOTHING;
-
--- Insert a default "Room" category
-INSERT INTO public.categories (name) VALUES ('Room')
-ON CONFLICT (name) DO NOTHING;
+-- 13. System Key-Value Storage
+CREATE TABLE IF NOT EXISTS system_config (
+    key VARCHAR(100) PRIMARY KEY,
+    value JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
