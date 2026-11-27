@@ -229,6 +229,17 @@ export type JobOrderItem = {
     returned?: boolean;
     returnDocumentPath?: string;
     inventoryItemId?: string | null;
+    preRentalInspected?: boolean;
+    preRentalInspectedAt?: string;
+    preRentalInspectedBy?: string;
+    returnPendingInspection?: boolean;
+    returnReceivedAt?: string;
+    returnReceivedBy?: string;
+    returnInspected?: boolean;
+    returnInspectedAt?: string;
+    returnInspectedBy?: string;
+    returnCondition?: 'Good' | 'Fair' | 'Damaged' | 'Requires Maintenance' | string;
+    returnInspectionNotes?: string;
 };
 
 export type CertificateFeature = {
@@ -311,7 +322,7 @@ export type PaymentStatus = 'Unpaid' | 'Partially Paid' | 'Fully Paid';
 export type JobMovement = {
     id: string;
     date: string;
-    type: 'Customer' | 'Partner';
+    type: 'Customer' | 'Partner' | 'Return';
     recipientName: string;
     recipientAddress: string;
     details: string;

@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2 } from "lucide-react";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -176,6 +176,16 @@ export default function WorkFlowPage() {
     const handleUpdateWorkshopItemRentalDays = (itemId: string, newDays: number) => {
         setWorkshopItems(prev => prev.map(it => it.id === itemId ? { ...it, rentalDays: newDays } : it));
     };
+
+    // Workshop Rental Return Inspection States
+    const [isReturnInspectionDialogOpen, setIsReturnInspectionDialogOpen] = useState(false);
+    const [returnInspectionJob, setReturnInspectionJob] = useState<JobOrder | null>(null);
+    const [returnInspectionItem, setReturnInspectionItem] = useState<JobOrderItem | null>(null);
+    const [returnInspectionCondition, setReturnInspectionCondition] = useState<string>('Good (Ready for Stock / Re-Rent)');
+    const [returnInspectionNotes, setReturnInspectionNotes] = useState<string>('');
+    const [returnInspectionWaybillFile, setReturnInspectionWaybillFile] = useState<File | null>(null);
+    const [isProcessingReturnInspection, setIsProcessingReturnInspection] = useState(false);
+    const [returnInspectionProgress, setReturnInspectionProgress] = useState(0);
 
     // Workshop Document Uploads
     const [workshopDocuments, setWorkshopDocuments] = useState<DocumentReference[]>([]);
@@ -762,7 +772,18 @@ export default function WorkFlowPage() {
 
     const inProgressJobs = useMemo(() => {
         return jobOrders
-            .filter(jo => jo.status === 'In Progress')
+            .filter(jo => {
+                if (jo.status === 'In Progress') return true;
+                if (jo.type === 'Rental') {
+                    const items = jo.items || [];
+                    const hasPendingReturnInspection = items.some(i => i.returnPendingInspection);
+                    const hasDispatchedNotReturned = items.some(i => !i.returned && (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
+                    if (hasPendingReturnInspection || (jo.status === 'Rented Out' && hasDispatchedNotReturned)) {
+                        return true;
+                    }
+                }
+                return false;
+            })
             .sort((a, b) => new Date(a.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders]);
     
@@ -947,6 +968,158 @@ export default function WorkFlowPage() {
         const item = job?.items?.find(i => i.id === itemId);
         if (!item) return;
         await handleUpdateCompletedQuantity(jobId, itemId, item.quantity);
+    };
+
+    const handlePassPreRentalInspection = async (jobId: string, itemId: string) => {
+        if (!canAdvanceStages) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to pass workshop inspection.",
+                variant: "destructive",
+            });
+            return;
+        }
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) return;
+        const item = job.items?.find(i => i.id === itemId);
+        if (!item) return;
+
+        const updatedItems = (job.items || []).map(i => {
+            if (i.id === itemId) {
+                return {
+                    ...i,
+                    completedQuantity: i.quantity,
+                    isCompleted: true,
+                    preRentalInspected: true,
+                    preRentalInspectedAt: new Date().toISOString(),
+                    preRentalInspectedBy: loggedInUser?.name || 'Workshop Engineer',
+                };
+            }
+            return i;
+        });
+
+        const safeData = sanitizeFirestoreData({ items: updatedItems });
+        const jobRef = doc(db, 'job_orders', jobId);
+        await updateDoc(jobRef, safeData);
+        setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, items: updatedItems } : j));
+        toast({ title: 'Pre-Rental Inspection Passed', description: `${item.description} inspected and cleared for dispatch.` });
+    };
+
+    const handleOpenReturnWaybill = async (filePath?: string) => {
+        if (!filePath || !loggedInUser?.businessId) return;
+        try {
+            const url = filePath.startsWith('http') ? filePath : await getPublicUrl(loggedInUser.businessId, filePath);
+            if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (e: any) {
+            toast({ title: 'Could not open return waybill', description: e.message, variant: 'destructive' });
+        }
+    };
+
+    const handleOpenWorkshopReturnInspectionDialog = (job: JobOrder, item: JobOrderItem) => {
+        setReturnInspectionJob(job);
+        setReturnInspectionItem(item);
+        setReturnInspectionCondition(item.returnCondition || 'Good (Ready for Stock / Re-Rent)');
+        setReturnInspectionNotes(item.returnInspectionNotes || '');
+        setReturnInspectionWaybillFile(null);
+        setReturnInspectionProgress(0);
+        setIsReturnInspectionDialogOpen(true);
+    };
+
+    const handleConfirmWorkshopReturnInspection = async () => {
+        if (!returnInspectionJob || !returnInspectionItem || !loggedInUser?.businessId) {
+            toast({ title: 'Error', description: 'Missing required inspection data.', variant: 'destructive' });
+            return;
+        }
+
+        setIsProcessingReturnInspection(true);
+        setReturnInspectionProgress(0);
+
+        try {
+            let uploadedFilePath = returnInspectionItem.returnDocumentPath || '';
+            if (returnInspectionWaybillFile) {
+                const folderPath = `${returnInspectionJob.customerName}/${returnInspectionJob.jobOrderNumber}/returns`;
+                const newFileName = `${Date.now()}-${returnInspectionWaybillFile.name}`;
+                const renamedFile = new File([returnInspectionWaybillFile], newFileName, { type: returnInspectionWaybillFile.type });
+                uploadedFilePath = `${folderPath}/${newFileName}`;
+                await uploadFile(loggedInUser.businessId, folderPath, renamedFile, setReturnInspectionProgress);
+            }
+
+            await runTransaction(db, async (transaction) => {
+                const jobRef = doc(db, 'job_orders', returnInspectionJob.id);
+                const jobDoc = await transaction.get(jobRef);
+                if (!jobDoc.exists()) throw new Error("Job order not found.");
+
+                const jobData = jobDoc.data() as JobOrder;
+                let targetInvId = returnInspectionItem.inventoryItemId;
+                if (!targetInvId && returnInspectionItem.description) {
+                    const norm = returnInspectionItem.description.trim().toLowerCase();
+                    targetInvId = inventory.find(i => i.name?.trim().toLowerCase() === norm)?.id;
+                }
+
+                let invRef;
+                let invDoc;
+                if (targetInvId) {
+                    invRef = doc(db, 'inventory', targetInvId);
+                    invDoc = await transaction.get(invRef);
+                }
+
+                const updatedItems = jobData.items.map(item => {
+                    if (item.id === returnInspectionItem.id) {
+                        return {
+                            ...item,
+                            returned: true,
+                            returnPendingInspection: false,
+                            returnInspected: true,
+                            returnInspectedAt: new Date().toISOString(),
+                            returnInspectedBy: loggedInUser?.name || 'Workshop Engineer',
+                            returnCondition: returnInspectionCondition,
+                            returnInspectionNotes: returnInspectionNotes,
+                            returnDocumentPath: uploadedFilePath || item.returnDocumentPath || '',
+                            inventoryItemId: targetInvId || item.inventoryItemId,
+                        };
+                    }
+                    return item;
+                });
+
+                const returnMovement: JobMovement = {
+                    id: `mv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                    date: new Date().toISOString(),
+                    type: 'Return',
+                    recipientName: `${returnInspectionJob.customerName} → Workshop`,
+                    recipientAddress: 'Workshop Inspection Yard',
+                    details: `Returned from ${returnInspectionJob.customerName}. Workshop Inspected (${returnInspectionCondition}) by ${loggedInUser?.name || 'Workshop Engineer'}.${returnInspectionNotes ? ` Remarks: ${returnInspectionNotes}` : ''}`,
+                    items: [`${returnInspectionItem.description} (Qty: ${returnInspectionItem.quantity})`],
+                };
+
+                const nextMovements = [...(jobData.movements || []), returnMovement];
+
+                transaction.update(jobRef, sanitizeFirestoreData({
+                    items: updatedItems,
+                    movements: nextMovements,
+                }));
+
+                if (invRef && invDoc?.exists()) {
+                    const currentStock = Number(invDoc.data().quantity) || 0;
+                    transaction.update(invRef, { quantity: currentStock + returnInspectionItem.quantity });
+                }
+
+                setJobOrders(prev => prev.map(j => j.id === returnInspectionJob.id ? { ...j, items: updatedItems, movements: nextMovements } : j));
+            });
+
+            toast({
+                title: 'Return Inspected & Confirmed',
+                description: `${returnInspectionItem.description} confirmed returned (${returnInspectionCondition}) and restocked into inventory.`,
+            });
+            setIsReturnInspectionDialogOpen(false);
+            setReturnInspectionJob(null);
+            setReturnInspectionItem(null);
+        } catch (error: any) {
+            console.error("Return inspection error:", error);
+            toast({ title: 'Error Confirming Return', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsProcessingReturnInspection(false);
+            setReturnInspectionProgress(0);
+        }
     };
 
     const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
@@ -1552,6 +1725,8 @@ export default function WorkFlowPage() {
                             <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) > 0) && !j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
                             <span>•</span>
                             <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                            <span>•</span>
+                            <span>Return Inspections Required: <strong className="text-purple-600 dark:text-purple-400 font-semibold">{jobOrderDetails.filter(j => j.type === 'Rental' && j.items.some(i => i.returnPendingInspection)).length}</strong></span>
                         </div>
                         <Button
                             variant="outline"
@@ -1600,8 +1775,35 @@ export default function WorkFlowPage() {
                                                     </Badge>
                                                 )}
 
-                                                {/* Overall Completion Badge */}
-                                                {allItemsIndividuallyCompleted ? (
+                                                {/* Overall Completion / Inspection Badge */}
+                                                {job.type === 'Rental' ? (
+                                                    job.items.some(i => i.returnPendingInspection) ? (
+                                                        <Badge className="bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs animate-pulse">
+                                                            <Undo2 className="h-3 w-3" />
+                                                            <span>Return Inspection Required</span>
+                                                        </Badge>
+                                                    ) : job.items.length > 0 && job.items.every(i => i.returned) ? (
+                                                        <Badge className="bg-teal-600 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs">
+                                                            <CheckCircle2 className="h-3 w-3" />
+                                                            <span>All Returns Inspected</span>
+                                                        </Badge>
+                                                    ) : allItemsDelivered ? (
+                                                        <Badge variant="outline" className="border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                            <Truck className="h-3 w-3" />
+                                                            <span>On Rent (Customer Site)</span>
+                                                        </Badge>
+                                                    ) : allItemsIndividuallyCompleted ? (
+                                                        <Badge className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs">
+                                                            <CheckCircle className="h-3 w-3" />
+                                                            <span>Pre-Rental Inspected (Ready for Dispatch)</span>
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                            <Wrench className="h-3 w-3" />
+                                                            <span>Pre-Rental Inspection Pending ({completedItemUnits}/{totalItemUnits})</span>
+                                                        </Badge>
+                                                    )
+                                                ) : allItemsIndividuallyCompleted ? (
                                                     <Badge className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1 shadow-xs">
                                                         <CheckCircle className="h-3 w-3" />
                                                         <span>All Items Completed ({completedItemUnits}/{totalItemUnits})</span>
@@ -1766,8 +1968,30 @@ export default function WorkFlowPage() {
                                                                 </div>
                                                             </div>
                                                             <div className="flex flex-wrap items-center gap-1.5">
-                                                                {/* Item Workshop Completion Badge */}
-                                                                {completedQty >= item.quantity ? (
+                                                                {/* Item Workshop Completion / Inspection Badge */}
+                                                                {job.type === 'Rental' ? (
+                                                                    item.returned ? (
+                                                                        <Badge variant="outline" className="border-teal-500 bg-teal-50 text-teal-800 dark:bg-teal-950/40 dark:text-teal-300 font-semibold text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                            <CheckCircle2 className="h-3 w-3 text-teal-600" />
+                                                                            <span>Returned & Inspected</span>
+                                                                        </Badge>
+                                                                    ) : item.returnPendingInspection ? (
+                                                                        <Badge variant="outline" className="border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 font-semibold text-xs px-2.5 py-0.5 flex items-center gap-1 animate-pulse">
+                                                                            <Undo2 className="h-3 w-3" />
+                                                                            <span>Return Inspection Pending</span>
+                                                                        </Badge>
+                                                                    ) : completedQty >= item.quantity ? (
+                                                                        <Badge variant="default" className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                            <CheckCircle className="h-3 w-3" />
+                                                                            <span>Pre-Rental Inspected (Passed)</span>
+                                                                        </Badge>
+                                                                    ) : (
+                                                                        <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                                                            <Wrench className="h-3 w-3" />
+                                                                            <span>Pre-Rental Prep Pending</span>
+                                                                        </Badge>
+                                                                    )
+                                                                ) : completedQty >= item.quantity ? (
                                                                     <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs px-2.5 py-0.5 flex items-center gap-1">
                                                                         <CheckCircle className="h-3 w-3" />
                                                                         <span>Completed{item.quantity > 1 ? ` (${item.quantity}/${item.quantity})` : ''}</span>
@@ -1827,7 +2051,12 @@ export default function WorkFlowPage() {
                                                             <div>
                                                                 {!isMultiQty ? (
                                                                     completedQty >= item.quantity ? (
-                                                                        <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />Item Completed</Badge>
+                                                                        <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />{job.type === 'Rental' ? 'Pre-Rental Inspected' : 'Item Completed'}</Badge>
+                                                                    ) : job.type === 'Rental' ? (
+                                                                        <Button size="sm" onClick={() => handlePassPreRentalInspection(job.id, item.id)} disabled={!canAdvanceStages} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5">
+                                                                            <ClipboardCheck className="h-3.5 w-3.5" />
+                                                                            <span>Pass Pre-Rental Inspection</span>
+                                                                        </Button>
                                                                     ) : allStagesChecked ? (
                                                                         <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
                                                                             Complete Item
@@ -1866,15 +2095,68 @@ export default function WorkFlowPage() {
                                                                                 variant="secondary"
                                                                                 className="h-7 text-xs px-2.5 font-medium bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
                                                                                 disabled={!canAdvanceStages}
-                                                                                onClick={() => handleUpdateCompletedQuantity(job.id, item.id, item.quantity)}
+                                                                                onClick={() => job.type === 'Rental' ? handlePassPreRentalInspection(job.id, item.id) : handleUpdateCompletedQuantity(job.id, item.id, item.quantity)}
                                                                             >
-                                                                                Complete All
+                                                                                {job.type === 'Rental' ? 'Pass Pre-Rental Inspection' : 'Complete All'}
                                                                             </Button>
                                                                         )}
                                                                     </div>
                                                                 )}
                                                             </div>
                                                         </div>
+
+                                                        {/* Rental Inspection & Return Flow */}
+                                                        {job.type === 'Rental' && (
+                                                            <div className="pt-2 border-t mt-3">
+                                                                {item.returnPendingInspection ? (
+                                                                    <div className="p-3 rounded-lg border border-purple-300 bg-purple-50/70 dark:border-purple-800 dark:bg-purple-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                                        <div className="space-y-1">
+                                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                                <Badge className="bg-purple-600 text-white text-[10px] font-semibold animate-pulse">RETURN INSPECTION PENDING</Badge>
+                                                                                <span className="text-xs font-semibold text-foreground">Equipment Returned to Workshop</span>
+                                                                            </div>
+                                                                            <p className="text-xs text-muted-foreground">
+                                                                                Customer return received. Perform physical and operational inspection before confirming return and restocking inventory.
+                                                                                {item.returnDocumentPath && (
+                                                                                    <span className="ml-1">• <button type="button" onClick={() => handleOpenReturnWaybill(item.returnDocumentPath)} className="underline text-primary font-medium">View Customer Return Waybill</button></span>
+                                                                                )}
+                                                                            </p>
+                                                                        </div>
+                                                                        <Button size="sm" onClick={() => handleOpenWorkshopReturnInspectionDialog(job, item)} className="bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs gap-1.5 shrink-0 shadow-xs">
+                                                                            <ClipboardCheck className="h-3.5 w-3.5" />
+                                                                            <span>Inspect & Confirm Return</span>
+                                                                        </Button>
+                                                                    </div>
+                                                                ) : item.returned ? (
+                                                                    <div className="flex items-center gap-2 flex-wrap text-xs bg-teal-50/60 dark:bg-teal-950/30 p-2 rounded border border-teal-200 dark:border-teal-900">
+                                                                        <Badge variant="outline" className="border-teal-500 bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200 font-semibold gap-1">
+                                                                            <CheckCircle2 className="h-3 w-3 text-teal-600" />
+                                                                            <span>Returned & Inspected</span>
+                                                                        </Badge>
+                                                                        {item.returnCondition && (
+                                                                            <span className="text-muted-foreground font-medium">Condition: <strong className="text-foreground">{item.returnCondition}</strong></span>
+                                                                        )}
+                                                                        {item.returnInspectedBy && (
+                                                                            <span className="text-muted-foreground">• Inspector: <strong className="text-foreground">{item.returnInspectedBy}</strong></span>
+                                                                        )}
+                                                                        {item.returnDocumentPath && (
+                                                                            <span>• <button type="button" onClick={() => handleOpenReturnWaybill(item.returnDocumentPath)} className="underline text-primary font-medium">Waybill</button></span>
+                                                                        )}
+                                                                    </div>
+                                                                ) : deliveredQty > 0 ? (
+                                                                    <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-muted-foreground">
+                                                                        <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300">
+                                                                            <Truck className="h-3.5 w-3.5" />
+                                                                            <span>Dispatched on rent. When equipment returns to workshop, click to inspect and confirm return.</span>
+                                                                        </span>
+                                                                        <Button size="sm" variant="outline" onClick={() => handleOpenWorkshopReturnInspectionDialog(job, item)} className="h-7 text-xs border-purple-300 text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/50 gap-1.5">
+                                                                            <Undo2 className="h-3.5 w-3.5" />
+                                                                            <span>Receive Return & Inspect</span>
+                                                                        </Button>
+                                                                    </div>
+                                                                ) : null}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 );
                                             })}
@@ -3574,6 +3856,97 @@ export default function WorkFlowPage() {
                 title="Workshop Job Sheet Items (Spreadsheet Option)"
                 description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
             />
+
+            {/* Workshop Return Inspection Dialog */}
+            <Dialog open={isReturnInspectionDialogOpen} onOpenChange={setIsReturnInspectionDialogOpen}>
+                <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-purple-700 dark:text-purple-400">
+                            <ClipboardCheck className="h-5 w-5" />
+                            <span>Workshop Return Inspection & Confirmation</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Inspect returned equipment from {returnInspectionJob?.customerName} for Job #{returnInspectionJob?.jobOrderNumber}. Verify condition, record inspection observations, and confirm return to restock inventory.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="py-3 space-y-4 text-sm">
+                        <div className="p-3 rounded-lg border bg-muted/40 space-y-1.5">
+                            <div className="flex justify-between">
+                                <span className="text-muted-foreground">Equipment:</span>
+                                <strong className="text-foreground text-right">{returnInspectionItem?.description}</strong>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-muted-foreground">Quantity:</span>
+                                <span className="font-semibold">{returnInspectionItem?.quantity} unit(s)</span>
+                            </div>
+                            {returnInspectionItem?.serialNumber && (
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Serial / S/N:</span>
+                                    <span className="font-mono text-xs">{returnInspectionItem.serialNumber}</span>
+                                </div>
+                            )}
+                            {returnInspectionItem?.returnDocumentPath && (
+                                <div className="flex justify-between pt-1 border-t text-xs">
+                                    <span className="text-muted-foreground">Return Waybill:</span>
+                                    <button type="button" onClick={() => handleOpenReturnWaybill(returnInspectionItem.returnDocumentPath)} className="underline text-primary font-medium flex items-center gap-1">
+                                        <FileText className="h-3 w-3" /> View Uploaded Waybill
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="ws-return-condition">Equipment Condition</Label>
+                            <select
+                                id="ws-return-condition"
+                                value={returnInspectionCondition}
+                                onChange={(e) => setReturnInspectionCondition(e.target.value)}
+                                className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            >
+                                <option value="Good (Ready for Stock / Re-Rent)">Good (Ready for Stock / Re-Rent)</option>
+                                <option value="Cleaned & Serviced (Pass)">Cleaned & Serviced (Pass)</option>
+                                <option value="Minor Wear / Acceptable">Minor Wear / Acceptable</option>
+                                <option value="Damaged / Requires Workshop Repair">Damaged / Requires Workshop Repair</option>
+                                <option value="Requires Recertification / Overhaul">Requires Recertification / Overhaul</option>
+                            </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="ws-return-notes">Inspection Notes & Findings</Label>
+                            <Input
+                                id="ws-return-notes"
+                                value={returnInspectionNotes}
+                                onChange={(e) => setReturnInspectionNotes(e.target.value)}
+                                placeholder="e.g. Threads inspected and greased, hydro-test OK, body clean, all seals intact. Ready for re-rental."
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="ws-return-waybill">
+                                {returnInspectionItem?.returnDocumentPath ? 'Update Return Waybill (Optional)' : 'Attach Customer Return Waybill'}
+                            </Label>
+                            <Input
+                                id="ws-return-waybill"
+                                type="file"
+                                onChange={(e) => setReturnInspectionWaybillFile(e.target.files ? e.target.files[0] : null)}
+                            />
+                        </div>
+
+                        {isProcessingReturnInspection && <Progress value={returnInspectionProgress} />}
+                    </div>
+
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsReturnInspectionDialogOpen(false)} disabled={isProcessingReturnInspection}>
+                            Cancel
+                        </Button>
+                        <Button onClick={handleConfirmWorkshopReturnInspection} disabled={isProcessingReturnInspection} className="bg-purple-600 hover:bg-purple-700 text-white gap-2">
+                            {isProcessingReturnInspection ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
+                            Confirm Return & Restock Inventory
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

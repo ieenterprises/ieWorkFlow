@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, CheckCircle2, ClipboardCheck, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -545,6 +545,9 @@ export default function JobOrdersPage() {
     const [returnWaybillFile, setReturnWaybillFile] = useState<File | null>(null);
     const [isProcessingReturn, setIsProcessingReturn] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
+    const [returnActionType, setReturnActionType] = useState<'send_to_workshop' | 'inspect_and_confirm'>('send_to_workshop');
+    const [returnCondition, setReturnCondition] = useState<string>('Good (Ready for Stock / Re-Rent)');
+    const [returnInspectionNotes, setReturnInspectionNotes] = useState<string>('');
     
     const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
     const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
@@ -3135,7 +3138,7 @@ export default function JobOrdersPage() {
                 });
                 // Fallback to remaining movements if no waybills
                 if (remainingWaybills.length === 0 && updatedMovements.length > 0) {
-                    updatedMovements.forEach(m => {
+                    updatedMovements.filter(m => m.type !== 'Return').forEach(m => {
                         if (m.itemDetails && m.itemDetails.length > 0) {
                             const d = m.itemDetails.find(it => it.id === item.id);
                             if (d) totalDelivered += d.quantity;
@@ -4584,28 +4587,48 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleOpenReturnDialog = (item: JobOrderItem) => {
+    const handleOpenReturnWaybill = async (filePath?: string) => {
+        if (!filePath || !loggedInUser?.businessId) return;
+        try {
+            const url = filePath.startsWith('http') ? filePath : await getPublicUrl(loggedInUser.businessId, filePath);
+            if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (e: any) {
+            toast({ title: 'Could not open return waybill', description: e.message, variant: 'destructive' });
+        }
+    };
+
+    const handleOpenReturnDialog = (item: JobOrderItem, defaultMode: 'send_to_workshop' | 'inspect_and_confirm' = 'send_to_workshop') => {
         setItemToReturn(item);
         setReturnWaybillFile(null);
         setUploadProgress(0);
+        setReturnActionType(item.returnPendingInspection ? 'inspect_and_confirm' : defaultMode);
+        setReturnCondition(item.returnCondition || 'Good (Ready for Stock / Re-Rent)');
+        setReturnInspectionNotes(item.returnInspectionNotes || '');
         setIsReturnDialogOpen(true);
     };
 
     const handleConfirmReturn = async () => {
-        if (!selectedJobOrder || !itemToReturn || !returnWaybillFile || !loggedInUser?.businessId) {
-            toast({ title: 'Return Waybill Required', description: 'Please upload the customer\'s return waybill.', variant: 'destructive' });
+        if (!selectedJobOrder || !itemToReturn || !loggedInUser?.businessId) {
+            toast({ title: 'Error', description: 'Missing required return information.', variant: 'destructive' });
+            return;
+        }
+
+        if (!returnWaybillFile && !itemToReturn.returnDocumentPath) {
+            toast({ title: 'Return Waybill Required', description: 'Please upload the customer\'s return waybill document.', variant: 'destructive' });
             return;
         }
 
         setIsProcessingReturn(true);
         setUploadProgress(0);
         try {
-            const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
-            const newFileName = `${Date.now()}-${returnWaybillFile.name}`;
-            const renamedFile = new File([returnWaybillFile], newFileName, { type: returnWaybillFile.type });
-            const filePath = `${folderPath}/${newFileName}`;
-            
-            await uploadFile(loggedInUser.businessId!, folderPath, renamedFile, setUploadProgress);
+            let filePath = itemToReturn.returnDocumentPath || '';
+            if (returnWaybillFile) {
+                const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
+                const newFileName = `${Date.now()}-${returnWaybillFile.name}`;
+                const renamedFile = new File([returnWaybillFile], newFileName, { type: returnWaybillFile.type });
+                filePath = `${folderPath}/${newFileName}`;
+                await uploadFile(loggedInUser.businessId!, folderPath, renamedFile, setUploadProgress);
+            }
 
             await runTransaction(db, async (transaction) => {
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
@@ -4619,7 +4642,7 @@ export default function JobOrdersPage() {
 
                 let invRef;
                 let invDocPromise;
-                if (targetInvId) {
+                if (targetInvId && returnActionType === 'inspect_and_confirm') {
                     invRef = doc(db, 'inventory', targetInvId);
                     invDocPromise = transaction.get(invRef);
                 }
@@ -4631,20 +4654,78 @@ export default function JobOrdersPage() {
                 }
     
                 const jobData = jobDoc.data() as JobOrder;
-                const updatedItems = jobData.items.map(item => 
-                    item.id === itemToReturn.id 
-                    ? { ...item, returned: true, returnDocumentPath: filePath, inventoryItemId: targetInvId || item.inventoryItemId } 
-                    : item
-                );
-                transaction.update(jobRef, { items: updatedItems });
+                const isSendToWorkshop = returnActionType === 'send_to_workshop';
+
+                const updatedItems = jobData.items.map(item => {
+                    if (item.id === itemToReturn.id) {
+                        if (isSendToWorkshop) {
+                            return {
+                                ...item,
+                                returnPendingInspection: true,
+                                returnReceivedAt: new Date().toISOString(),
+                                returnReceivedBy: loggedInUser?.name || 'Staff',
+                                returnDocumentPath: filePath || item.returnDocumentPath || '',
+                                returnInspectionNotes: returnInspectionNotes || item.returnInspectionNotes || '',
+                                inventoryItemId: targetInvId || item.inventoryItemId,
+                            };
+                        } else {
+                            return {
+                                ...item,
+                                returned: true,
+                                returnPendingInspection: false,
+                                returnInspected: true,
+                                returnInspectedAt: new Date().toISOString(),
+                                returnInspectedBy: loggedInUser?.name || 'Staff',
+                                returnCondition: returnCondition,
+                                returnInspectionNotes: returnInspectionNotes,
+                                returnDocumentPath: filePath || item.returnDocumentPath || '',
+                                inventoryItemId: targetInvId || item.inventoryItemId,
+                            };
+                        }
+                    }
+                    return item;
+                });
+
+                const returnMovement: JobMovement = {
+                    id: `mv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                    date: new Date().toISOString(),
+                    type: 'Return',
+                    recipientName: `${selectedJobOrder.customerName} → Workshop`,
+                    recipientAddress: 'Workshop Inspection Yard',
+                    details: isSendToWorkshop
+                        ? `Customer return logged for "${itemToReturn.description}". Routed to Workshop for physical condition inspection and return confirmation.${returnInspectionNotes ? ` Notes: ${returnInspectionNotes}` : ''}`
+                        : `Customer return inspected & confirmed (${returnCondition}) by ${loggedInUser?.name || 'Staff'}. Restocked into inventory.${returnInspectionNotes ? ` Notes: ${returnInspectionNotes}` : ''}`,
+                    items: [`${itemToReturn.description} (Qty: ${itemToReturn.quantity})`],
+                };
+
+                const nextMovements = [...(jobData.movements || []), returnMovement];
+
+                transaction.update(jobRef, sanitizeFirestoreData({
+                    items: updatedItems,
+                    movements: nextMovements,
+                }));
     
-                if (invRef && invDoc?.exists()) {
+                // Restock inventory only upon inspection confirmation
+                if (!isSendToWorkshop && invRef && invDoc?.exists()) {
                     const newQuantity = (invDoc.data().quantity || 0) + itemToReturn.quantity;
                     transaction.update(invRef, { quantity: newQuantity });
                 }
+
+                setSelectedJobOrder(prev => prev && prev.id === selectedJobOrder.id ? { ...prev, items: updatedItems, movements: nextMovements } : prev);
+                setJobOrders(prev => prev.map(j => j.id === selectedJobOrder.id ? { ...j, items: updatedItems, movements: nextMovements } : j));
             });
     
-            toast({ title: 'Item Returned', description: `${itemToReturn.description} has been marked as returned and inventory updated.` });
+            if (returnActionType === 'send_to_workshop') {
+                toast({
+                    title: 'Routed to Workshop',
+                    description: `${itemToReturn.description} received and sent to Workshop for physical condition inspection and return confirmation.`,
+                });
+            } else {
+                toast({
+                    title: 'Item Returned & Inspected',
+                    description: `${itemToReturn.description} marked as returned (${returnCondition}) and inventory updated.`,
+                });
+            }
             setIsReturnDialogOpen(false);
             setItemToReturn(null);
         } catch (error: any) {
@@ -6479,11 +6560,45 @@ export default function JobOrdersPage() {
                                                     {selectedJobOrder.type === 'Rental' && (
                                                         <TableCell className="text-right">
                                                             {item.returned ? (
-                                                                <Badge variant="default">Returned</Badge>
-                                                            ) : (
-                                                                <Button size="sm" variant="outline" onClick={() => handleOpenReturnDialog(item)} title="Mark Return">
-                                                                    <Undo2 className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Mark Return</span>
+                                                                <div className="flex flex-col items-end gap-0.5">
+                                                                    <Badge variant="outline" className="border-teal-500 bg-teal-50 text-teal-800 dark:bg-teal-950/40 dark:text-teal-300 font-semibold gap-1 text-[11px]">
+                                                                        <CheckCircle2 className="h-3 w-3 text-teal-600" />
+                                                                        Returned
+                                                                    </Badge>
+                                                                    {item.returnCondition && (
+                                                                        <span className="text-[10px] text-muted-foreground font-medium truncate max-w-[140px]" title={item.returnCondition}>
+                                                                            {item.returnCondition.split(' ')[0]}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            ) : item.returnPendingInspection ? (
+                                                                <div className="flex flex-col items-end gap-1">
+                                                                    <Badge variant="outline" className="border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 font-medium gap-1 text-[10px] animate-pulse">
+                                                                        <Clock className="h-3 w-3" />
+                                                                        In Workshop Inspection
+                                                                    </Badge>
+                                                                    <Button size="sm" variant="outline" className="h-6 text-[10px] px-2 border-purple-300 text-purple-700 hover:bg-purple-50" onClick={() => handleOpenReturnDialog(item, 'inspect_and_confirm')}>
+                                                                        Inspect Return
+                                                                    </Button>
+                                                                </div>
+                                                            ) : (item.waybilledQuantity || 0) > 0 || item.waybilled ? (
+                                                                <Button size="sm" variant="outline" onClick={() => handleOpenReturnDialog(item, 'send_to_workshop')} title="Receive Return & Send to Workshop">
+                                                                    <Undo2 className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Receive Return</span>
                                                                 </Button>
+                                                            ) : (
+                                                                <div className="flex justify-end">
+                                                                    {item.preRentalInspected || (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity ? (
+                                                                        <Badge variant="outline" className="border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] gap-1">
+                                                                            <CheckCircle className="h-3 w-3 text-emerald-600" />
+                                                                            Workshop Inspected
+                                                                        </Badge>
+                                                                    ) : (
+                                                                        <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[10px] gap-1">
+                                                                            <Wrench className="h-3 w-3 text-amber-600" />
+                                                                            Pre-Rental Prep
+                                                                        </Badge>
+                                                                    )}
+                                                                </div>
                                                             )}
                                                         </TableCell>
                                                     )}
@@ -10357,6 +10472,14 @@ export default function JobOrdersPage() {
                                     <span>Reset All Deliveries</span>
                                 </Button>
                             </div>
+                            {waybillJobOrder?.type === 'Rental' && (
+                                <div className="p-2.5 rounded-md border border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                                    <Wrench className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                    <span>
+                                        <strong>Rental Inspection Standard:</strong> Rental items are inspected and prepared in the Workshop before being waybilled out to the customer.
+                                    </span>
+                                </div>
+                            )}
                             <div className="space-y-2">
                                 {waybillJobOrder?.items.map(item => {
                                     const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
@@ -10387,6 +10510,19 @@ export default function JobOrdersPage() {
                                                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-700 border-amber-300 bg-amber-50 font-normal">
                                                                 Previously Delivered
                                                             </Badge>
+                                                        )}
+                                                        {waybillJobOrder?.type === 'Rental' && (
+                                                            item.preRentalInspected || (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity ? (
+                                                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-emerald-700 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1">
+                                                                    <CheckCircle className="h-3 w-3 text-emerald-600" />
+                                                                    <span>Workshop Inspected</span>
+                                                                </Badge>
+                                                            ) : (
+                                                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-700 border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1">
+                                                                    <Wrench className="h-3 w-3 text-amber-600" />
+                                                                    <span>Pre-Rental Inspection Pending</span>
+                                                                </Badge>
+                                                            )
                                                         )}
                                                     </div>
                                                 </div>
@@ -10835,30 +10971,122 @@ export default function JobOrdersPage() {
             </Dialog>
             
             <Dialog open={isReturnDialogOpen} onOpenChange={setIsReturnDialogOpen}>
-                <DialogContent>
+                <DialogContent className="max-w-lg">
                     <DialogHeader>
-                        <DialogTitle>Process Item Return</DialogTitle>
+                        <DialogTitle className="flex items-center gap-2 text-purple-700 dark:text-purple-400">
+                            <Undo2 className="h-5 w-5" />
+                            <span>Process Rental Return</span>
+                        </DialogTitle>
                         <DialogDescription>
-                            Confirm the return of "{itemToReturn?.description}" and upload the customer's return waybill.
+                            Receive returned equipment "{itemToReturn?.description}" ({itemToReturn?.quantity} unit(s)) from {selectedJobOrder?.customerName}.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 space-y-4">
+
+                    <div className="py-3 space-y-4 text-sm">
                         <div className="space-y-2">
-                            <Label htmlFor="return-waybill">Return Waybill Document</Label>
+                            <Label className="text-xs font-semibold">Return Workflow Destination</Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setReturnActionType('send_to_workshop')}
+                                    className={cn(
+                                        "p-2.5 rounded-md border text-left flex flex-col gap-1 transition-colors text-xs",
+                                        returnActionType === 'send_to_workshop'
+                                            ? "border-purple-600 bg-purple-50 text-purple-950 dark:bg-purple-950/40 dark:text-purple-200 ring-1 ring-purple-600"
+                                            : "border-border hover:bg-muted/40"
+                                    )}
+                                >
+                                    <div className="font-semibold flex items-center gap-1.5">
+                                        <Wrench className="h-3.5 w-3.5 text-purple-600" />
+                                        <span>Send to Workshop</span>
+                                    </div>
+                                    <span className="text-[10px] text-muted-foreground">Workshop inspects condition & tests before restocking.</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setReturnActionType('inspect_and_confirm')}
+                                    className={cn(
+                                        "p-2.5 rounded-md border text-left flex flex-col gap-1 transition-colors text-xs",
+                                        returnActionType === 'inspect_and_confirm'
+                                            ? "border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-200 ring-1 ring-emerald-600"
+                                            : "border-border hover:bg-muted/40"
+                                    )}
+                                >
+                                    <div className="font-semibold flex items-center gap-1.5">
+                                        <ClipboardCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                        <span>Inspect & Confirm Now</span>
+                                    </div>
+                                    <span className="text-[10px] text-muted-foreground">Inspect immediately and restock into inventory.</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        {returnActionType === 'inspect_and_confirm' && (
+                            <div className="space-y-1.5">
+                                <Label htmlFor="return-condition">Equipment Condition</Label>
+                                <select
+                                    id="return-condition"
+                                    value={returnCondition}
+                                    onChange={(e) => setReturnCondition(e.target.value)}
+                                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                >
+                                    <option value="Good (Ready for Stock / Re-Rent)">Good (Ready for Stock / Re-Rent)</option>
+                                    <option value="Cleaned & Serviced (Pass)">Cleaned & Serviced (Pass)</option>
+                                    <option value="Minor Wear / Acceptable">Minor Wear / Acceptable</option>
+                                    <option value="Damaged / Requires Workshop Repair">Damaged / Requires Workshop Repair</option>
+                                    <option value="Requires Recertification / Overhaul">Requires Recertification / Overhaul</option>
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="return-notes">
+                                {returnActionType === 'send_to_workshop' ? 'Return Remarks / Gate Notes' : 'Inspection Observations & Notes'}
+                            </Label>
+                            <Input
+                                id="return-notes"
+                                value={returnInspectionNotes}
+                                onChange={(e) => setReturnInspectionNotes(e.target.value)}
+                                placeholder={returnActionType === 'send_to_workshop' ? "e.g. Received at workshop gate, awaiting engineer inspection" : "e.g. Threads intact, cleaned, tested OK"}
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="return-waybill">
+                                {itemToReturn?.returnDocumentPath ? 'Update Customer Return Waybill (Optional)' : 'Customer Return Waybill Document *'}
+                            </Label>
                             <Input 
                                 id="return-waybill"
                                 type="file"
                                 onChange={(e) => setReturnWaybillFile(e.target.files ? e.target.files[0] : null)}
-                                required
                             />
+                            {itemToReturn?.returnDocumentPath && (
+                                <p className="text-[11px] text-muted-foreground">
+                                    Document already attached: <button type="button" onClick={() => handleOpenReturnWaybill(itemToReturn.returnDocumentPath)} className="underline text-primary font-medium">View Current Waybill</button>
+                                </p>
+                            )}
                         </div>
-                         {isProcessingReturn && <Progress value={uploadProgress} />}
+
+                        {isProcessingReturn && <Progress value={uploadProgress} />}
                     </div>
+
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsReturnDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleConfirmReturn} disabled={!returnWaybillFile || isProcessingReturn}>
-                            {isProcessingReturn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Undo2 className="mr-2 h-4 w-4" />}
-                            Confirm Return
+                        <Button variant="outline" onClick={() => setIsReturnDialogOpen(false)} disabled={isProcessingReturn}>
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={handleConfirmReturn}
+                            disabled={(!returnWaybillFile && !itemToReturn?.returnDocumentPath) || isProcessingReturn}
+                            className={returnActionType === 'send_to_workshop' ? "bg-purple-600 hover:bg-purple-700 text-white" : "bg-emerald-600 hover:bg-emerald-700 text-white"}
+                        >
+                            {isProcessingReturn ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : returnActionType === 'send_to_workshop' ? (
+                                <Wrench className="mr-2 h-4 w-4" />
+                            ) : (
+                                <ClipboardCheck className="mr-2 h-4 w-4" />
+                            )}
+                            {returnActionType === 'send_to_workshop' ? 'Send to Workshop for Inspection' : 'Confirm Return & Restock Inventory'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
