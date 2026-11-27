@@ -166,7 +166,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     return <Badge variant={variant}>{label}</Badge>;
 };
 
-type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid';
+type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid' | 'finished';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -840,11 +840,18 @@ export default function JobOrdersPage() {
             return isWithinInterval(joDate, { start: fromDate, end: toDate });
         });
 
+        const isJobFinished = (j: JobOrder) => {
+            if (j.paymentStatus !== 'Fully Paid') return false;
+            const isCompleted = j.status === 'Completed' || j.status === 'Billed';
+            const isReturned = j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).every(i => i.returned);
+            return isCompleted || isReturned;
+        };
+
         return {
             all: baseList.length,
             not_started: baseList.filter(j => j.status === 'Not Started').length,
             in_progress: baseList.filter(j => j.status === 'In Progress').length,
-            completed: baseList.filter(j => j.status === 'Completed' || j.status === 'Billed').length,
+            completed: baseList.filter(j => (j.status === 'Completed' || j.status === 'Billed') && !isJobFinished(j)).length,
             rented: baseList.filter(j => {
                 if (j.type !== 'Rental' && j.status !== 'Rented Out') return false;
                 const items = j.items || [];
@@ -854,14 +861,22 @@ export default function JobOrdersPage() {
                 const hasBeenDispatched = j.status === 'Rented Out' || items.some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
                 return hasBeenDispatched && items.some(i => !i.returned);
             }).length,
-            returned: baseList.filter(j => j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).some(i => i.returned)).length,
+            returned: baseList.filter(j => j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).some(i => i.returned) && !isJobFinished(j)).length,
             unpaid: baseList.filter(j => j.paymentStatus === 'Unpaid').length,
             partially_paid: baseList.filter(j => j.paymentStatus === 'Partially Paid').length,
-            paid: baseList.filter(j => j.paymentStatus === 'Fully Paid').length,
+            paid: baseList.filter(j => j.paymentStatus === 'Fully Paid' && !isJobFinished(j)).length,
+            finished: baseList.filter(j => isJobFinished(j)).length,
         };
     }, [jobOrders, date, searchQuery]);
 
     const sortedJobOrders = useMemo(() => {
+        const isJobFinished = (j: JobOrder) => {
+            if (j.paymentStatus !== 'Fully Paid') return false;
+            const isCompleted = j.status === 'Completed' || j.status === 'Billed';
+            const isReturned = j.type === 'Rental' && (j.items || []).length > 0 && (j.items || []).every(i => i.returned);
+            return isCompleted || isReturned;
+        };
+
         return [...jobOrders]
             .filter(jo => {
                 const lowercasedQuery = searchQuery.toLowerCase();
@@ -885,7 +900,7 @@ export default function JobOrdersPage() {
             .filter(jo => {
                 if (activeTab === 'not_started') return jo.status === 'Not Started';
                 if (activeTab === 'in_progress') return jo.status === 'In Progress';
-                if (activeTab === 'completed') return jo.status === 'Completed' || jo.status === 'Billed';
+                if (activeTab === 'completed') return (jo.status === 'Completed' || jo.status === 'Billed') && !isJobFinished(jo);
                 if (activeTab === 'rented') {
                     if (jo.type !== 'Rental' && jo.status !== 'Rented Out') return false;
                     const items = jo.items || [];
@@ -895,10 +910,11 @@ export default function JobOrdersPage() {
                     const hasBeenDispatched = jo.status === 'Rented Out' || items.some(i => (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
                     return hasBeenDispatched && items.some(i => !i.returned);
                 }
-                if (activeTab === 'returned') return jo.type === 'Rental' && (jo.items || []).length > 0 && (jo.items || []).some(i => i.returned);
+                if (activeTab === 'returned') return jo.type === 'Rental' && (jo.items || []).length > 0 && (jo.items || []).some(i => i.returned) && !isJobFinished(jo);
                 if (activeTab === 'unpaid') return jo.paymentStatus === 'Unpaid';
                 if (activeTab === 'partially_paid') return jo.paymentStatus === 'Partially Paid';
-                if (activeTab === 'paid') return jo.paymentStatus === 'Fully Paid';
+                if (activeTab === 'paid') return jo.paymentStatus === 'Fully Paid' && !isJobFinished(jo);
+                if (activeTab === 'finished') return isJobFinished(jo);
                 return true;
             })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -7424,6 +7440,10 @@ export default function JobOrdersPage() {
                             <TabsTrigger value="paid" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>Paid</span>
                                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200">{tabCounts.paid}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="finished" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Finished</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-emerald-600 text-white dark:bg-emerald-700">{tabCounts.finished}</Badge>
                             </TabsTrigger>
                         </TabsList>
                     </Tabs>
