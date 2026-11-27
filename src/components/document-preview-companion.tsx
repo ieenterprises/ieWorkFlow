@@ -78,10 +78,14 @@ export interface DocumentPreviewCompanionProps {
   
   // Items
   items: JobOrderItem[];
+  selectedItems?: JobOrderItem[];
   selectedItemIds: Set<string>;
   onToggleItem: (id: string) => void;
   onSelectAllItems: () => void;
   onDeselectAllItems: () => void;
+  onItemChange?: (itemId: string, field: 'quantity' | 'price', value: number) => void;
+  currencySymbol?: string;
+  canViewFinancials?: boolean;
   
   // Taxes (Invoice & Proforma Invoice)
   availableTaxes?: Tax[];
@@ -172,10 +176,14 @@ export function DocumentPreviewCompanion({
   customerSignatory,
   onCustomerSignatoryChange,
   items,
+  selectedItems,
   selectedItemIds,
   onToggleItem,
   onSelectAllItems,
   onDeselectAllItems,
+  onItemChange,
+  currencySymbol = '',
+  canViewFinancials = true,
   availableTaxes = [],
   selectedTaxIds = new Set(),
   onToggleTax,
@@ -1510,17 +1518,20 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 11: ITEMS SELECTION */}
+        {/* STEP 11: ITEMS SELECTION & QUANTITY / PRICE EDITING */}
         {currentStep.key === 'items' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                   <CheckSquare className="h-4 w-4 text-primary" />
-                  <span>Select Items to Include</span>
+                  <span>Select & Edit Items to Include</span>
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Currently <strong className="text-foreground">{selectedItemIds.size} of {items.length}</strong> items are included in this {documentType}.
+                  Currently <strong className="text-foreground">{selectedItemIds.size} of {items.length}</strong> items included in this {documentType}.
+                  {onItemChange && (
+                    <span> You can adjust <strong>Quantity</strong>{documentType !== 'Waybill' && canViewFinancials ? <> and <strong>Unit Price / Amount</strong></> : null} directly below.</span>
+                  )}
                 </p>
               </div>
 
@@ -1546,29 +1557,144 @@ export function DocumentPreviewCompanion({
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-background border max-h-48 overflow-y-auto space-y-1.5">
+            <div className="p-3 rounded-lg bg-background border max-h-60 overflow-y-auto space-y-2">
               {items.map((item) => {
                 const isSelected = selectedItemIds.has(item.id);
+                const liveItem = (selectedItems || []).find((si) => si.id === item.id) || item;
+                const qty = liveItem.quantity && liveItem.quantity > 0 ? liveItem.quantity : 1;
+                const unitPrice = typeof liveItem.price === 'number' ? liveItem.price : 0;
+                const defaultRentalDays = jobOrder.rentalDays && jobOrder.rentalDays > 0 ? jobOrder.rentalDays : 1;
+                const effectiveDays = isRental
+                  ? (liveItem.rentalDays && liveItem.rentalDays > 0 ? liveItem.rentalDays : defaultRentalDays)
+                  : 1;
+                const lineAmount = Math.round(qty * unitPrice * effectiveDays * 100) / 100;
+                const showPriceControls = Boolean(onItemChange && documentType !== 'Waybill' && canViewFinancials && !hidePrices);
+
                 return (
                   <div
                     key={item.id}
                     onClick={() => onToggleItem(item.id)}
-                    className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-muted/15 hover:bg-muted/40 cursor-pointer"
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs p-2 rounded-md border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-muted/15 hover:bg-muted/30 border-border'
+                        : 'bg-muted/30 border-dashed opacity-60'
+                    }`}
                   >
-                    <Checkbox
-                      id={`companion-item-${item.id}`}
-                      checked={isSelected}
-                      onCheckedChange={() => onToggleItem(item.id)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                    <label htmlFor={`companion-item-${item.id}`} className="flex-1 cursor-pointer truncate">
-                      <span className="font-medium text-foreground">{item.description}</span>
-                      <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
-                    </label>
+                    <div className="flex items-center space-x-2 min-w-0 flex-1">
+                      <Checkbox
+                        id={`companion-item-${item.id}`}
+                        checked={isSelected}
+                        onCheckedChange={() => onToggleItem(item.id)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <label htmlFor={`companion-item-${item.id}`} className="flex-1 cursor-pointer truncate">
+                        <span className="font-medium text-foreground">{item.description}</span>
+                        {!isSelected && (
+                          <span className="text-muted-foreground ml-1">(Qty: {qty})</span>
+                        )}
+                        {isSelected && isRental && effectiveDays > 1 && (
+                          <span className="text-[10px] text-purple-600 dark:text-purple-400 font-medium ml-1.5">
+                            ({effectiveDays} days)
+                          </span>
+                        )}
+                      </label>
+                    </div>
+
+                    {isSelected && onItemChange ? (
+                      <div
+                        className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] text-muted-foreground font-semibold">Qty:</span>
+                          <Input
+                            type="number"
+                            min={1}
+                            value={qty}
+                            onChange={(e) => {
+                              const nextQty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                              onItemChange(item.id, 'quantity', nextQty);
+                            }}
+                            className="h-7 w-16 text-xs font-mono px-1.5 text-center bg-background"
+                          />
+                        </div>
+
+                        {showPriceControls && (
+                          <>
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-muted-foreground font-semibold">
+                                {isRental ? 'Rate:' : 'Price:'}
+                              </span>
+                              <div className="relative flex items-center">
+                                {currencySymbol && (
+                                  <span className="text-[10px] text-muted-foreground mr-0.5 font-mono">{currencySymbol}</span>
+                                )}
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min={0}
+                                  value={unitPrice}
+                                  onChange={(e) => {
+                                    const nextPrice = e.target.value === '' ? 0 : (parseFloat(e.target.value) || 0);
+                                    onItemChange(item.id, 'price', Math.max(0, nextPrice));
+                                  }}
+                                  className="h-7 w-24 text-xs font-mono px-1.5 text-right bg-background"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-muted-foreground font-semibold">Amount:</span>
+                              <div className="relative flex items-center">
+                                {currencySymbol && (
+                                  <span className="text-[10px] text-muted-foreground mr-0.5 font-mono">{currencySymbol}</span>
+                                )}
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min={0}
+                                  value={lineAmount}
+                                  onChange={(e) => {
+                                    const targetAmt = e.target.value === '' ? 0 : Math.max(0, parseFloat(e.target.value) || 0);
+                                    const divisor = Math.max(1, qty * effectiveDays);
+                                    const derivedUnit = Math.round((targetAmt / divisor) * 100) / 100;
+                                    onItemChange(item.id, 'price', derivedUnit);
+                                  }}
+                                  className="h-7 w-28 text-xs font-mono font-semibold px-1.5 text-right bg-background"
+                                  title="Edit total line amount (automatically updates unit price)"
+                                />
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ) : isSelected ? (
+                      <span className="text-muted-foreground text-[11px] shrink-0">(Qty: {qty})</span>
+                    ) : null}
                   </div>
                 );
               })}
             </div>
+
+            {documentType !== 'Waybill' && canViewFinancials && !hidePrices && selectedItemIds.size > 0 && (
+              <div className="flex items-center justify-end gap-2 text-xs px-1">
+                <span className="text-muted-foreground font-medium">Selected Items Subtotal:</span>
+                <span className="font-mono font-bold text-foreground">
+                  {currencySymbol}
+                  {items
+                    .filter((it) => selectedItemIds.has(it.id))
+                    .reduce((sum, it) => {
+                      const live = (selectedItems || []).find((si) => si.id === it.id) || it;
+                      const defaultDays = jobOrder.rentalDays && jobOrder.rentalDays > 0 ? jobOrder.rentalDays : 1;
+                      const days = isRental
+                        ? (live.rentalDays && live.rentalDays > 0 ? live.rentalDays : defaultDays)
+                        : 1;
+                      return sum + (live.quantity || 1) * (live.price || 0) * days;
+                    }, 0)
+                    .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            )}
 
             <div className="flex justify-end pt-1">
               <Button
@@ -1629,7 +1755,7 @@ export function DocumentPreviewCompanion({
                 <div className="text-xs">
                   <span className="font-semibold text-emerald-900 dark:text-emerald-200 block">Update Job Order in Database:</span>
                   <span className="text-[11px] text-muted-foreground">
-                    Saves all currency, contact person, and tax changes back to Job Order #{jobOrder.jobOrderNumber}.
+                    Saves all item quantities, prices/amounts, currency, contact person, and tax changes back to Job Order #{jobOrder.jobOrderNumber}.
                   </span>
                 </div>
                 <Button

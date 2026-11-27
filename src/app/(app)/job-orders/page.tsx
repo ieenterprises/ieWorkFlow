@@ -1079,29 +1079,30 @@ export default function JobOrdersPage() {
         return Boolean(editingJobOrder?.items?.some(it => it.partNumber && it.partNumber.trim() !== ''));
     }, [editingJobOrder?.items]);
 
-    const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
-        if (!documents || !loggedInUser?.businessId) return;
-        
-        const newUrls: Record<string, string> = {};
-        const urlsToFetch = documents.filter(doc => !documentUrls[doc.path]);
+    const fetchedDocPathsRef = useRef<Set<string>>(new Set());
 
+    const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
+        if (!documents || documents.length === 0 || !loggedInUser?.businessId) return;
+        
+        const urlsToFetch = documents.filter(doc => doc.path && !fetchedDocPathsRef.current.has(doc.path));
         if (urlsToFetch.length === 0) return;
 
+        urlsToFetch.forEach(doc => fetchedDocPathsRef.current.add(doc.path));
+
+        const newUrls: Record<string, string> = {};
         await Promise.all(urlsToFetch.map(async (doc) => {
             try {
                 const url = await getPublicUrl(loggedInUser.businessId!, doc.path);
-                newUrls[doc.path] = url;
+                if (url) newUrls[doc.path] = url;
             } catch (e) {
                 console.error("Could not get document URL", e);
-                newUrls[doc.path] = ''; // Prevent re-fetching on error
             }
         }));
 
-        if(Object.keys(newUrls).length > 0) {
+        if (Object.keys(newUrls).length > 0) {
             setDocumentUrls(prev => ({ ...prev, ...newUrls }));
         }
-
-    }, [loggedInUser?.businessId, documentUrls]);
+    }, [loggedInUser?.businessId]);
     
     useEffect(() => {
         fetchDocumentUrls(allPublicDocuments);
@@ -3615,12 +3616,26 @@ export default function JobOrdersPage() {
                 }
                 return it;
             });
+
+            let nextDiscount = prev.jobOrder.discount;
+            if (prev.jobOrder.discountPercentage && prev.jobOrder.discountPercentage > 0) {
+                const isJobRental = prev.jobOrder.type === 'Rental';
+                const defaultDays = (prev.jobOrder.rentalDays && prev.jobOrder.rentalDays > 0) ? prev.jobOrder.rentalDays : 1;
+                const gross = updatedItems.reduce((acc, it) => {
+                    const days = isJobRental ? ((it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays) : 1;
+                    return acc + (it.price || 0) * (it.quantity || 1) * days;
+                }, 0) + (isJobRental ? ((prev.jobOrder.rentalCharges || []).reduce((acc: number, c: any) => acc + (c.amount || 0), 0)) : 0);
+                nextDiscount = gross > 0 ? Math.round(((gross * prev.jobOrder.discountPercentage) / 100) * 100) / 100 : 0;
+                setPrintDiscountAmount(nextDiscount);
+            }
+
             return {
                 ...prev,
                 items: updatedItems,
                 jobOrder: {
                     ...prev.jobOrder,
                     items: updatedJobItems,
+                    discount: nextDiscount,
                 }
             };
         });
@@ -3802,6 +3817,14 @@ export default function JobOrdersPage() {
         try {
             const jobOrderId = documentToPrint.jobOrder.id;
             const currentJob = jobOrders.find(j => j.id === jobOrderId) || documentToPrint.jobOrder;
+            const canPersistEditedItems = !activeHistoryRecord && !selectedWaybillTrancheId;
+            const syncedItems = canPersistEditedItems
+                ? (documentToPrint.jobOrder.items || currentJob.items || [])
+                : (currentJob.items || []);
+            const effectiveJobForCalc: JobOrder = {
+                ...currentJob,
+                items: syncedItems,
+            };
             
             // Calculate active added tax rate
             const activeTaxes = availablePrintTaxes.filter(t => selectedTaxIds.has(t.id));
@@ -3809,10 +3832,10 @@ export default function JobOrdersPage() {
                 .filter(t => t.type === 'Added')
                 .reduce((acc, t) => acc + (t.rate || 0), 0);
             
-            const gross = calculateJobSubtotal(currentJob);
-            const disc = currentJob.discountPercentage && currentJob.discountPercentage > 0
-                ? Math.round(((gross * currentJob.discountPercentage) / 100) * 100) / 100
-                : (currentJob.discount || 0);
+            const gross = calculateJobSubtotal(effectiveJobForCalc);
+            const disc = effectiveJobForCalc.discountPercentage && effectiveJobForCalc.discountPercentage > 0
+                ? Math.round(((gross * effectiveJobForCalc.discountPercentage) / 100) * 100) / 100
+                : (effectiveJobForCalc.discount || 0);
             const netAfterDisc = Math.max(0, gross - disc);
             const syncedVat = addedTaxRate > 0 ? Math.round(((netAfterDisc * addedTaxRate) / 100) * 100) / 100 : 0;
 
@@ -3820,6 +3843,17 @@ export default function JobOrdersPage() {
                 currency: selectedPrintCurrency || currentJob.currency || currency || 'NGN',
                 contactPerson: customContactPerson || currentJob.contactPerson || '',
             };
+
+            if (canPersistEditedItems) {
+                updates.items = syncedItems;
+                const effectiveVat = (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice' || documentToPrint.type === 'Full Report')
+                    ? syncedVat
+                    : (currentJob.vat || 0);
+                updates.finalCost = Math.round((netAfterDisc + effectiveVat) * 100) / 100;
+                if (effectiveJobForCalc.discountPercentage && effectiveJobForCalc.discountPercentage > 0) {
+                    updates.discount = disc;
+                }
+            }
 
             // If Invoice / Proforma / Full Report, also update taxes on Job Order
             if (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice' || documentToPrint.type === 'Full Report') {
@@ -3840,11 +3874,18 @@ export default function JobOrdersPage() {
             const updatedJob = { ...currentJob, ...safeData };
             setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? updatedJob : jo));
             setSelectedJobOrder(updatedJob);
-            setDocumentToPrint(prev => prev ? { ...prev, jobOrder: updatedJob } : null);
+            setDocumentToPrint(prev => {
+                if (!prev) return null;
+                if (!canPersistEditedItems) {
+                    return { ...prev, jobOrder: { ...prev.jobOrder, currency: updates.currency, contactPerson: updates.contactPerson } };
+                }
+                const refreshedSelected = (updatedJob.items || []).filter((it: JobOrderItem) => selectedPrintItemIds.has(it.id));
+                return { ...prev, items: refreshedSelected, jobOrder: updatedJob };
+            });
             
             toast({
                 title: "Job Order Updated",
-                description: `All companion changes (currency: ${updates.currency}, contact: ${updates.contactPerson || 'None'}, taxes: ${addedTaxRate}%) have been saved to the Job Order.`,
+                description: `All companion changes (items, quantities, prices, currency: ${updates.currency}, contact: ${updates.contactPerson || 'None'}) have been saved to the Job Order.`,
             });
         } catch (err: any) {
             console.error("Error saving companion changes to Job Order:", err);
@@ -9262,10 +9303,14 @@ export default function JobOrdersPage() {
                                     customerSignatory={customerSignatory}
                                     onCustomerSignatoryChange={setCustomerSignatory}
                                     items={documentToPrint.jobOrder.items || []}
+                                    selectedItems={documentToPrint.items || []}
                                     selectedItemIds={selectedPrintItemIds}
                                     onToggleItem={handleTogglePrintItem}
                                     onSelectAllItems={handleSelectAllPrintItems}
                                     onDeselectAllItems={handleDeselectAllPrintItems}
+                                    onItemChange={handleSnapshotItemChange}
+                                    currencySymbol={activeJobSymbol}
+                                    canViewFinancials={canViewFinancials}
                                     splitPercentage={splitPercentage}
                                     onSplitPercentageChange={setSplitPercentage}
                                     availableTaxes={availablePrintTaxes}

@@ -94,9 +94,9 @@ export default function WorkFlowPage() {
         return Boolean(workshopItems?.some(it => it.partNumber && it.partNumber.trim() !== ''));
     }, [workshopItems]);
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
-    const [collapsedJobIds, setCollapsedJobIds] = useState<Set<string>>(new Set());
+    const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(() => new Set());
     const toggleJobCollapse = (jobId: string) => {
-        setCollapsedJobIds(prev => {
+        setExpandedJobIds(prev => {
             const next = new Set(prev);
             if (next.has(jobId)) next.delete(jobId);
             else next.add(jobId);
@@ -104,10 +104,12 @@ export default function WorkFlowPage() {
         });
     };
     const toggleCollapseAll = () => {
-        if (collapsedJobIds.size === jobOrderDetails.length) {
-            setCollapsedJobIds(new Set());
+        const targetList = filteredJobOrderDetails.length > 0 ? filteredJobOrderDetails : jobOrderDetails;
+        const allExpanded = targetList.length > 0 && targetList.every(j => expandedJobIds.has(j.id));
+        if (allExpanded) {
+            setExpandedJobIds(new Set());
         } else {
-            setCollapsedJobIds(new Set(jobOrderDetails.map(j => j.id)));
+            setExpandedJobIds(new Set(targetList.map(j => j.id)));
         }
     };
     const [newCustomerName, setNewCustomerName] = useState("");
@@ -815,6 +817,34 @@ export default function WorkFlowPage() {
 
 
     const jobOrderDetails = useMemo(() => {
+        const usersById = new Map<string, User>();
+        (users || []).forEach(u => {
+            if (u.id) usersById.set(u.id, u);
+        });
+
+        const inventoryById = new Map<string, InventoryItem>();
+        const inventoryByName = new Map<string, InventoryItem>();
+        (inventory || []).forEach(inv => {
+            if (inv.id) inventoryById.set(inv.id, inv);
+            if (inv.name) inventoryByName.set(inv.name.trim().toLowerCase(), inv);
+        });
+
+        const complaintsByJobId = new Map<string, Complaint[]>();
+        (complaints || []).forEach(c => {
+            if (!c.jobOrderId) return;
+            const arr = complaintsByJobId.get(c.jobOrderId) || [];
+            arr.push(c);
+            complaintsByJobId.set(c.jobOrderId, arr);
+        });
+
+        const tasksByJobId = new Map<string, Task[]>();
+        (tasks || []).forEach(t => {
+            if (!t.jobOrderId) return;
+            const arr = tasksByJobId.get(t.jobOrderId) || [];
+            arr.push(t);
+            tasksByJobId.set(t.jobOrderId, arr);
+        });
+
         return inProgressJobs.map(job => {
             const normJobId = job.id?.trim().toLowerCase();
             const normJobNumber = job.jobOrderNumber?.trim().toLowerCase();
@@ -833,11 +863,9 @@ export default function WorkFlowPage() {
             }).map(req => {
                 const itemsCost = (req.items || []).reduce((acc, item) => {
                     let unitPrice = (typeof item.price === 'number' && item.price > 0) ? item.price : 0;
-                    if (unitPrice <= 0 && inventory && inventory.length > 0) {
-                        const matchedInv = inventory.find(i =>
-                            (item.inventoryItemId && i.id === item.inventoryItemId) ||
-                            (item.name && i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())
-                        );
+                    if (unitPrice <= 0 && (inventoryById.size > 0 || inventoryByName.size > 0)) {
+                        const matchedInv = (item.inventoryItemId ? inventoryById.get(item.inventoryItemId) : undefined)
+                            || (item.name ? inventoryByName.get(item.name.trim().toLowerCase()) : undefined);
                         if (matchedInv && typeof matchedInv.price === 'number') {
                             unitPrice = matchedInv.price;
                         }
@@ -853,7 +881,7 @@ export default function WorkFlowPage() {
 
                 return {
                     ...req,
-                    requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+                    requesterName: (req.requestedById ? usersById.get(req.requestedById)?.name : undefined) || 'N/A',
                     usedCost: finalUsedCost,
                 };
             });
@@ -869,13 +897,13 @@ export default function WorkFlowPage() {
 
             const allDocuments = [...jobDocuments, ...requestDocuments].filter(doc => !doc.isPrivate);
             
-            const jobComplaints = complaints.filter(c => c.jobOrderId === job.id)
+            const jobComplaints = [...(complaintsByJobId.get(job.id) || [])]
                 .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-            const jobTasks = tasks.filter(t => t.jobOrderId === job.id).map(t => ({
+            const jobTasks = (tasksByJobId.get(job.id) || []).map(t => ({
                 ...t,
-                createdByInfo: users.find(u => u.id === t.createdBy),
-                assigneesInfo: t.assignedToIds.map(id => users.find(u => u.id === id)).filter(Boolean) as User[],
+                createdByInfo: t.createdBy ? usersById.get(t.createdBy) : undefined,
+                assigneesInfo: (t.assignedToIds || []).map(id => usersById.get(id)).filter(Boolean) as User[],
             })).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
             return {
@@ -886,7 +914,7 @@ export default function WorkFlowPage() {
                 tasks: jobTasks,
             };
         });
-    }, [inProgressJobs, requests, users, complaints, tasks]);
+    }, [inProgressJobs, requests, users, complaints, tasks, inventory]);
 
     const filteredJobOrderDetails = useMemo(() => {
         const q = workshopSearchQuery.trim().toLowerCase();
@@ -936,32 +964,38 @@ export default function WorkFlowPage() {
         });
     }, [jobOrderDetails, workshopSearchQuery]);
     
+    // Only resolve public attachment URLs for currently expanded jobs (never block initial /workshop mount)
     const allPublicDocuments = useMemo(() => {
-        return jobOrderDetails.flatMap(jod => jod.documents);
-    }, [jobOrderDetails]);
+        const isSearchActive = workshopSearchQuery.trim().length > 0;
+        return filteredJobOrderDetails
+            .filter(jod => isSearchActive || expandedJobIds.has(jod.id))
+            .flatMap(jod => jod.documents);
+    }, [filteredJobOrderDetails, expandedJobIds, workshopSearchQuery]);
+
+    const fetchedDocPathsRef = useRef<Set<string>>(new Set());
     
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
-        if (!documents || !loggedInUser?.businessId) return;
+        if (!documents || documents.length === 0 || !loggedInUser?.businessId) return;
         
-        const newUrls: Record<string, string> = {};
-        const urlsToFetch = documents.filter(doc => !documentUrls[doc.path]);
-
+        const urlsToFetch = documents.filter(doc => doc.path && !fetchedDocPathsRef.current.has(doc.path));
         if (urlsToFetch.length === 0) return;
 
+        urlsToFetch.forEach(doc => fetchedDocPathsRef.current.add(doc.path));
+
+        const newUrls: Record<string, string> = {};
         await Promise.all(urlsToFetch.map(async (doc) => {
             try {
                 const url = await getPublicUrl(loggedInUser.businessId!, doc.path);
-                newUrls[doc.path] = url;
+                if (url) newUrls[doc.path] = url;
             } catch (e) {
                 console.error("Could not get document URL", e);
-                newUrls[doc.path] = ''; // Prevent re-fetching on error
             }
         }));
 
-        if(Object.keys(newUrls).length > 0) {
+        if (Object.keys(newUrls).length > 0) {
             setDocumentUrls(prev => ({ ...prev, ...newUrls }));
         }
-    }, [loggedInUser?.businessId, documentUrls]);
+    }, [loggedInUser?.businessId]);
 
      useEffect(() => {
         fetchDocumentUrls(allPublicDocuments);
@@ -1897,7 +1931,7 @@ export default function WorkFlowPage() {
                                 className="h-8 text-xs gap-1.5 self-start sm:self-auto"
                             >
                                 <ChevronsUpDown className="h-3.5 w-3.5" />
-                                <span>{collapsedJobIds.size === jobOrderDetails.length ? "Expand All Jobs" : "Collapse All Jobs"}</span>
+                                <span>{(filteredJobOrderDetails.length > 0 && filteredJobOrderDetails.every(j => expandedJobIds.has(j.id))) ? "Collapse All Jobs" : "Expand All Jobs"}</span>
                             </Button>
                         </div>
                     </div>
@@ -1911,7 +1945,7 @@ export default function WorkFlowPage() {
                         const totalItemUnits = job.items.reduce((acc, i) => acc + (i.quantity || 1), 0);
                         const completedItemUnits = job.items.reduce((acc, i) => acc + (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)), 0);
                         const deliveredItemUnits = job.items.reduce((acc, i) => acc + (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)), 0);
-                        const isCollapsed = workshopSearchQuery.trim().length > 0 ? false : collapsedJobIds.has(job.id);
+                        const isCollapsed = workshopSearchQuery.trim().length > 0 ? false : !expandedJobIds.has(job.id);
                         const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
 
                         return (
@@ -2037,7 +2071,11 @@ export default function WorkFlowPage() {
 
                                     {/* Collapsed summary strip */}
                                     {isCollapsed && (
-                                        <div className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground bg-muted/30 px-3 py-2 rounded-md">
+                                        <div
+                                            onClick={() => toggleJobCollapse(job.id)}
+                                            title="Click to expand job order details"
+                                            className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground bg-muted/30 hover:bg-muted/50 cursor-pointer transition-colors px-3 py-2 rounded-md"
+                                        >
                                             <div className="flex items-center gap-3 flex-wrap">
                                                 <span><strong>{job.items.length}</strong> {job.items.length === 1 ? 'item' : 'items'}</span>
                                                 <span>•</span>
@@ -4050,43 +4088,47 @@ export default function WorkFlowPage() {
                 </DialogContent>
             </Dialog>
 
-            <InventoryPosPickerModal
-                isOpen={isWorkshopPosOpen}
-                onClose={() => setIsWorkshopPosOpen(false)}
-                onConfirm={handleConfirmWorkshopPosPicks}
-                title={
-                    workshopJobType === 'Rental'
-                        ? "Select Rental Equipment from Inventory (POS)"
-                        : "Select Quote Items from Inventory (POS)"
-                }
-                description={
-                    workshopJobType === 'Rental'
-                        ? "Browse warehouse equipment and tools to add for rental."
-                        : "Browse warehouse items and choose quantities for this quote."
-                }
-                hidePrice={!canViewFinancials}
-                initialItems={workshopItems.map(it => ({
-                    inventoryItemId: it.inventoryItemId || null,
-                    name: it.description,
-                    quantity: it.quantity,
-                    price: it.price || 0,
-                }))}
-            />
+            {isWorkshopPosOpen && (
+                <InventoryPosPickerModal
+                    isOpen={isWorkshopPosOpen}
+                    onClose={() => setIsWorkshopPosOpen(false)}
+                    onConfirm={handleConfirmWorkshopPosPicks}
+                    title={
+                        workshopJobType === 'Rental'
+                            ? "Select Rental Equipment from Inventory (POS)"
+                            : "Select Quote Items from Inventory (POS)"
+                    }
+                    description={
+                        workshopJobType === 'Rental'
+                            ? "Browse warehouse equipment and tools to add for rental."
+                            : "Browse warehouse items and choose quantities for this quote."
+                    }
+                    hidePrice={!canViewFinancials}
+                    initialItems={workshopItems.map(it => ({
+                        inventoryItemId: it.inventoryItemId || null,
+                        name: it.description,
+                        quantity: it.quantity,
+                        price: it.price || 0,
+                    }))}
+                />
+            )}
 
-            <SheetPasteModal
-                isOpen={isWorkshopSheetModalOpen}
-                onClose={() => setIsWorkshopSheetModalOpen(false)}
-                onSave={handleSaveWorkshopSheetItems}
-                existingItems={workshopItems.map((it, idx) => ({
-                    sn: it.serialNumber || String(idx + 1),
-                    description: it.description,
-                    unitPrice: it.price || 0,
-                    quantity: it.quantity || 1,
-                }))}
-                currency={currency}
-                title="Workshop Job Sheet Items (Spreadsheet Option)"
-                description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
-            />
+            {isWorkshopSheetModalOpen && (
+                <SheetPasteModal
+                    isOpen={isWorkshopSheetModalOpen}
+                    onClose={() => setIsWorkshopSheetModalOpen(false)}
+                    onSave={handleSaveWorkshopSheetItems}
+                    existingItems={workshopItems.map((it, idx) => ({
+                        sn: it.serialNumber || String(idx + 1),
+                        description: it.description,
+                        unitPrice: it.price || 0,
+                        quantity: it.quantity || 1,
+                    }))}
+                    currency={currency}
+                    title="Workshop Job Sheet Items (Spreadsheet Option)"
+                    description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+                />
+            )}
 
             {/* Workshop Return Inspection Dialog */}
             <Dialog open={isReturnInspectionDialogOpen} onOpenChange={setIsReturnInspectionDialogOpen}>

@@ -24,6 +24,22 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     setIsClient(true);
   }, []);
 
+  // Ensure Radix Dialog / DropdownMenu transitions never leave document.body unclickable across page navigations
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const clearStuckPointerEvents = () => {
+      if (document.body.style.pointerEvents === 'none') {
+        const hasOpenModal = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
+        if (!hasOpenModal) {
+          document.body.style.pointerEvents = '';
+        }
+      }
+    };
+    clearStuckPointerEvents();
+    const timer = window.setTimeout(clearStuckPointerEvents, 150);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+
   const isSuperAdminPage = pathname.startsWith('/super-admin');
 
   useEffect(() => {

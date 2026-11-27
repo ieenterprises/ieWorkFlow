@@ -1,7 +1,7 @@
 
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Sidebar,
@@ -12,6 +12,7 @@ import {
   SidebarFooter,
   SidebarContent,
   SidebarMenuBadge,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   LayoutDashboard,
@@ -124,6 +125,29 @@ const allNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  // Pre-warm primary routes during browser idle time for instant sidebar navigation
+  useEffect(() => {
+    const coreRoutes = ['/workshop', '/job-orders', '/dashboard', '/tasks', '/requests', '/inventory'];
+    const timer = window.setTimeout(() => {
+      coreRoutes.forEach((route) => {
+        try {
+          router.prefetch(route);
+        } catch {
+          // ignore prefetch errors
+        }
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [router]);
+
   const { 
     loggedInUser, 
     logout, 
@@ -319,15 +343,33 @@ export function AppSidebar() {
             }
             const showBadge = badgeCount > 0;
             
+            const isPendingNav = pendingHref === item.href && pathname !== item.href;
+
             const button = (
               <SidebarMenuButton
                 asChild
-                isActive={pathname === item.href}
+                isActive={pathname === item.href || isPendingNav}
                 tooltip={item.label}
                 disabled={isDisabled}
               >
-                <Link href={isDisabled ? "#" : item.href} aria-disabled={isDisabled} tabIndex={isDisabled ? -1 : undefined} className={isDisabled ? "pointer-events-none" : ""}>
-                  <item.icon />
+                <Link
+                  href={isDisabled ? "#" : item.href}
+                  prefetch={!isDisabled}
+                  aria-disabled={isDisabled}
+                  tabIndex={isDisabled ? -1 : undefined}
+                  title={showBadge ? `${item.label} (${badgeCount} ${badgeDescription})` : item.label}
+                  className={isDisabled ? "pointer-events-none" : ""}
+                  onClick={() => {
+                    if (isDisabled) return;
+                    if (pathname !== item.href) {
+                      setPendingHref(item.href);
+                    }
+                    if (isMobile) {
+                      setOpenMobile(false);
+                    }
+                  }}
+                >
+                  {isPendingNav ? <RefreshCw className="animate-spin" /> : <item.icon />}
                   <span>{item.label}</span>
                 </Link>
               </SidebarMenuButton>
@@ -346,10 +388,7 @@ export function AppSidebar() {
                   button
                 )}
                 {showBadge && (
-                  <SidebarMenuBadge
-                    title={`${badgeCount} ${badgeDescription}`}
-                    className="cursor-help"
-                  >
+                  <SidebarMenuBadge>
                     {badgeCount}
                   </SidebarMenuBadge>
                 )}
