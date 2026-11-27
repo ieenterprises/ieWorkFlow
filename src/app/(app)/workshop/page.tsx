@@ -10,7 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2 } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2, Search } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -767,6 +768,7 @@ export default function WorkFlowPage() {
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
+    const [workshopSearchQuery, setWorkshopSearchQuery] = useState("");
 
 
 
@@ -784,7 +786,27 @@ export default function WorkFlowPage() {
                 }
                 return false;
             })
-            .sort((a, b) => new Date(a.date).getTime() - new Date(a.date).getTime());
+                        .sort((a, b) => {
+                const extractTrailingSeq = (jobNum?: string): number => {
+                    if (!jobNum) return -1;
+                    const m = jobNum.match(/(\d+)\s*$/);
+                    return m ? parseInt(m[1], 10) : -1;
+                };
+                const timeA = new Date(a.date).getTime() || 0;
+                const timeB = new Date(b.date).getTime() || 0;
+                const dayA = a.date ? a.date.slice(0, 10) : '';
+                const dayB = b.date ? b.date.slice(0, 10) : '';
+                if (dayA !== dayB) {
+                    return timeB - timeA;
+                }
+                const seqA = extractTrailingSeq(a.jobOrderNumber);
+                const seqB = extractTrailingSeq(b.jobOrderNumber);
+                if (seqA !== seqB && seqA >= 0 && seqB >= 0) {
+                    return seqB - seqA;
+                }
+                if (timeB !== timeA) return timeB - timeA;
+                return (b.jobOrderNumber || '').localeCompare(a.jobOrderNumber || '');
+            });
     }, [jobOrders]);
     
     const sortedWorkshopStages = useMemo(() => {
@@ -865,6 +887,54 @@ export default function WorkFlowPage() {
             };
         });
     }, [inProgressJobs, requests, users, complaints, tasks]);
+
+    const filteredJobOrderDetails = useMemo(() => {
+        const q = workshopSearchQuery.trim().toLowerCase();
+        if (!q) return jobOrderDetails;
+        return jobOrderDetails.filter(job => {
+            const topFields = [
+                job.jobOrderNumber,
+                `#${job.jobOrderNumber}`,
+                job.customerName,
+                job.contactPerson,
+                job.poNumber,
+                ...(job.poNumbers || []).map(p => p.poNumber),
+                job.type === 'Rental' ? 'rental order' : 'non-rental order',
+                job.status,
+                job.description,
+                job.generalRemark,
+            ];
+            if (topFields.some(val => val && String(val).toLowerCase().includes(q))) {
+                return true;
+            }
+            if ((job.items || []).some(it =>
+                [it.description, it.serialNumber, it.partNumber, it.remark, it.returnCondition, it.returnInspectionNotes]
+                    .some(val => val && String(val).toLowerCase().includes(q))
+            )) {
+                return true;
+            }
+            if ((job.movements || []).some(mv =>
+                [mv.recipientName, mv.recipientAddress, mv.details, ...(mv.items || [])]
+                    .some(val => val && String(val).toLowerCase().includes(q))
+            )) {
+                return true;
+            }
+            if ((job.tasks || []).some(t => t.description?.toLowerCase().includes(q))) {
+                return true;
+            }
+            if ((job.complaints || []).some(c => c.subject?.toLowerCase().includes(q) || c.complaint?.toLowerCase().includes(q))) {
+                return true;
+            }
+            if ((job.requests || []).some(r =>
+                r.description?.toLowerCase().includes(q) ||
+                r.requesterName?.toLowerCase().includes(q) ||
+                (r.items || []).some(ri => ri.name?.toLowerCase().includes(q))
+            )) {
+                return true;
+            }
+            return false;
+        });
+    }, [jobOrderDetails, workshopSearchQuery]);
     
     const allPublicDocuments = useMemo(() => {
         return jobOrderDetails.flatMap(jod => jod.documents);
@@ -933,6 +1003,33 @@ export default function WorkFlowPage() {
         setJobOrders(prev => prev.map(j => j.id === jobId ? {...j, items: updatedItems} : j));
     };
 
+    const handleSetCompletedStages = async (jobId: string, itemId: string, stageIds: string[]) => {
+        if (!canAdvanceStages) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to advance workshop production stages.",
+                variant: "destructive",
+            });
+            return;
+        }
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) return;
+        const item = job.items.find(i => i.id === itemId);
+        if (!item) return;
+
+        const uniqueStages = Array.from(new Set(stageIds));
+        const updatedItems = job.items.map(i =>
+            i.id === itemId ? { ...i, completedStages: uniqueStages } : i
+        );
+
+        const jobRef = doc(db, 'job_orders', jobId);
+        await updateDoc(jobRef, {
+            items: updatedItems,
+        });
+
+        setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, items: updatedItems } : j));
+    };
+
     const handleUpdateCompletedQuantity = async (jobId: string, itemId: string, targetCompletedQty: number) => {
         if (!canAdvanceStages) {
             toast({
@@ -984,10 +1081,12 @@ export default function WorkFlowPage() {
         const item = job.items?.find(i => i.id === itemId);
         if (!item) return;
 
+        const allStageIds = sortedWorkshopStages.map(s => s.id);
         const updatedItems = (job.items || []).map(i => {
             if (i.id === itemId) {
                 return {
                     ...i,
+                    completedStages: Array.from(new Set([...(i.completedStages || []), ...allStageIds])),
                     completedQuantity: i.quantity,
                     isCompleted: true,
                     preRentalInspected: true,
@@ -1555,6 +1654,9 @@ export default function WorkFlowPage() {
         };
 
         if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
+            const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
+            const stockDeductions: { inventoryItemId: string; deductQty: number }[] = [];
+
             const updatedItems = (latestJob.items || []).map(jobItem => {
                 const waybillLine = (documentToPrint.items || []).find(wbItem => wbItem.id === jobItem.id);
                 if (waybillLine) {
@@ -1562,16 +1664,26 @@ export default function WorkFlowPage() {
                     const trancheQty = waybillLine.quantity || 1;
                     const newDelivered = Math.min(jobItem.quantity, prevDelivered + trancheQty);
                     const isFullyDelivered = newDelivered >= jobItem.quantity;
+
+                    let nextStockDeducted = jobItem.stockDeductedQuantity ?? (latestJob.status === 'Rented Out' ? jobItem.quantity : 0);
+                    if (latestJob.type === 'Rental' && effRecipientType === 'Customer' && jobItem.inventoryItemId) {
+                        const newlyDeducted = Math.max(0, newDelivered - nextStockDeducted);
+                        if (newlyDeducted > 0) {
+                            stockDeductions.push({ inventoryItemId: jobItem.inventoryItemId, deductQty: newlyDeducted });
+                            nextStockDeducted += newlyDeducted;
+                        }
+                    }
+
                     return {
                         ...jobItem,
                         waybilledQuantity: newDelivered,
                         waybilled: isFullyDelivered,
+                        ...(latestJob.type === 'Rental' ? { stockDeductedQuantity: nextStockDeducted } : {}),
                     };
                 }
                 return jobItem;
             });
 
-            const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
             const movement: JobMovement = {
                 id: uid(),
                 waybillId: recordId,
@@ -1590,6 +1702,28 @@ export default function WorkFlowPage() {
                 const allItemsFullyDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
                 if (allItemsFullyDelivered) {
                     updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                }
+            }
+
+            if (stockDeductions.length > 0) {
+                try {
+                    await runTransaction(db, async (tx) => {
+                        const invReads = await Promise.all(
+                            stockDeductions.map(async (sd) => {
+                                const invRef = doc(db, 'inventory', sd.inventoryItemId);
+                                const snap = await tx.get(invRef);
+                                return { invRef, snap, deductQty: sd.deductQty };
+                            })
+                        );
+                        invReads.forEach(({ invRef, snap, deductQty }) => {
+                            if (snap.exists()) {
+                                const curr = Number(snap.data().quantity) || 0;
+                                tx.update(invRef, { quantity: curr - deductQty });
+                            }
+                        });
+                    });
+                } catch (invErr) {
+                    console.error("Failed to deduct rental stock on waybill:", invErr);
                 }
             }
         }
@@ -1718,29 +1852,58 @@ export default function WorkFlowPage() {
 
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/40 p-3 rounded-lg border">
-                        <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
-                            <span>Total In Progress: <strong className="text-foreground font-semibold">{jobOrderDetails.length}</strong></span>
-                            <span>•</span>
-                            <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) > 0) && !j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
-                            <span>•</span>
-                            <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
-                            <span>•</span>
-                            <span>Return Inspections Required: <strong className="text-purple-600 dark:text-purple-400 font-semibold">{jobOrderDetails.filter(j => j.type === 'Rental' && j.items.some(i => i.returnPendingInspection)).length}</strong></span>
+                    <div className="space-y-3">
+                        <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+                            <Input
+                                value={workshopSearchQuery}
+                                onChange={(e) => setWorkshopSearchQuery(e.target.value)}
+                                placeholder="Search anything: Job #, Customer, Item name, Serial #, PO #, Status, or Remark..."
+                                className="pl-9 pr-24 h-10 bg-background"
+                            />
+                            {workshopSearchQuery.trim().length > 0 && (
+                                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                                    <Badge variant="secondary" className="text-[11px] font-medium px-2 py-0.5">
+                                        {filteredJobOrderDetails.length} / {jobOrderDetails.length}
+                                    </Badge>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                        onClick={() => setWorkshopSearchQuery("")}
+                                        title="Clear search"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                </div>
+                            )}
                         </div>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={toggleCollapseAll}
-                            className="h-8 text-xs gap-1.5 self-start sm:self-auto"
-                        >
-                            <ChevronsUpDown className="h-3.5 w-3.5" />
-                            <span>{collapsedJobIds.size === jobOrderDetails.length ? "Expand All Jobs" : "Collapse All Jobs"}</span>
-                        </Button>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/40 p-3 rounded-lg border">
+                            <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+                                <span>Total In Progress: <strong className="text-foreground font-semibold">{jobOrderDetails.length}</strong></span>
+                                <span>•</span>
+                                <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) > 0) && !j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                                <span>•</span>
+                                <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                                <span>•</span>
+                                <span>Return Inspections Required: <strong className="text-purple-600 dark:text-purple-400 font-semibold">{jobOrderDetails.filter(j => j.type === 'Rental' && j.items.some(i => i.returnPendingInspection)).length}</strong></span>
+                            </div>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={toggleCollapseAll}
+                                className="h-8 text-xs gap-1.5 self-start sm:self-auto"
+                            >
+                                <ChevronsUpDown className="h-3.5 w-3.5" />
+                                <span>{collapsedJobIds.size === jobOrderDetails.length ? "Expand All Jobs" : "Collapse All Jobs"}</span>
+                            </Button>
+                        </div>
                     </div>
                 )}
-                {jobOrderDetails.length > 0 ? (
-                    jobOrderDetails.map(job => {
+                {filteredJobOrderDetails.length > 0 ? (
+                    filteredJobOrderDetails.map(job => {
                         const allItemsIndividuallyCompleted = job.items.every(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity);
                         const hasCompletedItems = job.items.some(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) > 0);
                         const allItemsDelivered = job.items.every(item => (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) >= item.quantity);
@@ -1748,7 +1911,7 @@ export default function WorkFlowPage() {
                         const totalItemUnits = job.items.reduce((acc, i) => acc + (i.quantity || 1), 0);
                         const completedItemUnits = job.items.reduce((acc, i) => acc + (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)), 0);
                         const deliveredItemUnits = job.items.reduce((acc, i) => acc + (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)), 0);
-                        const isCollapsed = collapsedJobIds.has(job.id);
+                        const isCollapsed = workshopSearchQuery.trim().length > 0 ? false : collapsedJobIds.has(job.id);
                         const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
 
                         return (
@@ -1845,11 +2008,6 @@ export default function WorkFlowPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            {job.type === 'Rental' && allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')} disabled={!canAdvanceStages} className="bg-purple-600 hover:bg-purple-700 text-white font-semibold">
-                                                    <Truck className="mr-2 h-4 w-4" /> Dispatch Rental
-                                                </Button>
-                                            )}
                                             {job.type !== 'Rental' && allItemsIndividuallyCompleted && (
                                                 <Button onClick={() => handleJobAction(job.id, 'Completed')} disabled={!canAdvanceStages} className="bg-green-600 hover:bg-green-700 text-white font-semibold shadow-sm">
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
@@ -1951,7 +2109,7 @@ export default function WorkFlowPage() {
                                             {job.items.map(item => {
                                                 const completedQty = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
                                                 const deliveredQty = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
-                                                const allStagesChecked = (item.completedStages?.length || 0) === sortedWorkshopStages.length;
+                                                const allStagesChecked = sortedWorkshopStages.length === 0 || sortedWorkshopStages.every(s => (item.completedStages || []).includes(s.id));
                                                 const isMultiQty = item.quantity > 1;
 
                                                 return (
@@ -2047,22 +2205,78 @@ export default function WorkFlowPage() {
                                                                         </label>
                                                                     </div>
                                                                 ))}
+                                                                {sortedWorkshopStages.length > 0 && (
+                                                                    <DropdownMenu>
+                                                                        <DropdownMenuTrigger asChild>
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="outline"
+                                                                                size="sm"
+                                                                                disabled={completedQty >= item.quantity || !canAdvanceStages}
+                                                                                className="h-7 px-2.5 text-xs gap-1.5 font-medium"
+                                                                            >
+                                                                                <CheckSquare className="h-3.5 w-3.5 text-primary" />
+                                                                                <span>Select Options</span>
+                                                                                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                                                                            </Button>
+                                                                        </DropdownMenuTrigger>
+                                                                        <DropdownMenuContent align="start" className="w-64">
+                                                                            {sortedWorkshopStages.map((_, idx) => {
+                                                                                const isLast = idx === sortedWorkshopStages.length - 1;
+                                                                                const prefixStages = sortedWorkshopStages.slice(0, idx + 1);
+                                                                                const prefixIds = prefixStages.map(s => s.id);
+                                                                                const names = prefixStages.map(s => s.name);
+                                                                                const joinedNames = names.length === 1
+                                                                                    ? names[0]
+                                                                                    : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+                                                                                const isExactMatch = prefixIds.length === (item.completedStages || []).filter(id => sortedWorkshopStages.some(s => s.id === id)).length &&
+                                                                                    prefixIds.every(id => (item.completedStages || []).includes(id));
+
+                                                                                return (
+                                                                                    <DropdownMenuItem
+                                                                                        key={isLast ? 'select-all-stages' : `select-prefix-${idx}`}
+                                                                                        onClick={() => handleSetCompletedStages(job.id, item.id, prefixIds)}
+                                                                                        className="text-xs flex items-center justify-between gap-2 cursor-pointer"
+                                                                                    >
+                                                                                        <span className={isLast ? "font-semibold text-primary" : ""}>
+                                                                                            {isLast ? `Select All Options (${joinedNames})` : `Select ${joinedNames}`}
+                                                                                        </span>
+                                                                                        {isExactMatch && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                                                                                    </DropdownMenuItem>
+                                                                                );
+                                                                            })}
+                                                                            {(item.completedStages || []).length > 0 && (
+                                                                                <>
+                                                                                    <DropdownMenuSeparator />
+                                                                                    <DropdownMenuItem
+                                                                                        onClick={() => handleSetCompletedStages(job.id, item.id, [])}
+                                                                                        className="text-xs text-muted-foreground cursor-pointer"
+                                                                                    >
+                                                                                        Clear Selection
+                                                                                    </DropdownMenuItem>
+                                                                                </>
+                                                                            )}
+                                                                        </DropdownMenuContent>
+                                                                    </DropdownMenu>
+                                                                )}
                                                             </div>
                                                             <div>
                                                                 {!isMultiQty ? (
                                                                     completedQty >= item.quantity ? (
                                                                         <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />{job.type === 'Rental' ? 'Pre-Rental Inspected' : 'Item Completed'}</Badge>
-                                                                    ) : job.type === 'Rental' ? (
-                                                                        <Button size="sm" onClick={() => handlePassPreRentalInspection(job.id, item.id)} disabled={!canAdvanceStages} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5">
-                                                                            <ClipboardCheck className="h-3.5 w-3.5" />
-                                                                            <span>Pass Pre-Rental Inspection</span>
-                                                                        </Button>
                                                                     ) : allStagesChecked ? (
-                                                                        <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
-                                                                            Complete Item
-                                                                        </Button>
+                                                                        job.type === 'Rental' ? (
+                                                                            <Button size="sm" onClick={() => handlePassPreRentalInspection(job.id, item.id)} disabled={!canAdvanceStages} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5">
+                                                                                <ClipboardCheck className="h-3.5 w-3.5" />
+                                                                                <span>Pass Pre-Rental Inspection</span>
+                                                                            </Button>
+                                                                        ) : (
+                                                                            <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
+                                                                                Complete Item
+                                                                            </Button>
+                                                                        )
                                                                     ) : null
-                                                                ) : (
+                                                                ) : job.type === 'Rental' && !allStagesChecked && completedQty < item.quantity ? null : (
                                                                     <div className="flex items-center gap-2 bg-muted/40 p-1.5 rounded-md border text-xs">
                                                                         <span className="font-medium text-muted-foreground pl-1">Completed:</span>
                                                                         <div className="flex items-center gap-1">
@@ -2081,7 +2295,7 @@ export default function WorkFlowPage() {
                                                                                 size="icon"
                                                                                 variant="outline"
                                                                                 className="h-7 w-7 text-xs font-bold"
-                                                                                disabled={!canAdvanceStages || completedQty >= item.quantity}
+                                                                                disabled={!canAdvanceStages || completedQty >= item.quantity || !allStagesChecked}
                                                                                 onClick={() => handleUpdateCompletedQuantity(job.id, item.id, completedQty + 1)}
                                                                                 title="Increase completed quantity"
                                                                             >
@@ -2089,15 +2303,22 @@ export default function WorkFlowPage() {
                                                                             </Button>
                                                                         </div>
                                                                         <span className="text-muted-foreground pr-1">/ {item.quantity}</span>
-                                                                        {completedQty < item.quantity && (
+                                                                        {completedQty < item.quantity && allStagesChecked && (
                                                                             <Button
                                                                                 size="sm"
                                                                                 variant="secondary"
-                                                                                className="h-7 text-xs px-2.5 font-medium bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
+                                                                                className={job.type === 'Rental'
+                                                                                    ? "h-7 text-xs px-2.5 font-medium bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                                                                                    : "h-7 text-xs px-2.5 font-medium bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 dark:bg-green-950 dark:text-green-300 dark:border-green-800"}
                                                                                 disabled={!canAdvanceStages}
                                                                                 onClick={() => job.type === 'Rental' ? handlePassPreRentalInspection(job.id, item.id) : handleUpdateCompletedQuantity(job.id, item.id, item.quantity)}
                                                                             >
-                                                                                {job.type === 'Rental' ? 'Pass Pre-Rental Inspection' : 'Complete All'}
+                                                                                {job.type === 'Rental' ? (
+                                                                                    <>
+                                                                                        <ClipboardCheck className="h-3 w-3" />
+                                                                                        <span>Pass Pre-Rental Inspection</span>
+                                                                                    </>
+                                                                                ) : 'Complete All'}
                                                                             </Button>
                                                                         )}
                                                                     </div>
@@ -2352,6 +2573,16 @@ export default function WorkFlowPage() {
                             </Card>
                         )
                     })
+                ) : workshopSearchQuery.trim().length > 0 && jobOrderDetails.length > 0 ? (
+                    <Card className="h-48 flex items-center justify-center">
+                        <div className="text-center text-muted-foreground space-y-2">
+                            <h3 className="text-lg font-semibold">No Matching Jobs or Items</h3>
+                            <p className="text-sm">No workshop job orders or items matched "{workshopSearchQuery}".</p>
+                            <Button type="button" variant="outline" size="sm" onClick={() => setWorkshopSearchQuery("")}>
+                                Clear Search
+                            </Button>
+                        </div>
+                    </Card>
                 ) : (
                     <Card className="h-64 flex items-center justify-center">
                         <div className="text-center text-muted-foreground">

@@ -240,6 +240,7 @@ export type JobOrderItem = {
     returnInspectedBy?: string;
     returnCondition?: 'Good' | 'Fair' | 'Damaged' | 'Requires Maintenance' | string;
     returnInspectionNotes?: string;
+    stockDeductedQuantity?: number;
 };
 
 export type CertificateFeature = {

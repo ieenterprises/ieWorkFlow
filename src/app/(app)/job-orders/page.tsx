@@ -829,7 +829,12 @@ export default function JobOrdersPage() {
                 ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || 
                   jo.customerName.toLowerCase().includes(lowercasedQuery) ||
                   (jo.poNumber && jo.poNumber.toLowerCase().includes(lowercasedQuery)) ||
-                  (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery))
+                  (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery)) ||
+                  (jo.items || []).some(it =>
+                      it.description?.toLowerCase().includes(lowercasedQuery) ||
+                      it.serialNumber?.toLowerCase().includes(lowercasedQuery) ||
+                      it.partNumber?.toLowerCase().includes(lowercasedQuery)
+                  )
                 : true;
                 
             if (!matchesSearch) return false;
@@ -887,7 +892,12 @@ export default function JobOrdersPage() {
                     ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || 
                       jo.customerName.toLowerCase().includes(lowercasedQuery) ||
                       (jo.poNumber && jo.poNumber.toLowerCase().includes(lowercasedQuery)) ||
-                      (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery))
+                      (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery)) ||
+                      (jo.items || []).some(it =>
+                          it.description?.toLowerCase().includes(lowercasedQuery) ||
+                          it.serialNumber?.toLowerCase().includes(lowercasedQuery) ||
+                          it.partNumber?.toLowerCase().includes(lowercasedQuery)
+                      )
                     : true;
                     
                 if (!matchesSearch) return false;
@@ -920,7 +930,27 @@ export default function JobOrdersPage() {
                 if (activeTab === 'finished') return isJobFinished(jo);
                 return true;
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => {
+                const extractTrailingSeq = (jobNum?: string): number => {
+                    if (!jobNum) return -1;
+                    const m = jobNum.match(/(\d+)\s*$/);
+                    return m ? parseInt(m[1], 10) : -1;
+                };
+                const timeA = new Date(a.date).getTime() || 0;
+                const timeB = new Date(b.date).getTime() || 0;
+                const dayA = a.date ? a.date.slice(0, 10) : '';
+                const dayB = b.date ? b.date.slice(0, 10) : '';
+                if (dayA !== dayB) {
+                    return timeB - timeA;
+                }
+                const seqA = extractTrailingSeq(a.jobOrderNumber);
+                const seqB = extractTrailingSeq(b.jobOrderNumber);
+                if (seqA !== seqB && seqA >= 0 && seqB >= 0) {
+                    return seqB - seqA;
+                }
+                if (timeB !== timeA) return timeB - timeA;
+                return (b.jobOrderNumber || '').localeCompare(a.jobOrderNumber || '');
+            });
     }, [jobOrders, date, searchQuery, activeTab]);
 
     const jobComplaints = useMemo(() => {
@@ -3453,6 +3483,9 @@ export default function JobOrdersPage() {
 
         // If this is a brand-new Waybill generation (not re-opening an old history entry), also record the physical movement
         if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
+            const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
+            const stockDeductions: { inventoryItemId: string; deductQty: number }[] = [];
+
             const updatedItems = (latestJob.items || []).map(jobItem => {
                 const waybillLine = (documentToPrint.items || []).find(wbItem => wbItem.id === jobItem.id);
                 if (waybillLine) {
@@ -3460,16 +3493,26 @@ export default function JobOrdersPage() {
                     const trancheQty = waybillLine.quantity || 1;
                     const newDelivered = Math.min(jobItem.quantity, prevDelivered + trancheQty);
                     const isFullyDelivered = newDelivered >= jobItem.quantity;
+
+                    let nextStockDeducted = jobItem.stockDeductedQuantity ?? (latestJob.status === 'Rented Out' ? jobItem.quantity : 0);
+                    if (latestJob.type === 'Rental' && effRecipientType === 'Customer' && jobItem.inventoryItemId) {
+                        const newlyDeducted = Math.max(0, newDelivered - nextStockDeducted);
+                        if (newlyDeducted > 0) {
+                            stockDeductions.push({ inventoryItemId: jobItem.inventoryItemId, deductQty: newlyDeducted });
+                            nextStockDeducted += newlyDeducted;
+                        }
+                    }
+
                     return {
                         ...jobItem,
                         waybilledQuantity: newDelivered,
                         waybilled: isFullyDelivered,
+                        ...(latestJob.type === 'Rental' ? { stockDeductedQuantity: nextStockDeducted } : {}),
                     };
                 }
                 return jobItem;
             });
 
-            const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
             const isCustomerBypassed = effRecipientType === 'Customer' && Boolean(latestJob.poBypass?.bypassed) && (!latestJob.poDocuments || latestJob.poDocuments.length === 0);
             const bypassNote = isCustomerBypassed ? ` [PO Bypassed by ${latestJob.poBypass?.authorizedByName || 'Admin'}${latestJob.poBypass?.reason ? `: ${latestJob.poBypass.reason}` : ''}]` : '';
 
@@ -3491,6 +3534,28 @@ export default function JobOrdersPage() {
                 const allItemsFullyDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
                 if (allItemsFullyDelivered) {
                     updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                }
+            }
+
+            if (stockDeductions.length > 0) {
+                try {
+                    await runTransaction(db, async (tx) => {
+                        const invReads = await Promise.all(
+                            stockDeductions.map(async (sd) => {
+                                const invRef = doc(db, 'inventory', sd.inventoryItemId);
+                                const snap = await tx.get(invRef);
+                                return { invRef, snap, deductQty: sd.deductQty };
+                            })
+                        );
+                        invReads.forEach(({ invRef, snap, deductQty }) => {
+                            if (snap.exists()) {
+                                const curr = Number(snap.data().quantity) || 0;
+                                tx.update(invRef, { quantity: curr - deductQty });
+                            }
+                        });
+                    });
+                } catch (invErr) {
+                    console.error("Failed to deduct rental stock on waybill:", invErr);
                 }
             }
         }
