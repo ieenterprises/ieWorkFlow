@@ -398,7 +398,7 @@ export function SignedWaybillUploadDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[96vw] sm:w-[92vw] md:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+      <DialogContent className="w-[96vw] sm:w-[92vw] md:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col z-[80]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Truck className="h-5 w-5 text-emerald-600" />

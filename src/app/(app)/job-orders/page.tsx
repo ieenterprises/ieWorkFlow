@@ -2207,11 +2207,9 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handleUploadPoDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+    const handleUploadPoFromFiles = async (files: FileList, targetJobOrder?: JobOrder | null) => {
         const job = targetJobOrder || selectedJobOrder;
-        if (!job || !loggedInUser?.businessId) return;
-        const files = event.target.files;
-        if (!files || files.length === 0) return;
+        if (!job || !loggedInUser?.businessId || !files || files.length === 0) return;
 
         setIsUploadingPo(true);
         const folder = `purchase_orders/${job.jobOrderNumber}`;
@@ -2238,6 +2236,13 @@ export default function JobOrdersPage() {
             setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
             setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
             setWaybillJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setDocumentToPrint(prev => prev && prev.jobOrder.id === job.id ? {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    poDocuments: updatedPoDocs,
+                },
+            } : prev);
 
             toast({
                 title: "Customer PO Uploaded",
@@ -2252,8 +2257,15 @@ export default function JobOrdersPage() {
             });
         } finally {
             setIsUploadingPo(false);
-            if (event.target) event.target.value = '';
         }
+    };
+
+    const handleUploadPoDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+        const files = event.target.files;
+        if (files && files.length > 0) {
+            await handleUploadPoFromFiles(files, targetJobOrder);
+        }
+        if (event.target) event.target.value = '';
     };
 
     const handleDeletePoDocument = async (docPath: string, targetJobOrder?: JobOrder | null) => {
@@ -2291,11 +2303,9 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handleUploadCustomerRequestDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+    const handleUploadCustomerRequestFromFiles = async (files: FileList, targetJobOrder?: JobOrder | null) => {
         const job = targetJobOrder || selectedJobOrder;
-        if (!job || !loggedInUser?.businessId) return;
-        const files = event.target.files;
-        if (!files || files.length === 0) return;
+        if (!job || !loggedInUser?.businessId || !files || files.length === 0) return;
 
         setIsUploadingCustomerRequest(true);
         const folder = `customer_requests/${job.jobOrderNumber}`;
@@ -2326,6 +2336,14 @@ export default function JobOrdersPage() {
             const updatedJob = { ...job, customerRequestDocuments: updatedRequestDocs, requestDocuments: updatedRequestDocs };
             setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
             setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+            setDocumentToPrint(prev => prev && prev.jobOrder.id === job.id ? {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    customerRequestDocuments: updatedRequestDocs,
+                    requestDocuments: updatedRequestDocs,
+                },
+            } : prev);
 
             toast({
                 title: "Customer Request Uploaded",
@@ -2340,8 +2358,15 @@ export default function JobOrdersPage() {
             });
         } finally {
             setIsUploadingCustomerRequest(false);
-            if (event.target) event.target.value = '';
         }
+    };
+
+    const handleUploadCustomerRequestDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+        const files = event.target.files;
+        if (files && files.length > 0) {
+            await handleUploadCustomerRequestFromFiles(files, targetJobOrder);
+        }
+        if (event.target) event.target.value = '';
     };
 
     const handleDeleteCustomerRequestDocument = async (docPath: string, targetJobOrder?: JobOrder | null) => {
@@ -2383,9 +2408,97 @@ export default function JobOrdersPage() {
         }
     };
 
+    const printPreviewPoFileInputRef = useRef<HTMLInputElement>(null);
+    const printPreviewRequestFileInputRef = useRef<HTMLInputElement>(null);
+    const [isSavingPoNumber, setIsSavingPoNumber] = useState(false);
+
     const handleOpenSignedWaybillUpload = (targetWaybill?: GeneratedDocumentRecord | null) => {
         setSignedWaybillTargetRec(targetWaybill || null);
         setIsSignedWaybillDialogOpen(true);
+    };
+
+    const handleOpenSignedWaybillFromPrintPreview = () => {
+        const liveJob = (documentToPrint?.jobOrder?.id
+            ? jobOrders.find(j => j.id === documentToPrint.jobOrder.id)
+            : null) || selectedJobOrder || documentToPrint?.jobOrder;
+        if (!liveJob) return;
+        const targetTranche = selectedWaybillTrancheId
+            ? (liveJob.generatedHistory || []).find(h => h.id === selectedWaybillTrancheId) || null
+            : null;
+        handleOpenSignedWaybillUpload(targetTranche);
+    };
+
+    const handleUpdateInvoicePoNumber = async (newPoNumber: string, saveToJobOrder: boolean) => {
+        setActivePoNumber(newPoNumber);
+        const trimmed = newPoNumber.trim();
+
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            return {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    poNumber: trimmed,
+                },
+            };
+        });
+
+        if (!saveToJobOrder) return;
+        const targetJob = (documentToPrint?.jobOrder?.id
+            ? jobOrders.find(j => j.id === documentToPrint.jobOrder.id)
+            : null) || selectedJobOrder || documentToPrint?.jobOrder;
+        if (!targetJob) return;
+
+        setIsSavingPoNumber(true);
+        try {
+            const updatePayload: Record<string, any> = {
+                poNumber: trimmed || null,
+            };
+
+            let updatedPoNumbers = targetJob.poNumbers ? [...targetJob.poNumbers] : undefined;
+            if (updatedPoNumbers && updatedPoNumbers.length > 0 && selectedPoIndex >= 0 && selectedPoIndex < updatedPoNumbers.length) {
+                updatedPoNumbers[selectedPoIndex] = {
+                    ...updatedPoNumbers[selectedPoIndex],
+                    poNumber: trimmed,
+                };
+                updatePayload.poNumbers = updatedPoNumbers;
+            }
+
+            await updateDoc(doc(db, 'job_orders', targetJob.id), sanitizeFirestoreData(updatePayload));
+
+            const updatedJob: JobOrder = {
+                ...targetJob,
+                poNumber: trimmed || undefined,
+                ...(updatedPoNumbers ? { poNumbers: updatedPoNumbers } : {}),
+            };
+            setJobOrders(prev => prev.map(j => j.id === targetJob.id ? updatedJob : j));
+            setSelectedJobOrder(prev => prev && prev.id === targetJob.id ? updatedJob : prev);
+            setWaybillJobOrder(prev => prev && prev.id === targetJob.id ? updatedJob : prev);
+            setDocumentToPrint(prev => prev && prev.jobOrder.id === targetJob.id ? {
+                ...prev,
+                jobOrder: {
+                    ...prev.jobOrder,
+                    poNumber: trimmed || undefined,
+                    ...(updatedPoNumbers ? { poNumbers: updatedPoNumbers } : {}),
+                },
+            } : prev);
+
+            toast({
+                title: "PO Number Saved",
+                description: trimmed
+                    ? `Customer PO # "${trimmed}" saved to Job #${targetJob.jobOrderNumber}.`
+                    : `Customer PO # cleared on Job #${targetJob.jobOrderNumber}.`,
+            });
+        } catch (err: any) {
+            console.error("Failed updating PO number:", err);
+            toast({
+                title: "Failed to Save PO Number",
+                description: err?.message || "Could not update PO number on Job Order.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsSavingPoNumber(false);
+        }
     };
 
     const handleDeleteSignedWaybillDocument = async (docRef: DocumentReference | string, targetJobOrder?: JobOrder | null) => {
@@ -2883,7 +2996,7 @@ export default function JobOrdersPage() {
       } else {
           setSelectedPoIndex(0);
           setSelectedPoSuffix('');
-          setActivePoNumber('');
+          setActivePoNumber(type === 'Invoice' ? (selectedJobOrder.poNumber || '') : '');
           setSplitPercentage(100);
           if (type === 'Invoice') {
               setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
@@ -9485,7 +9598,9 @@ export default function JobOrdersPage() {
                     setIsSignedWaybillDialogOpen(false);
                     setSignedWaybillTargetRec(null);
                 }}
-                jobOrder={selectedJobOrder}
+                jobOrder={(isPrintDialogOpen && documentToPrint?.jobOrder?.id
+                    ? jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || documentToPrint.jobOrder
+                    : selectedJobOrder) || selectedJobOrder}
                 initialTargetWaybill={signedWaybillTargetRec}
                 businessId={loggedInUser?.businessId}
                 loggedInUserName={loggedInUser?.name}
@@ -9493,6 +9608,16 @@ export default function JobOrdersPage() {
                     setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
                     setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
                     setWaybillJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+                    setDocumentToPrint(prev => prev && prev.jobOrder.id === updated.id ? {
+                        ...prev,
+                        jobOrder: {
+                            ...prev.jobOrder,
+                            signedWaybillDocuments: updated.signedWaybillDocuments,
+                            generatedHistory: updated.generatedHistory,
+                            movements: updated.movements,
+                            status: updated.status,
+                        },
+                    } : prev);
                 }}
                 onPreviewDocument={handlePreviewDocument}
             />
@@ -9793,6 +9918,19 @@ export default function JobOrdersPage() {
                                             : (liveJob.requestDocuments || []);
                                         return reqs.length;
                                     })()}
+                                    activePoNumber={activePoNumber}
+                                    onPoNumberChange={handleUpdateInvoicePoNumber}
+                                    onUploadSignedWaybill={handleOpenSignedWaybillFromPrintPreview}
+                                    onUploadPoDocuments={async (files) => {
+                                        const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+                                        await handleUploadPoFromFiles(files, liveJob);
+                                    }}
+                                    onUploadCustomerRequestDocuments={async (files) => {
+                                        const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+                                        await handleUploadCustomerRequestFromFiles(files, liveJob);
+                                    }}
+                                    isUploadingPo={isUploadingPo}
+                                    isUploadingCustomerRequest={isUploadingCustomerRequest}
                                     onSaveToJobOrder={handleCompanionSaveToJobOrder}
                                     onSaveToHistory={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
                                     onDownloadPdf={handleGeneratePdf}
@@ -10056,121 +10194,243 @@ export default function JobOrdersPage() {
                                     ...(invoiceMergeOptions.request ? [`Customer Request${reqCount > 0 ? ` (${reqCount})` : ''}`] : []),
                                 ];
 
+                                const isPoSavedToJob = (activePoNumber || '').trim() === (liveJob.poNumber || '').trim();
+
                                 return (
-                                    <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900">
-                                        <div className="flex items-center gap-2">
-                                            <Badge variant="outline" className="bg-indigo-100 text-indigo-900 border-indigo-300 font-bold text-xs dark:bg-indigo-900/60 dark:text-indigo-200">
-                                                Merge Documents
-                                            </Badge>
-                                            <div className="flex flex-col">
-                                                <Label className="font-semibold text-xs whitespace-nowrap">
-                                                    Attach Supporting Documents (Print / PDF / Save):
-                                                </Label>
-                                                <span className="text-[11px] text-muted-foreground">
-                                                    Order: {activeOrderLabels.join(' → ')}
-                                                </span>
+                                    <div className="p-2.5 rounded-lg border bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900 space-y-2.5">
+                                        <input
+                                            ref={printPreviewPoFileInputRef}
+                                            type="file"
+                                            multiple
+                                            accept=".pdf,image/*,.doc,.docx"
+                                            className="hidden"
+                                            onChange={(e) => handleUploadPoDocument(e, liveJob)}
+                                        />
+                                        <input
+                                            ref={printPreviewRequestFileInputRef}
+                                            type="file"
+                                            multiple
+                                            accept=".pdf,image/*,.doc,.docx,.msg,.eml,.txt"
+                                            className="hidden"
+                                            onChange={(e) => handleUploadCustomerRequestDocument(e, liveJob)}
+                                        />
+
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            <div className="flex items-center gap-2">
+                                                <Badge variant="outline" className="bg-indigo-100 text-indigo-900 border-indigo-300 font-bold text-xs dark:bg-indigo-900/60 dark:text-indigo-200">
+                                                    Merge Documents
+                                                </Badge>
+                                                <div className="flex flex-col">
+                                                    <Label className="font-semibold text-xs whitespace-nowrap">
+                                                        Attach Supporting Documents (Print / PDF / Save):
+                                                    </Label>
+                                                    <span className="text-[11px] text-muted-foreground">
+                                                        Order: {activeOrderLabels.join(' → ')}
+                                                    </span>
+                                                </div>
                                             </div>
+
+                                            <Popover>
+                                                <PopoverTrigger asChild>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-8 text-xs gap-2 bg-background min-w-[230px] justify-between border-indigo-300 dark:border-indigo-700"
+                                                    >
+                                                        <span className="truncate font-medium">
+                                                            {isNoneSelected ? 'None (Only Invoice)' : activeOrderLabels.join(' + ')}
+                                                        </span>
+                                                        <ChevronsUpDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-80 p-3 space-y-2.5" align="end">
+                                                    <div className="space-y-0.5">
+                                                        <p className="text-xs font-semibold">Include with Invoice Packet</p>
+                                                        <p className="text-[11px] text-muted-foreground">
+                                                            Tick or upload documents to merge behind the Invoice across Print, PDF &amp; Save.
+                                                        </p>
+                                                    </div>
+                                                    <Separator />
+                                                    <div
+                                                        onClick={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
+                                                        className="flex items-center space-x-2 p-1.5 rounded hover:bg-muted/60 cursor-pointer"
+                                                    >
+                                                        <Checkbox
+                                                            id="merge-opt-none"
+                                                            checked={isNoneSelected}
+                                                            onCheckedChange={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
+                                                        />
+                                                        <Label htmlFor="merge-opt-none" className="text-xs font-medium cursor-pointer flex-1">
+                                                            None (Invoice Only)
+                                                        </Label>
+                                                    </div>
+                                                    <Separator />
+                                                    <div className="space-y-1.5">
+                                                        <div className="flex items-center justify-between gap-2 p-1.5 rounded hover:bg-muted/60">
+                                                            <div className="flex items-center space-x-2 min-w-0">
+                                                                <Checkbox
+                                                                    id="merge-opt-waybill"
+                                                                    checked={invoiceMergeOptions.waybill}
+                                                                    onCheckedChange={(checked) =>
+                                                                        setInvoiceMergeOptions(prev => ({ ...prev, waybill: Boolean(checked) }))
+                                                                    }
+                                                                />
+                                                                <Label htmlFor="merge-opt-waybill" className="text-xs cursor-pointer truncate">
+                                                                    1. Signed Waybill
+                                                                </Label>
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <Badge variant="outline" className={`text-[10px] ${wbCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
+                                                                    {selectedWaybillTrancheId
+                                                                        ? (wbCount > 0 ? `${wbCount} tranche` : '0 tranche')
+                                                                        : `${wbCount}`}
+                                                                </Badge>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-6 px-1.5 text-[10px] text-emerald-700 hover:bg-emerald-50"
+                                                                    onClick={handleOpenSignedWaybillFromPrintPreview}
+                                                                    title="Upload Signed Waybill"
+                                                                >
+                                                                    <Upload className="h-3 w-3 mr-0.5" /> Upload
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center justify-between gap-2 p-1.5 rounded hover:bg-muted/60">
+                                                            <div className="flex items-center space-x-2 min-w-0">
+                                                                <Checkbox
+                                                                    id="merge-opt-po"
+                                                                    checked={invoiceMergeOptions.po}
+                                                                    onCheckedChange={(checked) =>
+                                                                        setInvoiceMergeOptions(prev => ({ ...prev, po: Boolean(checked) }))
+                                                                    }
+                                                                />
+                                                                <Label htmlFor="merge-opt-po" className="text-xs cursor-pointer truncate">
+                                                                    2. Customer PO
+                                                                </Label>
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <Badge variant="outline" className={`text-[10px] ${poCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
+                                                                    {poCount}
+                                                                </Badge>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={isUploadingPo}
+                                                                    className="h-6 px-1.5 text-[10px] text-sky-700 hover:bg-sky-50"
+                                                                    onClick={() => printPreviewPoFileInputRef.current?.click()}
+                                                                    title="Upload Customer PO"
+                                                                >
+                                                                    {isUploadingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 mr-0.5" />} Upload
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center justify-between gap-2 p-1.5 rounded hover:bg-muted/60">
+                                                            <div className="flex items-center space-x-2 min-w-0">
+                                                                <Checkbox
+                                                                    id="merge-opt-request"
+                                                                    checked={invoiceMergeOptions.request}
+                                                                    onCheckedChange={(checked) =>
+                                                                        setInvoiceMergeOptions(prev => ({ ...prev, request: Boolean(checked) }))
+                                                                    }
+                                                                />
+                                                                <Label htmlFor="merge-opt-request" className="text-xs cursor-pointer truncate">
+                                                                    3. Customer Request
+                                                                </Label>
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <Badge variant="outline" className={`text-[10px] ${reqCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
+                                                                    {reqCount}
+                                                                </Badge>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={isUploadingCustomerRequest}
+                                                                    className="h-6 px-1.5 text-[10px] text-indigo-700 hover:bg-indigo-50"
+                                                                    onClick={() => printPreviewRequestFileInputRef.current?.click()}
+                                                                    title="Upload Customer Request"
+                                                                >
+                                                                    {isUploadingCustomerRequest ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 mr-0.5" />} Upload
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <Separator />
+                                                    <p className="text-[10px] text-muted-foreground leading-snug">
+                                                        Merge order: <strong className="text-foreground">Invoice → Signed Waybill → Customer PO → Customer Request</strong>
+                                                    </p>
+                                                </PopoverContent>
+                                            </Popover>
                                         </div>
 
-                                        <Popover>
-                                            <PopoverTrigger asChild>
+                                        {/* Quick PO # Input + Direct Document Upload Bar */}
+                                        <div className="pt-2 border-t border-indigo-200/70 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <Label htmlFor="print-preview-po-number" className="text-[11px] font-semibold whitespace-nowrap">
+                                                    Customer PO #:
+                                                </Label>
+                                                <Input
+                                                    id="print-preview-po-number"
+                                                    value={activePoNumber}
+                                                    onChange={(e) => handleUpdateInvoicePoNumber(e.target.value, false)}
+                                                    placeholder={liveJob.poNumber || "Enter PO Number..."}
+                                                    className="h-7 text-xs font-mono w-40 sm:w-48 bg-background"
+                                                />
                                                 <Button
                                                     type="button"
-                                                    variant="outline"
                                                     size="sm"
-                                                    className="h-8 text-xs gap-2 bg-background min-w-[230px] justify-between border-indigo-300 dark:border-indigo-700"
+                                                    variant="outline"
+                                                    disabled={isSavingPoNumber || !activePoNumber.trim() || isPoSavedToJob}
+                                                    className="h-7 px-2 text-[11px] gap-1 bg-background border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                                                    onClick={() => handleUpdateInvoicePoNumber(activePoNumber, true)}
+                                                    title="Save Customer PO Number directly to this Job Order"
                                                 >
-                                                    <span className="truncate font-medium">
-                                                        {isNoneSelected ? 'None (Only Invoice)' : activeOrderLabels.join(' + ')}
-                                                    </span>
-                                                    <ChevronsUpDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+                                                    {isSavingPoNumber ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3 text-sky-600" />}
+                                                    <span>{isPoSavedToJob && activePoNumber.trim() ? 'PO # Saved' : 'Save PO #'}</span>
                                                 </Button>
-                                            </PopoverTrigger>
-                                            <PopoverContent className="w-80 p-3 space-y-2.5" align="end">
-                                                <div className="space-y-0.5">
-                                                    <p className="text-xs font-semibold">Include with Invoice Packet</p>
-                                                    <p className="text-[11px] text-muted-foreground">
-                                                        Tick documents to merge behind the Invoice across Print, PDF &amp; Save.
-                                                    </p>
-                                                </div>
-                                                <Separator />
-                                                <div
-                                                    onClick={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
-                                                    className="flex items-center space-x-2 p-1.5 rounded hover:bg-muted/60 cursor-pointer"
+                                            </div>
+
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 px-2 text-[11px] gap-1 bg-background border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300"
+                                                    onClick={handleOpenSignedWaybillFromPrintPreview}
                                                 >
-                                                    <Checkbox
-                                                        id="merge-opt-none"
-                                                        checked={isNoneSelected}
-                                                        onCheckedChange={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
-                                                    />
-                                                    <Label htmlFor="merge-opt-none" className="text-xs font-medium cursor-pointer flex-1">
-                                                        None (Invoice Only)
-                                                    </Label>
-                                                </div>
-                                                <Separator />
-                                                <div className="space-y-1.5">
-                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
-                                                        <div className="flex items-center space-x-2">
-                                                            <Checkbox
-                                                                id="merge-opt-waybill"
-                                                                checked={invoiceMergeOptions.waybill}
-                                                                onCheckedChange={(checked) =>
-                                                                    setInvoiceMergeOptions(prev => ({ ...prev, waybill: Boolean(checked) }))
-                                                                }
-                                                            />
-                                                            <Label htmlFor="merge-opt-waybill" className="text-xs cursor-pointer">
-                                                                1. Signed Waybill
-                                                            </Label>
-                                                        </div>
-                                                        <Badge variant="outline" className={`text-[10px] ${wbCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
-                                                            {selectedWaybillTrancheId
-                                                                ? (wbCount > 0 ? `${wbCount} tranche copy` : '0 for tranche')
-                                                                : `${wbCount} on file`}
-                                                        </Badge>
-                                                    </div>
-
-                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
-                                                        <div className="flex items-center space-x-2">
-                                                            <Checkbox
-                                                                id="merge-opt-po"
-                                                                checked={invoiceMergeOptions.po}
-                                                                onCheckedChange={(checked) =>
-                                                                    setInvoiceMergeOptions(prev => ({ ...prev, po: Boolean(checked) }))
-                                                                }
-                                                            />
-                                                            <Label htmlFor="merge-opt-po" className="text-xs cursor-pointer">
-                                                                2. Customer PO
-                                                            </Label>
-                                                        </div>
-                                                        <Badge variant="outline" className={`text-[10px] ${poCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
-                                                            {poCount} on file
-                                                        </Badge>
-                                                    </div>
-
-                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
-                                                        <div className="flex items-center space-x-2">
-                                                            <Checkbox
-                                                                id="merge-opt-request"
-                                                                checked={invoiceMergeOptions.request}
-                                                                onCheckedChange={(checked) =>
-                                                                    setInvoiceMergeOptions(prev => ({ ...prev, request: Boolean(checked) }))
-                                                                }
-                                                            />
-                                                            <Label htmlFor="merge-opt-request" className="text-xs cursor-pointer">
-                                                                3. Customer Request
-                                                            </Label>
-                                                        </div>
-                                                        <Badge variant="outline" className={`text-[10px] ${reqCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
-                                                            {reqCount} on file
-                                                        </Badge>
-                                                    </div>
-                                                </div>
-                                                <Separator />
-                                                <p className="text-[10px] text-muted-foreground leading-snug">
-                                                    Merge order: <strong className="text-foreground">Invoice → Signed Waybill → Customer PO → Customer Request</strong>
-                                                </p>
-                                            </PopoverContent>
-                                        </Popover>
+                                                    <Upload className="h-3 w-3 text-emerald-600" />
+                                                    <span>Upload Waybill ({wbCount})</span>
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={isUploadingPo}
+                                                    className="h-7 px-2 text-[11px] gap-1 bg-background border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                                                    onClick={() => printPreviewPoFileInputRef.current?.click()}
+                                                >
+                                                    {isUploadingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-sky-600" />}
+                                                    <span>Upload PO ({poCount})</span>
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={isUploadingCustomerRequest}
+                                                    className="h-7 px-2 text-[11px] gap-1 bg-background border-indigo-300 text-indigo-800 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
+                                                    onClick={() => printPreviewRequestFileInputRef.current?.click()}
+                                                >
+                                                    {isUploadingCustomerRequest ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-indigo-600" />}
+                                                    <span>Upload Request ({reqCount})</span>
+                                                </Button>
+                                            </div>
+                                        </div>
                                     </div>
                                 );
                             })()}

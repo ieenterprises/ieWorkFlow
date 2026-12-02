@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { JobOrder, JobOrderItem, User, BankAccount, Tax } from '@/lib/types';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,9 @@ import {
   Receipt,
   RotateCcw,
   Calculator,
-  Paperclip
+  Paperclip,
+  Upload,
+  Loader2
 } from 'lucide-react';
 
 export interface DocumentPreviewCompanionProps {
@@ -126,6 +128,13 @@ export interface DocumentPreviewCompanionProps {
   selectedWaybillTrancheId?: string | null;
   poDocumentsCount?: number;
   requestDocumentsCount?: number;
+  activePoNumber?: string;
+  onPoNumberChange?: (poNumber: string, updateJobOrder: boolean) => Promise<void> | void;
+  onUploadSignedWaybill?: () => void;
+  onUploadPoDocuments?: (files: FileList) => Promise<void> | void;
+  onUploadCustomerRequestDocuments?: (files: FileList) => Promise<void> | void;
+  isUploadingPo?: boolean;
+  isUploadingCustomerRequest?: boolean;
 
   // Export actions
   onSaveToHistory?: () => void;
@@ -223,6 +232,13 @@ export function DocumentPreviewCompanion({
   selectedWaybillTrancheId,
   poDocumentsCount = 0,
   requestDocumentsCount = 0,
+  activePoNumber = '',
+  onPoNumberChange,
+  onUploadSignedWaybill,
+  onUploadPoDocuments,
+  onUploadCustomerRequestDocuments,
+  isUploadingPo = false,
+  isUploadingCustomerRequest = false,
   onSaveToHistory,
   onDownloadPdf,
   onDownloadExcel,
@@ -372,6 +388,9 @@ export function DocumentPreviewCompanion({
   }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices, isRental, jobOrder.type, onHideRentalTotalChange, Boolean(invoiceMergeOptions), Boolean(onInvoiceMergeOptionsChange)]);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const companionPoInputRef = useRef<HTMLInputElement>(null);
+  const companionRequestInputRef = useRef<HTMLInputElement>(null);
+  const [isSavingPo, setIsSavingPo] = useState(false);
 
   // Per-step editing states
   const [editingCurrency, setEditingCurrency] = useState(false);
@@ -1745,19 +1764,88 @@ export function DocumentPreviewCompanion({
             ...(invoiceMergeOptions.request ? [`Customer Request${requestDocumentsCount > 0 ? ` (${requestDocumentsCount})` : ''}`] : []),
           ];
 
+          const displayPoNumber = activePoNumber || jobOrder.poNumber || '';
+          const isPoSavedToJob = displayPoNumber.trim() === (jobOrder.poNumber || '').trim();
+
           return (
             <div className="space-y-3">
               <div>
                 <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                   <Paperclip className="h-4 w-4 text-indigo-600" />
-                  <span>Merge Supporting Documents with Invoice</span>
+                  <span>PO Number, Document Uploads &amp; Merge</span>
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Tick any uploaded documents you want appended behind this Invoice when you Print, Download PDF, or Save to History.
+                  Enter the Customer PO number, upload missing documents directly, and tick which files to append behind the Invoice on Print, PDF &amp; Save.
                 </p>
               </div>
 
+              {onPoNumberChange && (
+                <div className="p-2.5 rounded-lg bg-background border flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Label htmlFor="companion-po-number-input" className="text-xs font-semibold whitespace-nowrap">
+                      Customer PO #:
+                    </Label>
+                    <Input
+                      id="companion-po-number-input"
+                      value={activePoNumber}
+                      onChange={(e) => onPoNumberChange(e.target.value, false)}
+                      placeholder={jobOrder.poNumber || "Enter Customer PO Number..."}
+                      className="h-7 text-xs font-mono w-48 sm:w-56 bg-background"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isSavingPo || !activePoNumber.trim() || isPoSavedToJob}
+                    className="h-7 text-xs gap-1.5 border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                    onClick={async () => {
+                      setIsSavingPo(true);
+                      try {
+                        await onPoNumberChange(activePoNumber, true);
+                      } finally {
+                        setIsSavingPo(false);
+                      }
+                    }}
+                  >
+                    {isSavingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3 text-sky-600" />}
+                    <span>{isPoSavedToJob && activePoNumber.trim() ? 'Saved on Job' : 'Save PO # to Job'}</span>
+                  </Button>
+                </div>
+              )}
+
               <div className="p-3 rounded-lg bg-background border space-y-2.5">
+                {onUploadPoDocuments && (
+                  <input
+                    ref={companionPoInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,image/*,.doc,.docx"
+                    className="hidden"
+                    onChange={async (e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        await onUploadPoDocuments(e.target.files);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                )}
+                {onUploadCustomerRequestDocuments && (
+                  <input
+                    ref={companionRequestInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,image/*,.doc,.docx,.msg,.eml,.txt"
+                    className="hidden"
+                    onChange={async (e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        await onUploadCustomerRequestDocuments(e.target.files);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                )}
+
                 <div
                   onClick={() => onInvoiceMergeOptionsChange({ waybill: false, po: false, request: false })}
                   className={`flex items-center justify-between p-2 rounded-md border cursor-pointer transition-colors ${
@@ -1780,73 +1868,126 @@ export function DocumentPreviewCompanion({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div
                     onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, waybill: !invoiceMergeOptions.waybill })}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
                       invoiceMergeOptions.waybill ? 'bg-emerald-50/70 border-emerald-400 dark:bg-emerald-950/30 dark:border-emerald-700' : 'hover:bg-muted/40'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Checkbox
-                        id="companion-merge-waybill"
-                        checked={invoiceMergeOptions.waybill}
-                        onCheckedChange={(checked) =>
-                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, waybill: Boolean(checked) })
-                        }
-                      />
-                      <Label htmlFor="companion-merge-waybill" className="text-xs font-medium cursor-pointer truncate">
-                        1. Signed Waybill
-                      </Label>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id="companion-merge-waybill"
+                          checked={invoiceMergeOptions.waybill}
+                          onCheckedChange={(checked) =>
+                            onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, waybill: Boolean(checked) })
+                          }
+                        />
+                        <Label htmlFor="companion-merge-waybill" className="text-xs font-medium cursor-pointer truncate">
+                          1. Signed Waybill
+                        </Label>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${signedWaybillCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
+                        {selectedWaybillTrancheId
+                          ? (signedWaybillCount > 0 ? `${signedWaybillCount} tranche` : '0 tranche')
+                          : `${signedWaybillCount}`}
+                      </Badge>
                     </div>
-                    <Badge variant="outline" className={`text-[10px] shrink-0 ${signedWaybillCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
-                      {selectedWaybillTrancheId
-                        ? (signedWaybillCount > 0 ? `${signedWaybillCount} tranche` : '0 tranche')
-                        : `${signedWaybillCount}`}
-                    </Badge>
+                    {onUploadSignedWaybill && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-6 text-[11px] gap-1 w-full border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUploadSignedWaybill();
+                        }}
+                      >
+                        <Upload className="h-3 w-3 text-emerald-600" />
+                        <span>Upload Waybill</span>
+                      </Button>
+                    )}
                   </div>
 
                   <div
                     onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, po: !invoiceMergeOptions.po })}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
                       invoiceMergeOptions.po ? 'bg-sky-50/70 border-sky-400 dark:bg-sky-950/30 dark:border-sky-700' : 'hover:bg-muted/40'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Checkbox
-                        id="companion-merge-po"
-                        checked={invoiceMergeOptions.po}
-                        onCheckedChange={(checked) =>
-                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, po: Boolean(checked) })
-                        }
-                      />
-                      <Label htmlFor="companion-merge-po" className="text-xs font-medium cursor-pointer truncate">
-                        2. Customer PO
-                      </Label>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id="companion-merge-po"
+                          checked={invoiceMergeOptions.po}
+                          onCheckedChange={(checked) =>
+                            onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, po: Boolean(checked) })
+                          }
+                        />
+                        <Label htmlFor="companion-merge-po" className="text-xs font-medium cursor-pointer truncate">
+                          2. Customer PO
+                        </Label>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${poDocumentsCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
+                        {poDocumentsCount}
+                      </Badge>
                     </div>
-                    <Badge variant="outline" className={`text-[10px] shrink-0 ${poDocumentsCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
-                      {poDocumentsCount}
-                    </Badge>
+                    {onUploadPoDocuments && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isUploadingPo}
+                        className="h-6 text-[11px] gap-1 w-full border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          companionPoInputRef.current?.click();
+                        }}
+                      >
+                        {isUploadingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-sky-600" />}
+                        <span>{isUploadingPo ? 'Uploading...' : 'Upload PO'}</span>
+                      </Button>
+                    )}
                   </div>
 
                   <div
                     onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, request: !invoiceMergeOptions.request })}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
                       invoiceMergeOptions.request ? 'bg-indigo-50/70 border-indigo-400 dark:bg-indigo-950/30 dark:border-indigo-700' : 'hover:bg-muted/40'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Checkbox
-                        id="companion-merge-request"
-                        checked={invoiceMergeOptions.request}
-                        onCheckedChange={(checked) =>
-                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, request: Boolean(checked) })
-                        }
-                      />
-                      <Label htmlFor="companion-merge-request" className="text-xs font-medium cursor-pointer truncate">
-                        3. Customer Request
-                      </Label>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id="companion-merge-request"
+                          checked={invoiceMergeOptions.request}
+                          onCheckedChange={(checked) =>
+                            onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, request: Boolean(checked) })
+                          }
+                        />
+                        <Label htmlFor="companion-merge-request" className="text-xs font-medium cursor-pointer truncate">
+                          3. Customer Request
+                        </Label>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${requestDocumentsCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
+                        {requestDocumentsCount}
+                      </Badge>
                     </div>
-                    <Badge variant="outline" className={`text-[10px] shrink-0 ${requestDocumentsCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
-                      {requestDocumentsCount}
-                    </Badge>
+                    {onUploadCustomerRequestDocuments && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isUploadingCustomerRequest}
+                        className="h-6 text-[11px] gap-1 w-full border-indigo-300 text-indigo-800 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          companionRequestInputRef.current?.click();
+                        }}
+                      >
+                        {isUploadingCustomerRequest ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-indigo-600" />}
+                        <span>{isUploadingCustomerRequest ? 'Uploading...' : 'Upload Request'}</span>
+                      </Button>
+                    )}
                   </div>
                 </div>
 
