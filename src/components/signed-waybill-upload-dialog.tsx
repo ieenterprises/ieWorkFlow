@@ -137,7 +137,7 @@ export function SignedWaybillUploadDialog({
       const delivered = getEffectiveItemCustomerDeliveredQty(jobOrder, it);
       const remaining = Math.max(0, (it.quantity || 1) - delivered);
       if (remaining > 0) {
-        initSelected[it.id] = true;
+        initSelected[it.id] = false;
         initQtys[it.id] = remaining;
       } else {
         initSelected[it.id] = false;
