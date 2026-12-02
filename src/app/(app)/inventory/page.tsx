@@ -28,6 +28,7 @@ import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inv
 import { FileManagerPickerModal, SelectedFileReference } from "@/components/file-manager-picker-modal";
 import { AddMultipleInventoryItemsDialog } from "@/components/add-multiple-inventory-items-dialog";
 import { StockInAndIssueDialog } from "@/components/stock-in-and-issue-dialog";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import { MonthlyStockUsageAuditModal } from "@/components/monthly-stock-usage-audit-modal";
 import { downloadInventoryTemplate, exportInventoryToCSV } from "@/components/inventory-import-modal";
@@ -3421,7 +3422,7 @@ export default function InventoryPage() {
                 <Label htmlFor="item-invoice">Item Invoice</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   {editingItem?.invoicePath && <Button variant="outline" size="sm" type="button" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
-                  <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                  <Input id="item-invoice" name="invoice" type="file" multiple onChange={async (e) => { const f = await combineUploadedFiles(e.target.files, 'item_invoice'); setInvoiceFileState(f); }} className="max-w-xs" />
                   <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('invoice'); setIsCameraCaptureOpen(true); }} title="Snap with Camera">
                     <Camera className="h-4 w-4" />
                   </Button>
@@ -4429,8 +4430,12 @@ export default function InventoryPage() {
                                 <Input
                                     id={`invoice-${item.id}`}
                                     type="file"
+                                    multiple
                                     className="h-8"
-                                    onChange={(e) => handleMultiInvoiceChange(item.id, e.target.files ? e.target.files[0] : null)}
+                                    onChange={async (e) => {
+                                        const f = await combineUploadedFiles(e.target.files, `item_${item.id}_invoice`);
+                                        handleMultiInvoiceChange(item.id, f);
+                                    }}
                                 />
                             </div>
                             <div className="col-span-2 sm:col-span-1 text-right">
@@ -4666,7 +4671,7 @@ export default function InventoryPage() {
                                 </div>
                             ) : (
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <Input type="file" className="min-w-0 flex-1 text-xs cursor-pointer" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
+                                  <Input type="file" multiple className="min-w-0 flex-1 text-xs cursor-pointer" onChange={async (e) => { const f = await combineUploadedFiles(e.target.files, 'item_invoice'); setPreviewInvoiceFile(f); }} />
                                   <Button
                                     type="button"
                                     variant="outline"

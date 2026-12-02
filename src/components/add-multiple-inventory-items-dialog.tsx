@@ -13,6 +13,7 @@ import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { useSettings } from "@/hooks/use-settings";
 import { useToast } from "@/hooks/use-toast";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { db } from "@/lib/firebase";
 import { collection, doc, setDoc, getDocs, query, where, addDoc } from "firebase/firestore";
 import Papa from "papaparse";
@@ -855,11 +856,13 @@ export function AddMultipleInventoryItemsDialog({
                     <input
                       ref={singleInvoiceInputRef}
                       type="file"
+                      multiple
                       accept="image/*,application/pdf"
                       className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
+                      onChange={async (e) => {
+                        const f = await combineUploadedFiles(e.target.files, "bulk_inventory_invoice");
                         if (f) setSingleInvoiceFile(f);
+                        e.target.value = "";
                       }}
                     />
                     <Button
@@ -1412,11 +1415,13 @@ export function AddMultipleInventoryItemsDialog({
                                 </span>
                                 <input
                                   type="file"
+                                  multiple
                                   accept="image/*,application/pdf"
                                   className="hidden"
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
+                                  onChange={async (e) => {
+                                    const f = await combineUploadedFiles(e.target.files, "item_invoice");
                                     if (f) handleUpdateField(row.localId, "invoiceFile", f);
+                                    e.target.value = "";
                                   }}
                                 />
                               </label>

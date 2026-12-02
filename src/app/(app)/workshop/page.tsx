@@ -6,6 +6,7 @@ import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge, getClientDeliveryWaybills, getSignedCustomerWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, resolveCompletedItemRemark } from "@/lib/types";
 import { SignedWaybillUploadDialog } from "@/components/signed-waybill-upload-dialog";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -4382,7 +4383,11 @@ export default function WorkFlowPage() {
                             <Input
                                 id="ws-return-waybill"
                                 type="file"
-                                onChange={(e) => setReturnInspectionWaybillFile(e.target.files ? e.target.files[0] : null)}
+                                multiple
+                                onChange={async (e) => {
+                                    const combined = await combineUploadedFiles(e.target.files, 'workshop_return_waybill');
+                                    setReturnInspectionWaybillFile(combined);
+                                }}
                             />
                         </div>
 

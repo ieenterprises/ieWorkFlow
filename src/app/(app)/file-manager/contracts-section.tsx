@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { format, addDays, addMonths, addYears, addWeeks, differenceInDays } from "date-fns";
 import {
   FileText,
@@ -442,8 +443,8 @@ export function ContractsSection({ businessId }: ContractsSectionProps) {
   };
 
   // Handle local file selection
-  const handleLocalFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleLocalFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = await combineUploadedFiles(e.target.files, "contract");
     if (!file) return;
     setFormDocumentFile(file);
     setFormDocumentName(file.name);
@@ -1359,6 +1360,7 @@ export function ContractsSection({ businessId }: ContractsSectionProps) {
                       <span className="text-[10px] text-muted-foreground">PDF, Word, or Image</span>
                       <input
                         type="file"
+                        multiple
                         className="hidden"
                         accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
                         onChange={handleLocalFileSelect}

@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
-import { CheckCircle, Eye, FileCheck, Loader2, PlusCircle, Truck, Upload } from "lucide-react";
+import { CheckCircle, Eye, FileCheck, Loader2, PlusCircle, Truck, Upload, X } from "lucide-react";
 
 const uid = () => `wb_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -70,33 +70,48 @@ export function SignedWaybillUploadDialog({
   const [itemQuantities, setItemQuantities] = useState<Record<string, number>>({});
   const [waybillNumberInput, setWaybillNumberInput] = useState<string>("");
   const [remarkInput, setRemarkInput] = useState<string>("Delivered to customer (Signed Waybill uploaded).");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const undeliveredItems = useMemo(() => {
+    if (!jobOrder) return [];
+    return (jobOrder.items || [])
+      .map((item) => {
+        const delivered = getEffectiveItemCustomerDeliveredQty(jobOrder, item);
+        const totalQty = item.quantity || 1;
+        const remaining = Math.max(0, totalQty - delivered);
+        return { item, delivered, totalQty, remaining };
+      })
+      .filter((entry) => entry.remaining > 0);
+  }, [jobOrder]);
 
   useEffect(() => {
     if (!isOpen || !jobOrder) return;
 
-    setSelectedFile(null);
+    setSelectedFiles([]);
     setUploadProgress(0);
 
     const existingWbs = getClientDeliveryWaybills(jobOrder);
+    const firstUnsigned = existingWbs.find((w) => !w.signedWaybillDocument);
+    const hasUndelivered = (jobOrder.items || []).some(
+      (it) => (it.quantity || 1) - getEffectiveItemCustomerDeliveredQty(jobOrder, it) > 0
+    );
+
     if (initialTargetWaybill) {
       setMode("attach");
       setSelectedWaybillId(initialTargetWaybill.id);
-    } else if (existingWbs.length > 0) {
+    } else if (firstUnsigned || (existingWbs.length > 0 && !hasUndelivered)) {
       setMode("attach");
-      const firstUnsigned = existingWbs.find((w) => !w.signedWaybillDocument);
       setSelectedWaybillId((firstUnsigned || existingWbs[existingWbs.length - 1]).id);
     } else {
       setMode("create");
       setSelectedWaybillId("");
     }
 
-    // Initialize item checklist & remaining undelivered quantities for 'create' mode
+    // Initialize item checklist & remaining undelivered quantities ONLY for undelivered items
     const initSelected: Record<string, boolean> = {};
     const initQtys: Record<string, number> = {};
-    let anyRemaining = false;
 
     (jobOrder.items || []).forEach((it) => {
       const delivered = getEffectiveItemCustomerDeliveredQty(jobOrder, it);
@@ -104,19 +119,11 @@ export function SignedWaybillUploadDialog({
       if (remaining > 0) {
         initSelected[it.id] = true;
         initQtys[it.id] = remaining;
-        anyRemaining = true;
       } else {
         initSelected[it.id] = false;
-        initQtys[it.id] = it.quantity || 1;
+        initQtys[it.id] = 0;
       }
     });
-
-    if (!anyRemaining && (jobOrder.items || []).length > 0) {
-      (jobOrder.items || []).forEach((it) => {
-        initSelected[it.id] = true;
-        initQtys[it.id] = it.quantity || 1;
-      });
-    }
 
     setSelectedItems(initSelected);
     setItemQuantities(initQtys);
@@ -131,13 +138,13 @@ export function SignedWaybillUploadDialog({
 
   const selectedItemsList = useMemo(() => {
     if (!jobOrder) return [];
-    return (jobOrder.items || [])
-      .filter((it) => selectedItems[it.id])
-      .map((it) => ({
-        ...it,
-        quantity: Math.max(1, Math.min(it.quantity || 1, itemQuantities[it.id] || 1)),
+    return undeliveredItems
+      .filter(({ item }) => selectedItems[item.id])
+      .map(({ item, remaining }) => ({
+        ...item,
+        quantity: Math.max(1, Math.min(remaining, itemQuantities[item.id] || remaining)),
       }));
-  }, [jobOrder, selectedItems, itemQuantities]);
+  }, [jobOrder, undeliveredItems, selectedItems, itemQuantities]);
 
   const handleToggleItem = (itemId: string) => {
     setSelectedItems((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
@@ -151,10 +158,10 @@ export function SignedWaybillUploadDialog({
 
   const handleConfirmUpload = async () => {
     if (!jobOrder || !businessId) return;
-    if (!selectedFile) {
+    if (selectedFiles.length === 0) {
       toast({
         title: "Signed Waybill File Required",
-        description: "Please select the scanned or photographed signed waybill document.",
+        description: "Please select one or more scanned or photographed signed waybill documents.",
         variant: "destructive",
       });
       return;
@@ -172,7 +179,7 @@ export function SignedWaybillUploadDialog({
     if (mode === "create" && selectedItemsList.length === 0) {
       toast({
         title: "Select Items & Quantities",
-        description: "Please select at least one item and quantity shown on the signed waybill.",
+        description: "Please select at least one undelivered item and quantity shown on the signed waybill.",
         variant: "destructive",
       });
       return;
@@ -183,36 +190,54 @@ export function SignedWaybillUploadDialog({
 
     try {
       const folder = `signed_waybills/${jobOrder.jobOrderNumber}`;
-      const safeFileName = `${Date.now()}-${selectedFile.name}`;
-      const renamedFile = new File([selectedFile], safeFileName, { type: selectedFile.type });
-      const filePath = `${folder}/${safeFileName}`;
-
-      await uploadFile(businessId, folder, renamedFile, setUploadProgress);
-
       const nowIso = new Date().toISOString();
+      const targetId =
+        mode === "attach" && activeTargetWaybill
+          ? activeTargetWaybill.id
+          : `gen_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const trancheIndex = clientWaybills.length + 1;
+      const docNumber =
+        mode === "attach" && activeTargetWaybill
+          ? activeTargetWaybill.documentNumber || undefined
+          : waybillNumberInput.trim() || `WB-${jobOrder.jobOrderNumber}-${trancheIndex}`;
 
-      if (mode === "attach" && activeTargetWaybill) {
-        const signedDocRef: DocumentReference = {
+      const uploadedDocs: DocumentReference[] = [];
+      for (let idx = 0; idx < selectedFiles.length; idx++) {
+        const file = selectedFiles[idx];
+        const safeFileName = `${Date.now()}_${idx + 1}-${file.name}`;
+        const renamedFile = new File([file], safeFileName, { type: file.type });
+        const filePath = `${folder}/${safeFileName}`;
+
+        await uploadFile(businessId, folder, renamedFile, (pct) => {
+          const overall = Math.round(((idx + pct / 100) / selectedFiles.length) * 100);
+          setUploadProgress(overall);
+        });
+
+        uploadedDocs.push({
           path: filePath,
-          name: selectedFile.name,
+          name: file.name,
           isPrivate: false,
           source: "upload",
-          waybillId: activeTargetWaybill.id,
-          waybillNumber: activeTargetWaybill.documentNumber || undefined,
+          waybillId: targetId,
+          waybillNumber: docNumber,
           uploadedAt: nowIso,
           uploadedBy: loggedInUserName,
-        };
+        });
+      }
 
+      const primaryDocRef = uploadedDocs[0];
+
+      if (mode === "attach" && activeTargetWaybill) {
         const updatedHistory = (jobOrder.generatedHistory || []).map((rec) =>
           rec.id === activeTargetWaybill.id
-            ? { ...rec, signedWaybillDocument: signedDocRef }
+            ? { ...rec, signedWaybillDocument: primaryDocRef }
             : rec
         );
 
         const prevSignedList = (jobOrder.signedWaybillDocuments || []).filter(
           (d) => d.waybillId !== activeTargetWaybill.id && d.path !== activeTargetWaybill.signedWaybillDocument?.path
         );
-        const updatedSignedDocs = [...prevSignedList, signedDocRef];
+        const updatedSignedDocs = [...prevSignedList, ...uploadedDocs];
 
         const updatePayload = sanitizeFirestoreData({
           generatedHistory: updatedHistory,
@@ -224,25 +249,13 @@ export function SignedWaybillUploadDialog({
 
         toast({
           title: "Signed Waybill Uploaded",
-          description: `Signed copy attached to Waybill #${activeTargetWaybill.documentNumber || activeTargetWaybill.id}.`,
+          description: `${uploadedDocs.length} signed file(s) attached to Waybill #${activeTargetWaybill.documentNumber || activeTargetWaybill.id}.`,
         });
       } else {
         // Auto-create customer delivery waybill record + movement + update delivered & completed quantities
-        const newWaybillId = `gen_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-        const trancheIndex = clientWaybills.length + 1;
-        const docNumber = waybillNumberInput.trim() || `WB-${jobOrder.jobOrderNumber}-${trancheIndex}`;
+        const newWaybillId = targetId;
+        const resolvedDocNumber = docNumber || `WB-${jobOrder.jobOrderNumber}-${trancheIndex}`;
         const trancheSuffix = `WB${trancheIndex}`;
-
-        const signedDocRef: DocumentReference = {
-          path: filePath,
-          name: selectedFile.name,
-          isPrivate: false,
-          source: "upload",
-          waybillId: newWaybillId,
-          waybillNumber: docNumber,
-          uploadedAt: nowIso,
-          uploadedBy: loggedInUserName,
-        };
 
         const stockDeductions: { inventoryItemId: string; deductQty: number }[] = [];
 
@@ -294,7 +307,7 @@ export function SignedWaybillUploadDialog({
           date: nowIso,
           generatedById: null,
           generatedByName: loggedInUserName,
-          documentNumber: docNumber,
+          documentNumber: resolvedDocNumber,
           items: snapshotItems,
           totalItemsInJob: (jobOrder.items || []).length,
           recipientType: "Customer",
@@ -303,7 +316,7 @@ export function SignedWaybillUploadDialog({
           remark: remarkInput.trim() || "Signed Waybill uploaded directly",
           action: "Saved",
           waybillTrancheSuffix: trancheSuffix,
-          signedWaybillDocument: signedDocRef,
+          signedWaybillDocument: primaryDocRef,
           jobOrderSnapshot: {
             id: jobOrder.id,
             jobOrderNumber: jobOrder.jobOrderNumber,
@@ -322,7 +335,7 @@ export function SignedWaybillUploadDialog({
           type: "Customer",
           recipientName: jobOrder.customerName,
           recipientAddress: jobOrder.customerAddress || "N/A",
-          details: remarkInput.trim() || `Delivered to customer (Signed Waybill uploaded: ${selectedFile.name}).`,
+          details: remarkInput.trim() || `Delivered to customer (Signed Waybill uploaded: ${selectedFiles.map((f) => f.name).join(", ")}).`,
           items: selectedItemsList.map((i) => `${i.description} (Qty: ${i.quantity})`),
           itemDetails: selectedItemsList.map((i) => ({ id: i.id, quantity: i.quantity || 1 })),
         };
@@ -338,7 +351,7 @@ export function SignedWaybillUploadDialog({
 
         const updatedHistory = [...(jobOrder.generatedHistory || []), newWaybillRecord];
         const updatedMovements = [...(jobOrder.movements || []), movement];
-        const updatedSignedDocs = [...(jobOrder.signedWaybillDocuments || []), signedDocRef];
+        const updatedSignedDocs = [...(jobOrder.signedWaybillDocuments || []), ...uploadedDocs];
 
         const updatePayload = sanitizeFirestoreData({
           items: updatedItems,
@@ -376,7 +389,7 @@ export function SignedWaybillUploadDialog({
 
         toast({
           title: "Waybill Recorded & Signed Copy Uploaded",
-          description: `Generated Customer Waybill #${docNumber} for ${selectedItemsList.length} item(s) and attached signed delivery proof.`,
+          description: `Generated Customer Waybill #${resolvedDocNumber} for ${selectedItemsList.length} item(s) with ${uploadedDocs.length} signed file(s).`,
         });
       }
 
@@ -548,56 +561,62 @@ export function SignedWaybillUploadDialog({
 
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">
-                  Select Items &amp; Quantities Delivered on This Waybill *
+                  Select Undelivered Items &amp; Quantities Delivered on This Waybill *
                 </Label>
-                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                  {(jobOrder.items || []).map((item) => {
-                    const delivered = getEffectiveItemCustomerDeliveredQty(jobOrder, item);
-                    const totalQty = item.quantity || 1;
-                    const remaining = Math.max(0, totalQty - delivered);
-                    const isChecked = Boolean(selectedItems[item.id]);
-                    const qtyVal = itemQuantities[item.id] ?? (remaining > 0 ? remaining : totalQty);
+                {undeliveredItems.length > 0 ? (
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                    {undeliveredItems.map(({ item, delivered, totalQty, remaining }, idx) => {
+                      const isChecked = Boolean(selectedItems[item.id]);
+                      const qtyVal = itemQuantities[item.id] ?? remaining;
 
-                    return (
-                      <div
-                        key={item.id}
-                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-md border ${
-                          isChecked ? "border-emerald-500/60 bg-emerald-50/40 dark:bg-emerald-950/20" : "bg-card"
-                        }`}
-                      >
-                        <div className="flex items-start sm:items-center gap-2.5 flex-1 min-w-0">
-                          <Checkbox
-                            id={`swb-item-${item.id}`}
-                            checked={isChecked}
-                            onCheckedChange={() => handleToggleItem(item.id)}
-                          />
-                          <label htmlFor={`swb-item-${item.id}`} className="text-xs font-medium cursor-pointer flex-1 min-w-0">
-                            <span className="block truncate">{item.description}</span>
-                            <span className="text-[11px] text-muted-foreground font-normal">
-                              Ordered: {totalQty} • Already Delivered: {delivered} • Remaining: {remaining}
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-md border ${
+                            isChecked ? "border-emerald-500/60 bg-emerald-50/40 dark:bg-emerald-950/20" : "bg-card"
+                          }`}
+                        >
+                          <div className="flex items-start sm:items-center gap-2.5 flex-1 min-w-0">
+                            <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded bg-muted text-[11px] font-mono font-bold text-foreground shrink-0">
+                              {idx + 1}
                             </span>
-                          </label>
-                        </div>
-                        {isChecked && (
-                          <div className="flex items-center gap-1.5 pl-6 sm:pl-0 shrink-0">
-                            <Label htmlFor={`swb-qty-${item.id}`} className="text-[11px] text-muted-foreground">
-                              Qty on Waybill:
-                            </Label>
-                            <Input
-                              id={`swb-qty-${item.id}`}
-                              type="number"
-                              min={1}
-                              max={totalQty}
-                              value={qtyVal}
-                              onChange={(e) => handleQtyChange(item.id, totalQty, e.target.value)}
-                              className="h-7 w-16 text-xs font-mono text-center"
+                            <Checkbox
+                              id={`swb-item-${item.id}`}
+                              checked={isChecked}
+                              onCheckedChange={() => handleToggleItem(item.id)}
                             />
+                            <label htmlFor={`swb-item-${item.id}`} className="text-xs font-medium cursor-pointer flex-1 min-w-0">
+                              <span className="block truncate">{item.description}</span>
+                              <span className="text-[11px] text-muted-foreground font-normal">
+                                Ordered: {totalQty} • Already Delivered: {delivered} • Remaining: <strong className="text-foreground">{remaining}</strong>
+                              </span>
+                            </label>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                          {isChecked && (
+                            <div className="flex items-center gap-1.5 pl-6 sm:pl-0 shrink-0">
+                              <Label htmlFor={`swb-qty-${item.id}`} className="text-[11px] text-muted-foreground">
+                                Qty on Waybill:
+                              </Label>
+                              <Input
+                                id={`swb-qty-${item.id}`}
+                                type="number"
+                                min={1}
+                                max={remaining}
+                                value={qtyVal}
+                                onChange={(e) => handleQtyChange(item.id, remaining, e.target.value)}
+                                className="h-7 w-16 text-xs font-mono text-center"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-md border border-dashed bg-muted/30 text-center text-xs text-muted-foreground">
+                    All items and quantities on this Job Order have already been delivered to the customer.
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -618,14 +637,44 @@ export function SignedWaybillUploadDialog({
           {/* Signed file upload input */}
           <div className="space-y-2 pt-2 border-t">
             <Label htmlFor="signed-waybill-file" className="text-xs font-semibold">
-              Signed Waybill Scan / Photo (PDF or Image) *
+              Signed Waybill Scans / Photos (PDF or Images — Multiple Files Allowed) *
             </Label>
             <Input
               id="signed-waybill-file"
               type="file"
+              multiple
               accept=".pdf,image/*"
-              onChange={(e) => setSelectedFile(e.target.files ? e.target.files[0] : null)}
+              onChange={(e) => {
+                const picked = Array.from(e.target.files || []);
+                if (picked.length > 0) {
+                  setSelectedFiles((prev) => {
+                    const existingKeys = new Set(prev.map((f) => `${f.name}_${f.size}`));
+                    const fresh = picked.filter((f) => !existingKeys.has(`${f.name}_${f.size}`));
+                    return [...prev, ...fresh];
+                  });
+                }
+                e.target.value = "";
+              }}
             />
+            {selectedFiles.length > 0 && (
+              <div className="space-y-1 max-h-28 overflow-y-auto pt-1">
+                {selectedFiles.map((file, fIdx) => (
+                  <div key={`${file.name}-${file.size}-${fIdx}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border bg-muted/30 text-xs">
+                    <span className="truncate font-medium">
+                      {fIdx + 1}. {file.name} <span className="text-[10px] text-muted-foreground font-normal">({(file.size / 1024).toFixed(1)} KB)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== fIdx))}
+                      className="text-muted-foreground hover:text-destructive shrink-0"
+                      title="Remove file"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {isSubmitting && uploadProgress > 0 && <Progress value={uploadProgress} />}
           </div>
         </div>
@@ -637,14 +686,14 @@ export function SignedWaybillUploadDialog({
           <Button
             type="button"
             onClick={handleConfirmUpload}
-            disabled={isSubmitting || !selectedFile}
+            disabled={isSubmitting || selectedFiles.length === 0 || (mode === "create" && selectedItemsList.length === 0)}
             className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
           >
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             <span>
               {mode === "attach"
-                ? "Upload & Attach Signed Waybill"
-                : "Generate Waybill & Upload Signed Copy"}
+                ? `Upload & Attach Signed Waybill${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ""}`
+                : `Generate Waybill & Upload Signed Copy${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ""}`}
             </span>
           </Button>
         </DialogFooter>

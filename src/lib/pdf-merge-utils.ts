@@ -239,3 +239,50 @@ export function printPdfBlob(blob: Blob, title: string = 'Document'): void {
   document.body.appendChild(iframe);
   setTimeout(trigger, 2000);
 }
+
+/**
+ * Normalizes single-or-multiple file selection:
+ * - Returns `files[0]` unchanged when 1 file is selected.
+ * - When 2+ PDF/image files are selected, combines them into a single ordered PDF File
+ *   so multi-page uploads work transparently with single-path document slots.
+ */
+export async function combineUploadedFiles(
+  files: FileList | File[] | null | undefined,
+  combinedNamePrefix = 'combined_documents'
+): Promise<File | null> {
+  if (!files || files.length === 0) return null;
+  const list = Array.from(files);
+  if (list.length === 1) return list[0];
+
+  try {
+    const mergedPdf = await PDFDocument.create();
+
+    for (const file of list) {
+      try {
+        const buffer = await file.arrayBuffer();
+        const header = new Uint8Array(buffer.slice(0, 4));
+        const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46;
+
+        if (isPdf) {
+          const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+          const pages = await mergedPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
+          pages.forEach((p) => mergedPdf.addPage(p));
+        } else {
+          await embedImageIntoPdfDoc(mergedPdf, buffer);
+        }
+      } catch (innerErr) {
+        console.warn(`Could not merge file "${file.name}":`, innerErr);
+      }
+    }
+
+    if (mergedPdf.getPageCount() > 0) {
+      const pdfBytes = await mergedPdf.save({ useObjectStreams: true });
+      const safePrefix = combinedNamePrefix.replace(/[^a-zA-Z0-9._-]/g, '_');
+      return new File([pdfBytes], `${safePrefix}_${list.length}_pages.pdf`, { type: 'application/pdf' });
+    }
+  } catch (err) {
+    console.warn('combineUploadedFiles failed, falling back to first file:', err);
+  }
+
+  return list[0];
+}

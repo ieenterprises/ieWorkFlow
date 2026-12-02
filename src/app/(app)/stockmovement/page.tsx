@@ -6,6 +6,7 @@ import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSettings } from "@/hooks/use-settings";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -2257,12 +2258,15 @@ export default function StockInAndStockOutPage() {
                 <input
                   ref={stockInFileInputRef}
                   type="file"
+                  multiple
                   accept="image/*,application/pdf"
                   className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      setStockInInvoiceFile(e.target.files[0]);
+                  onChange={async (e) => {
+                    const combined = await combineUploadedFiles(e.target.files, "stock_in_invoice");
+                    if (combined) {
+                      setStockInInvoiceFile(combined);
                     }
+                    e.target.value = "";
                   }}
                 />
 

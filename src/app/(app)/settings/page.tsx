@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption, type BankAccount } from "@/hooks/use-settings";
 import type { Business } from "@/lib/types";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
@@ -1338,7 +1339,11 @@ export default function SettingsPage() {
                                     <Input
                                         id="proof"
                                         type="file"
-                                        onChange={(e) => setProofOfPayment(e.target.files ? e.target.files[0] : null)}
+                                        multiple
+                                        onChange={async (e) => {
+                                            const combined = await combineUploadedFiles(e.target.files, 'payment_proof');
+                                            setProofOfPayment(combined);
+                                        }}
                                     />
                                     <p className="text-xs text-muted-foreground">Please make a payment for the total amount and upload the proof of payment above.</p>
                                 </div>

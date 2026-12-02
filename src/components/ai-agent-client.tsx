@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useSettings } from "@/hooks/use-settings";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1212,8 +1213,8 @@ Here is what I can execute for you right now:
     toast({ title: "Rule removed from memory bank" });
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = await combineUploadedFiles(e.target.files, "agent_attachment");
     if (file) {
       setStagedFile(file);
       toast({
@@ -2112,6 +2113,7 @@ Here is what I can execute for you right now:
             <input
               type="file"
               ref={fileInputRef}
+              multiple
               onChange={handleFileSelect}
               className="hidden"
               accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv,.txt"

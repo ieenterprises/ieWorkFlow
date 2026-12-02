@@ -5,6 +5,7 @@ import { format, differenceInDays } from "date-fns";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { useSettings } from "@/hooks/use-settings";
+import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
 import { useToast } from "@/hooks/use-toast";
 import {
   JobOrder,
@@ -8644,12 +8645,15 @@ export function AccountantWorkflowDesk() {
                       <input
                         ref={recipientFileInputRef}
                         type="file"
+                        multiple
                         accept="image/*,application/pdf"
                         className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files?.[0]) {
-                            setRecipientInvoiceFile(e.target.files[0]);
+                        onChange={async (e) => {
+                          const combined = await combineUploadedFiles(e.target.files, "recipient_invoice");
+                          if (combined) {
+                            setRecipientInvoiceFile(combined);
                           }
+                          e.target.value = "";
                         }}
                       />
 

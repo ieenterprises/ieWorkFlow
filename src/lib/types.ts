@@ -411,6 +411,7 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
         po?: boolean;
         request?: boolean;
     } | null;
+    waybillIds?: string[] | null;
     mergedWaybillIds?: string[] | null;
 };
 
@@ -422,13 +423,64 @@ export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): 
 }
 
 /**
+ * Aggregates all delivered line items across one or more selected Customer Delivery Waybills,
+ * summing delivered quantities for items split across multiple dispatch days and excluding
+ * any job order items not present on the selected waybills.
+ */
+export function buildAggregatedItemsForWaybills(
+    jobOrder: Partial<JobOrder> | null | undefined,
+    selectedWaybills: GeneratedDocumentRecord[]
+): JobOrderItem[] {
+    if (!jobOrder || selectedWaybills.length === 0) return [...(jobOrder?.items || [])];
+
+    const masterItems = jobOrder.items || [];
+    const byId = new Map<string, JobOrderItem>();
+    const order: string[] = [];
+
+    selectedWaybills.forEach((wb) => {
+        const lineItems = wb.items && wb.items.length > 0 ? wb.items : masterItems;
+        lineItems.forEach((wbItem) => {
+            const joItem = masterItems.find((j) => j.id === wbItem.id);
+            const deliveredQty =
+                wbItem.quantity !== undefined && wbItem.quantity !== null && Number(wbItem.quantity) > 0
+                    ? Number(wbItem.quantity)
+                    : joItem?.quantity || 1;
+            const unitPrice =
+                wbItem.price !== undefined && wbItem.price !== null && Number(wbItem.price) > 0
+                    ? Number(wbItem.price)
+                    : joItem?.price || 0;
+
+            const existing = byId.get(wbItem.id);
+            if (existing) {
+                byId.set(wbItem.id, {
+                    ...existing,
+                    quantity: (existing.quantity || 0) + deliveredQty,
+                });
+            } else {
+                order.push(wbItem.id);
+                byId.set(wbItem.id, {
+                    ...(joItem || {}),
+                    ...wbItem,
+                    quantity: deliveredQty,
+                    price: unitPrice,
+                    rentalDays: wbItem.rentalDays ?? joItem?.rentalDays ?? jobOrder.rentalDays,
+                    partNumber: wbItem.partNumber || joItem?.partNumber || '',
+                } as JobOrderItem);
+            }
+        });
+    });
+
+    return order.map((id) => byId.get(id)!).filter(Boolean);
+}
+
+/**
  * Collects uploaded Signed Customer Waybill documents for a job order, deduplicated by path.
- * When `trancheWaybillId` is provided (e.g. invoicing a specific Waybill tranche), returns that
- * tranche's signed waybill first (`isTrancheExact: true`) so tranche invoices attach the exact signed slip.
+ * When `trancheWaybillId` (single ID or array of IDs) is provided, returns all signed waybill
+ * copies matching those selected tranches (`isTrancheExact: true`).
  */
 export function getSignedCustomerWaybills(
     jobOrder?: Partial<JobOrder> | null,
-    trancheWaybillId?: string | null
+    trancheWaybillId?: string | string[] | null
 ): { docs: DocumentReference[]; allDocs: DocumentReference[]; isTrancheExact: boolean } {
     if (!jobOrder) return { docs: [], allDocs: [], isTrancheExact: false };
 
@@ -459,8 +511,15 @@ export function getSignedCustomerWaybills(
         }
     });
 
-    if (trancheWaybillId) {
-        const trancheExact = allDocs.filter(d => d.waybillId === trancheWaybillId);
+    const targetIds = Array.isArray(trancheWaybillId)
+        ? trancheWaybillId.filter(Boolean)
+        : trancheWaybillId
+        ? [trancheWaybillId]
+        : [];
+
+    if (targetIds.length > 0) {
+        const idSet = new Set(targetIds);
+        const trancheExact = allDocs.filter(d => d.waybillId && idSet.has(d.waybillId));
         if (trancheExact.length > 0) {
             return { docs: trancheExact, allDocs, isTrancheExact: true };
         }
