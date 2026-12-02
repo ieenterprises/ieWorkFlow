@@ -1210,11 +1210,11 @@ export default function JobOrdersPage() {
             });
             return;
         }
-        const jobIsDirect = job?.items?.length === 1 && (
-            job.items[0].remark === 'Direct Amount Entry' || 
-            (job.finalCost !== undefined && (job.items[0].price === job.finalCost || job.items[0].price === ((job.finalCost || 0) + (job.discount || 0) - (job.vat || 0))))
+        const jobIsDirect = Boolean(
+            job?.items?.length === 1 &&
+            job.items[0].remark === 'Direct Amount Entry'
         );
-        setIsDirectAmount(jobIsDirect || false);
+        setIsDirectAmount(jobIsDirect);
         const hasMultipleClients = !!(job?.customerId?.includes(',') || (job?.customerName && job.customerName.includes(',')));
         setIsMultiCustomer(hasMultipleClients);
         const todayStr = new Date().toISOString().split('T')[0];
@@ -1561,15 +1561,23 @@ export default function JobOrdersPage() {
         const otherTaxesTotal = (editingJobOrder.otherTaxes || []).reduce((acc, t) => acc + (t.amount || 0), 0);
         finalCost = Math.round((netAfterDiscount + vatAmt + otherTaxesTotal) * 100) / 100;
 
+        const liveJob = editingJobOrder.id
+            ? jobOrders.find(jo => jo.id === editingJobOrder.id)
+            : undefined;
+
         if (canViewFinancials && isDirectAmount) {
-            const gross = finalItems[0]?.price || calculatedGrossTotal || (finalCost + discountAmt - vatAmt);
+            const existingFirst = finalItems[0];
+            const gross = existingFirst?.price || calculatedGrossTotal || (finalCost + discountAmt - vatAmt);
             finalItems = [{
-                id: finalItems[0]?.id || uid(), // reuse id if editing
+                ...(existingFirst || {}),
+                id: existingFirst?.id || uid(), // reuse id if editing
                 serialNumber: '1',
                 description: editingJobOrder.description || 'Direct Amount Entry',
-                quantity: 1,
+                quantity: existingFirst?.quantity || 1,
                 price: gross,
-                remark: 'Direct Amount Entry',
+                remark: existingFirst?.isCompleted
+                    ? resolveCompletedItemRemark(existingFirst.remark)
+                    : (existingFirst?.remark || 'Direct Amount Entry'),
             }];
         }
         
@@ -1599,15 +1607,83 @@ export default function JobOrdersPage() {
             finalJobNumber = generateNewJobNumber(editingJobOrder.customerName, editingJobOrder.date);
         }
 
-        const sanitizedItems = finalItems.map(it => {
-            const clean: Record<string, any> = { ...it };
+        const effectiveMovements = (liveJob?.movements && liveJob.movements.length >= (editingJobOrder.movements || []).length)
+            ? liveJob.movements
+            : (editingJobOrder.movements || []);
+        const effectiveHistory = (liveJob?.generatedHistory && liveJob.generatedHistory.length >= (editingJobOrder.generatedHistory || []).length)
+            ? liveJob.generatedHistory
+            : (editingJobOrder.generatedHistory || []);
+        const effectiveSignedWaybills = (liveJob?.signedWaybillDocuments && liveJob.signedWaybillDocuments.length >= (editingJobOrder.signedWaybillDocuments || []).length)
+            ? liveJob.signedWaybillDocuments
+            : (editingJobOrder.signedWaybillDocuments || []);
+
+        const reconciliationBase: Partial<JobOrder> | undefined = liveJob
+            ? {
+                ...liveJob,
+                movements: effectiveMovements,
+                generatedHistory: effectiveHistory,
+                signedWaybillDocuments: effectiveSignedWaybills,
+            }
+            : (editingJobOrder.id ? editingJobOrder : undefined);
+
+        const sanitizedItems = finalItems.map((it, idx) => {
+            const liveItem = liveJob?.items?.find(li => li.id === it.id)
+                || (liveJob?.items && liveJob.items.length === finalItems.length ? liveJob.items[idx] : undefined);
+            const itemQty = Math.max(1, it.quantity || 1);
+
+            const historyDelivered = reconciliationBase
+                ? getEffectiveItemCustomerDeliveredQty(reconciliationBase, it)
+                : 0;
+            const formDelivered = it.waybilledQuantity ?? (it.waybilled ? itemQty : 0);
+            const liveDelivered = liveItem ? (liveItem.waybilledQuantity ?? (liveItem.waybilled ? itemQty : 0)) : 0;
+            const preservedDelivered = Math.min(itemQty, Math.max(formDelivered, liveDelivered, historyDelivered));
+            const isItemDelivered = preservedDelivered >= itemQty;
+
+            const formCompleted = it.completedQuantity ?? (it.isCompleted ? itemQty : 0);
+            const liveCompleted = liveItem ? (liveItem.completedQuantity ?? (liveItem.isCompleted ? itemQty : 0)) : 0;
+            const preservedCompleted = Math.min(itemQty, Math.max(formCompleted, liveCompleted, preservedDelivered));
+            const isItemCompleted = preservedCompleted >= itemQty;
+
+            const clean: Record<string, any> = {
+                ...(liveItem || {}),
+                ...it,
+                waybilledQuantity: preservedDelivered,
+                waybilled: isItemDelivered,
+                completedQuantity: preservedCompleted,
+                isCompleted: isItemCompleted,
+                completedStages: (it.completedStages && it.completedStages.length > 0)
+                    ? it.completedStages
+                    : (liveItem?.completedStages || []),
+                remark: isItemCompleted
+                    ? resolveCompletedItemRemark(it.remark || liveItem?.remark)
+                    : (it.remark || liveItem?.remark || 'Pending'),
+            };
+            if (isRental && isItemCompleted) {
+                clean.preRentalInspected = true;
+            }
             clean.rentalDays = isRental ? (it.rentalDays || orderRentalDays || null) : null;
-            clean.inventoryItemId = it.inventoryItemId || null;
+            clean.inventoryItemId = it.inventoryItemId || liveItem?.inventoryItemId || null;
             for (const [k, v] of Object.entries(clean)) {
                 if (v === undefined) clean[k] = null;
             }
             return clean as JobOrderItem;
         });
+
+        const allSanitizedDelivered = sanitizedItems.length > 0 && sanitizedItems.every(
+            i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= (i.quantity || 1)
+        );
+        const allSanitizedCompleted = sanitizedItems.length > 0 && sanitizedItems.every(
+            i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= (i.quantity || 1)
+        );
+
+        let preservedStatus: JobOrder['status'] = (liveJob?.status || editingJobOrder.status || 'Not Started') as JobOrder['status'];
+        if (allSanitizedDelivered) {
+            preservedStatus = isRental
+                ? (preservedStatus === 'Completed' ? 'Completed' : 'Rented Out')
+                : 'Completed';
+        } else if (allSanitizedCompleted && preservedStatus === 'Not Started') {
+            preservedStatus = 'Completed';
+        }
 
         const rawJobOrderData: Record<string, any> = {
             jobOrderNumber: finalJobNumber,
@@ -1631,7 +1707,7 @@ export default function JobOrdersPage() {
             rentalEndDate: isRental ? (editingJobOrder.rentalEndDate || null) : null,
             rentalRatePerDay: isRental ? (editingJobOrder.rentalRatePerDay || 0) : null,
             rentalCharges: isRental ? (editingJobOrder.rentalCharges || []) : [],
-            status: editingJobOrder.status || 'Not Started',
+            status: preservedStatus,
             paymentStatus: paymentStatus,
             payments: finalPayments,
             items: sanitizedItems,
@@ -1650,8 +1726,10 @@ export default function JobOrdersPage() {
                 amount: t.amount || 0,
                 type: t.type || 'Added',
             })),
-            movements: editingJobOrder.movements || [],
-            generatedHistory: editingJobOrder.generatedHistory || [],
+            movements: effectiveMovements,
+            generatedHistory: effectiveHistory,
+            signedWaybillDocuments: effectiveSignedWaybills,
+            poBypass: liveJob?.poBypass ?? editingJobOrder.poBypass ?? null,
             poNumber: (editingJobOrder.poNumbers && editingJobOrder.poNumbers.length > 0)
                 ? (editingJobOrder.poNumbers.find(p => p.poNumber && p.poNumber.trim())?.poNumber || editingJobOrder.poNumber || '')
                 : (editingJobOrder.poNumber || ''),
@@ -1663,7 +1741,7 @@ export default function JobOrdersPage() {
                     percentage: typeof p.percentage === 'number' ? p.percentage : null,
                     suffix: p.suffix || String.fromCharCode(65 + idx),
                 })),
-            poDocuments: editingJobOrder.poDocuments || [],
+            poDocuments: editingJobOrder.poDocuments || liveJob?.poDocuments || [],
             contactPerson: editingJobOrder.contactPerson || '',
         };
 
@@ -1676,7 +1754,7 @@ export default function JobOrdersPage() {
             if (editingJobOrder.id) {
                 const jobOrderId = editingJobOrder.id;
                 await updateDoc(doc(db, 'job_orders', jobOrderId), jobOrderData);
-                const updatedJobOrder = { ...jobOrderData, id: jobOrderId } as JobOrder;
+                const updatedJobOrder = { ...(liveJob || {}), ...jobOrderData, id: jobOrderId } as JobOrder;
                 setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? updatedJobOrder : jo));
                 setSelectedJobOrder(updatedJobOrder);
                 toast({ title: "Job Order Updated" });

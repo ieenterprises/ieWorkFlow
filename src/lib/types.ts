@@ -552,20 +552,31 @@ export function getEffectiveItemCustomerDeliveredQty(
     const movements = jobOrder?.movements || [];
     const hasPartnerMovement = movements.some(m => m.type === 'Partner');
     const hasCustomerMovement = movements.some(m => m.type === 'Customer');
+    const hasSignedWaybill = getSignedCustomerWaybills(jobOrder).allDocs.length > 0;
     const isJobDone = ['Completed', 'Billed', 'Rented Out'].includes(jobOrder?.status || '');
+
+    let sumClientWb = 0;
+    if (clientWaybills.length > 0) {
+        const descLower = (item.description || '').trim().toLowerCase();
+        clientWaybills.forEach(wb => {
+            const matched = (wb.items || []).find(
+                it => it.id === item.id || (descLower && (it.description || '').trim().toLowerCase() === descLower)
+            );
+            if (matched) sumClientWb += (matched.quantity || 1);
+        });
+    }
 
     if (partnerWaybills.length > 0 || (hasPartnerMovement && !hasCustomerMovement)) {
         if (clientWaybills.length > 0) {
-            let sumClientWb = 0;
-            clientWaybills.forEach(wb => {
-                const matched = (wb.items || []).find(it => it.id === item.id);
-                if (matched) sumClientWb += (matched.quantity || 1);
-            });
-            return Math.min(totalQty, rawWaybilledQty > 0 ? Math.min(rawWaybilledQty, sumClientWb) : 0);
+            return Math.min(totalQty, rawWaybilledQty > 0 ? Math.min(rawWaybilledQty, sumClientWb) : (hasCustomerMovement || hasSignedWaybill ? sumClientWb : 0));
         }
         if (!isJobDone) {
             return 0;
         }
+    }
+
+    if (rawWaybilledQty === 0 && sumClientWb > 0 && (hasCustomerMovement || hasSignedWaybill || isJobDone)) {
+        return Math.min(totalQty, sumClientWb);
     }
 
     return Math.min(totalQty, rawWaybilledQty);
