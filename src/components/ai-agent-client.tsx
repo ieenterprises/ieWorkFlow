@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useSettings } from "@/hooks/use-settings";
-import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
+import { combineUploadedFiles, openLocalFileInNewTab } from "@/lib/pdf-merge-utils";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -2094,15 +2094,27 @@ Here is what I can execute for you right now:
                 </span>
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setStagedFile(null)}
-              className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-              title="Remove file"
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openLocalFileInNewTab(stagedFile)}
+                className="h-6 px-2 text-[11px] gap-1"
+                title="Preview selected file(s)"
+              >
+                <ExternalLink className="h-3 w-3" /> Preview
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setStagedFile(null)}
+                className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                title="Remove file"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         )}
 

@@ -14,9 +14,12 @@ import {
   JobOrder,
   JobOrderItem,
   getClientDeliveryWaybills,
+  getSignedCustomerWaybills,
   getEffectiveItemCustomerDeliveredQty,
   resolveCompletedItemRemark,
 } from "@/lib/types";
+import { inferDocumentMimeType } from "@/lib/pdf-merge-utils";
+import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/multi-document-preview-modal";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +48,7 @@ export interface SignedWaybillUploadDialogProps {
   loggedInUserName?: string;
   onJobOrderUpdated: (updatedJob: JobOrder) => void;
   onPreviewDocument?: (docRef: DocumentReference | string) => void;
+  onPreviewDocuments?: (docRefs: (DocumentReference | string)[], initialIndex?: number) => void;
 }
 
 export function SignedWaybillUploadDialog({
@@ -56,6 +60,7 @@ export function SignedWaybillUploadDialog({
   loggedInUserName = "Staff",
   onJobOrderUpdated,
   onPreviewDocument,
+  onPreviewDocuments,
 }: SignedWaybillUploadDialogProps) {
   const { toast } = useToast();
 
@@ -73,6 +78,21 @@ export function SignedWaybillUploadDialog({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isLocalPreviewOpen, setIsLocalPreviewOpen] = useState<boolean>(false);
+  const [localPreviewIndex, setLocalPreviewIndex] = useState<number>(0);
+  const [localPreviewItems, setLocalPreviewItems] = useState<PreviewableDocItem[]>([]);
+
+  useEffect(() => {
+    const items: PreviewableDocItem[] = selectedFiles.map((file) => ({
+      url: URL.createObjectURL(file),
+      name: file.name,
+      type: inferDocumentMimeType(file.name, file.type),
+    }));
+    setLocalPreviewItems(items);
+    return () => {
+      items.forEach((it) => URL.revokeObjectURL(it.url));
+    };
+  }, [selectedFiles]);
 
   const undeliveredItems = useMemo(() => {
     if (!jobOrder) return [];
@@ -470,7 +490,8 @@ export function SignedWaybillUploadDialog({
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {clientWaybills.map((wb, idx) => {
                   const isSelected = wb.id === selectedWaybillId;
-                  const alreadySigned = Boolean(wb.signedWaybillDocument);
+                  const trancheSignedDocs = getSignedCustomerWaybills(jobOrder, wb.id).docs;
+                  const alreadySigned = trancheSignedDocs.length > 0;
                   return (
                     <div
                       key={wb.id}
@@ -499,9 +520,11 @@ export function SignedWaybillUploadDialog({
                           <div className="flex items-center gap-1.5">
                             <Badge variant="outline" className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-300 gap-1">
                               <CheckCircle className="h-3 w-3" />
-                              Signed Copy Attached
+                              {trancheSignedDocs.length > 1
+                                ? `${trancheSignedDocs.length} Signed Copies Attached`
+                                : "Signed Copy Attached"}
                             </Badge>
-                            {onPreviewDocument && wb.signedWaybillDocument && (
+                            {(onPreviewDocuments || onPreviewDocument) && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -509,10 +532,15 @@ export function SignedWaybillUploadDialog({
                                 className="h-6 px-2 text-[11px]"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onPreviewDocument(wb.signedWaybillDocument!);
+                                  if (onPreviewDocuments) {
+                                    onPreviewDocuments(trancheSignedDocs, 0);
+                                  } else {
+                                    onPreviewDocument?.(trancheSignedDocs[0]);
+                                  }
                                 }}
                               >
-                                <Eye className="h-3 w-3 mr-1" /> View
+                                <Eye className="h-3 w-3 mr-1" />
+                                {trancheSignedDocs.length > 1 ? `View (${trancheSignedDocs.length})` : "View"}
                               </Button>
                             )}
                           </div>
@@ -657,22 +685,55 @@ export function SignedWaybillUploadDialog({
               }}
             />
             {selectedFiles.length > 0 && (
-              <div className="space-y-1 max-h-28 overflow-y-auto pt-1">
-                {selectedFiles.map((file, fIdx) => (
-                  <div key={`${file.name}-${file.size}-${fIdx}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border bg-muted/30 text-xs">
-                    <span className="truncate font-medium">
-                      {fIdx + 1}. {file.name} <span className="text-[10px] text-muted-foreground font-normal">({(file.size / 1024).toFixed(1)} KB)</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== fIdx))}
-                      className="text-muted-foreground hover:text-destructive shrink-0"
-                      title="Remove file"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {selectedFiles.length} file{selectedFiles.length === 1 ? "" : "s"} ready to upload
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px] gap-1"
+                    onClick={() => {
+                      setLocalPreviewIndex(0);
+                      setIsLocalPreviewOpen(true);
+                    }}
+                  >
+                    <Eye className="h-3 w-3" />
+                    <span>{selectedFiles.length > 1 ? `Preview All (${selectedFiles.length})` : "Preview File"}</span>
+                  </Button>
+                </div>
+                <div className="space-y-1 max-h-28 overflow-y-auto">
+                  {selectedFiles.map((file, fIdx) => (
+                    <div key={`${file.name}-${file.size}-${fIdx}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border bg-muted/30 text-xs">
+                      <span className="truncate font-medium">
+                        {fIdx + 1}. {file.name} <span className="text-[10px] text-muted-foreground font-normal">({(file.size / 1024).toFixed(1)} KB)</span>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalPreviewIndex(fIdx);
+                            setIsLocalPreviewOpen(true);
+                          }}
+                          className="text-muted-foreground hover:text-primary"
+                          title={`Preview ${file.name}`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== fIdx))}
+                          className="text-muted-foreground hover:text-destructive"
+                          title="Remove file"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
             {isSubmitting && uploadProgress > 0 && <Progress value={uploadProgress} />}
@@ -698,6 +759,15 @@ export function SignedWaybillUploadDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
+
+      <MultiDocumentPreviewModal
+        isOpen={isLocalPreviewOpen}
+        onOpenChange={setIsLocalPreviewOpen}
+        files={localPreviewItems}
+        initialIndex={localPreviewIndex}
+        title="Selected Signed Waybill Preview"
+        zIndexClassName="z-[95]"
+      />
     </Dialog>
   );
 }

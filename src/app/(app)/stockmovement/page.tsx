@@ -2292,6 +2292,22 @@ export default function StockInAndStockOutPage() {
                     <Camera className="w-3.5 h-3.5 text-emerald-600" />
                     Snap Photo
                   </Button>
+                  {stockInInvoiceFile && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs gap-1 bg-background"
+                      onClick={() => {
+                        const url = URL.createObjectURL(stockInInvoiceFile);
+                        window.open(url, "_blank", "noopener,noreferrer");
+                        setTimeout(() => URL.revokeObjectURL(url), 60000);
+                      }}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </Button>
+                  )}
                 </div>
 
                 {stockInInvoiceFile && (

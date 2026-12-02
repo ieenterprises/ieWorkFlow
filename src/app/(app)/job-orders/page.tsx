@@ -18,8 +18,9 @@ import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inv
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills, getSignedCustomerWaybills, buildAggregatedItemsForWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, getEffectiveItemRemark, resolveCompletedItemRemark } from "@/lib/types";
-import { mergePdfWithAttachments, printPdfBlob, combineUploadedFiles } from "@/lib/pdf-merge-utils";
+import { mergePdfWithAttachments, printPdfBlob, combineUploadedFiles, inferDocumentMimeType, openLocalFileInNewTab } from "@/lib/pdf-merge-utils";
 import { SignedWaybillUploadDialog } from "@/components/signed-waybill-upload-dialog";
+import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/multi-document-preview-modal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
@@ -558,7 +559,8 @@ export default function JobOrdersPage() {
     const [dueTime, setDueTime] = useState("17:00");
     const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
     const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
-    const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+    const [previewFiles, setPreviewFiles] = useState<PreviewableDocItem[]>([]);
+    const [previewFileIndex, setPreviewFileIndex] = useState(0);
 
     const router = useRouter();
     const pathname = usePathname();
@@ -2774,36 +2776,33 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handlePreviewDocument = async (docRef: DocumentReference | string) => {
-        if (!loggedInUser?.businessId) return;
-        try {
-            const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
-            const nameStr = (typeof docRef === 'object' && docRef.name) || pathStr.split('/').pop() || 'Document';
-            let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
-            if (!url) {
-                url = await getPublicUrl(loggedInUser.businessId, pathStr);
-            }
-            const knownType = typeof docRef === 'object' ? ((docRef as any).type || (docRef as any).contentType) : undefined;
-            const getExt = (s: string) => {
-                const parts = s.split('?')[0].split('.');
-                return parts.length > 1 ? parts.pop()?.toLowerCase() : '';
-            };
-            const ext = getExt(nameStr) || getExt(pathStr) || getExt(url);
-            let fileType = knownType || '';
-            if (!fileType) {
-                if (ext === 'pdf') fileType = 'application/pdf';
-                else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext || '')) fileType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
-                else if (['doc', 'docx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-                else if (['xls', 'xlsx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-                else fileType = 'image/jpeg';
-            }
+    const resolveDocRefForPreview = async (docRef: DocumentReference | string): Promise<PreviewableDocItem> => {
+        const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
+        const nameStr = (typeof docRef === 'object' && docRef.name) || pathStr.split('/').pop() || 'Document';
+        let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
+        if (!url && loggedInUser?.businessId) {
+            url = await getPublicUrl(loggedInUser.businessId, pathStr);
+        }
+        const knownType = typeof docRef === 'object' ? ((docRef as any).type || (docRef as any).contentType) : undefined;
+        const fileType = inferDocumentMimeType(nameStr || pathStr || url, knownType);
+        return { url, name: nameStr, type: fileType };
+    };
 
-            setPreviewFile({ url, name: nameStr, type: fileType });
+    const handlePreviewMultipleDocuments = async (docRefs: (DocumentReference | string)[], initialIndex = 0) => {
+        if (!loggedInUser?.businessId || !docRefs || docRefs.length === 0) return;
+        try {
+            const resolved = await Promise.all(docRefs.map(resolveDocRefForPreview));
+            setPreviewFiles(resolved);
+            setPreviewFileIndex(Math.max(0, Math.min(resolved.length - 1, initialIndex)));
             setIsDocPreviewOpen(true);
         } catch (err: any) {
-            console.error("Error previewing document:", err);
+            console.error("Error previewing documents:", err);
             toast({ variant: 'destructive', title: 'Error Loading Document', description: err.message });
         }
+    };
+
+    const handlePreviewDocument = async (docRef: DocumentReference | string) => {
+        await handlePreviewMultipleDocuments([docRef], 0);
     };
     
     const navigateToJobOrderFolder = () => {
@@ -7361,30 +7360,31 @@ export default function JobOrdersPage() {
                                                                     {rec.type === 'Waybill' && rec.recipientType !== 'Partner' && (() => {
                                                                         const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
                                                                         const tIdx = clientWbs.findIndex(w => w.id === rec.id);
-                                                                        const signedDoc = rec.signedWaybillDocument;
+                                                                        const signedDocs = getSignedCustomerWaybills(selectedJobOrder, rec.id).docs;
+                                                                        const hasSigned = signedDocs.length > 0;
                                                                         return (
                                                                             <>
-                                                                                {signedDoc && (signedDoc.path || signedDoc.url) && (
+                                                                                {hasSigned && (
                                                                                     <Button
                                                                                         size="sm"
                                                                                         variant="outline"
                                                                                         className="h-8 text-xs gap-1.5 border-green-400 text-green-800 hover:bg-green-50 dark:border-green-700 dark:text-green-300 dark:hover:bg-green-950/40"
-                                                                                        onClick={() => handlePreviewDocument(signedDoc)}
-                                                                                        title="Preview Customer-Signed Copy of this Waybill"
+                                                                                        onClick={() => handlePreviewMultipleDocuments(signedDocs, 0)}
+                                                                                        title="Preview customer-signed copy(ies) of this Waybill"
                                                                                     >
                                                                                         <Eye className="h-3.5 w-3.5 text-green-600" />
-                                                                                        <span>View Signed</span>
+                                                                                        <span>{signedDocs.length > 1 ? `View Signed (${signedDocs.length})` : 'View Signed'}</span>
                                                                                     </Button>
                                                                                 )}
                                                                                 <Button
                                                                                     size="sm"
-                                                                                    variant={signedDoc ? "ghost" : "outline"}
-                                                                                    className={`h-8 text-xs gap-1.5 ${signedDoc ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300' : 'border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300'}`}
+                                                                                    variant={hasSigned ? "ghost" : "outline"}
+                                                                                    className={`h-8 text-xs gap-1.5 ${hasSigned ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300' : 'border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300'}`}
                                                                                     onClick={() => handleOpenSignedWaybillUpload(rec)}
-                                                                                    title={signedDoc ? "Replace the signed copy attached to this waybill" : "Upload the signed copy received back from the customer"}
+                                                                                    title={hasSigned ? "Replace the signed copy attached to this waybill" : "Upload the signed copy received back from the customer"}
                                                                                 >
                                                                                     <Upload className="h-3.5 w-3.5" />
-                                                                                    <span>{signedDoc ? 'Replace Signed' : 'Upload Signed Copy'}</span>
+                                                                                    <span>{hasSigned ? 'Replace Signed' : 'Upload Signed Copy'}</span>
                                                                                 </Button>
                                                                                 <Button
                                                                                     size="sm"
@@ -7629,6 +7629,18 @@ export default function JobOrdersPage() {
                                                                     {isUploadingCustomerRequest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-indigo-600" />}
                                                                     <span>{isUploadingCustomerRequest ? "Uploading..." : "Upload Request / Mail"}</span>
                                                                 </Button>
+                                                                {customerReqs.length > 1 && (
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        className="h-8 text-xs gap-1"
+                                                                        onClick={() => handlePreviewMultipleDocuments(customerReqs, 0)}
+                                                                        title={`Preview all ${customerReqs.length} request files together`}
+                                                                    >
+                                                                        <Eye className="h-3.5 w-3.5" />
+                                                                        <span>Preview All ({customerReqs.length})</span>
+                                                                    </Button>
+                                                                )}
                                                             </div>
                                                         </div>
 
@@ -7707,7 +7719,7 @@ export default function JobOrdersPage() {
                                                             <p className="text-[11px] text-muted-foreground">Client authorization & delivery waybill lock</p>
                                                         </div>
                                                     </div>
-                                                    <div className="flex items-center gap-1.5">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
                                                         <input 
                                                             type="file" 
                                                             ref={poFileInputRef} 
@@ -7727,6 +7739,18 @@ export default function JobOrdersPage() {
                                                             {isUploadingPo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-sky-600" />}
                                                             <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO"}</span>
                                                         </Button>
+                                                        {(selectedJobOrder.poDocuments || []).length > 1 && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-8 text-xs gap-1"
+                                                                onClick={() => handlePreviewMultipleDocuments(selectedJobOrder.poDocuments || [], 0)}
+                                                                title="Preview all uploaded PO documents together"
+                                                            >
+                                                                <Eye className="h-3.5 w-3.5" />
+                                                                <span>Preview All ({(selectedJobOrder.poDocuments || []).length})</span>
+                                                            </Button>
+                                                        )}
                                                         {selectedJobOrder.poBypass?.bypassed ? (
                                                             <Button
                                                                 size="sm"
@@ -7865,16 +7889,30 @@ export default function JobOrdersPage() {
                                                                     <p className="text-[11px] text-muted-foreground">Proof of client receipt (Direct Customer only)</p>
                                                                 </div>
                                                             </div>
-                                                            <Button
-                                                                size="sm"
-                                                                variant="outline"
-                                                                className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-                                                                onClick={() => handleOpenSignedWaybillUpload()}
-                                                                title="Upload customer-signed waybill copy (links to an existing customer waybill or creates one from selected items & quantities)"
-                                                            >
-                                                                <Upload className="h-3.5 w-3.5 text-emerald-600" />
-                                                                <span>Upload Waybill</span>
-                                                            </Button>
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                                                    onClick={() => handleOpenSignedWaybillUpload()}
+                                                                    title="Upload customer-signed waybill copy (links to an existing customer waybill or creates one from selected items & quantities)"
+                                                                >
+                                                                    <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                                                                    <span>Upload Waybill</span>
+                                                                </Button>
+                                                                {signedWbs.length > 1 && (
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        className="h-8 text-xs gap-1"
+                                                                        onClick={() => handlePreviewMultipleDocuments(signedWbs, 0)}
+                                                                        title={`Preview all ${signedWbs.length} signed waybill files together`}
+                                                                    >
+                                                                        <Eye className="h-3.5 w-3.5" />
+                                                                        <span>Preview All ({signedWbs.length})</span>
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         </div>
 
                                                         {/* Status Badge */}
@@ -9625,34 +9663,17 @@ export default function JobOrdersPage() {
                     } : prev);
                 }}
                 onPreviewDocument={handlePreviewDocument}
+                onPreviewDocuments={handlePreviewMultipleDocuments}
             />
 
-            {/* In-App Document Preview Modal */}
-            <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
-                <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
-                    {previewFile && (
-                        <>
-                            <DialogHeader>
-                                <DialogTitle className="truncate">{previewFile.name}</DialogTitle>
-                                <DialogDescription>Document Preview</DialogDescription>
-                            </DialogHeader>
-                            <div className="mt-4 flex-1 overflow-auto flex items-center justify-center p-2 bg-muted/20 rounded-md">
-                                <SmartDocumentPreviewContent doc={previewFile} />
-                            </div>
-                            <DialogFooter className="mt-4 flex justify-between items-center">
-                                <Button variant="outline" size="sm" asChild>
-                                    <a href={previewFile.url} target="_blank" rel="noopener noreferrer">
-                                        <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open in New Tab
-                                    </a>
-                                </Button>
-                                <Button variant="outline" size="sm" onClick={() => setIsDocPreviewOpen(false)}>
-                                    Close
-                                </Button>
-                            </DialogFooter>
-                        </>
-                    )}
-                </DialogContent>
-            </Dialog>
+            {/* In-App Multi-File Document Preview Modal */}
+            <MultiDocumentPreviewModal
+                isOpen={isDocPreviewOpen}
+                onOpenChange={setIsDocPreviewOpen}
+                files={previewFiles}
+                initialIndex={previewFileIndex}
+                zIndexClassName="z-[90]"
+            />
             
              <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
@@ -12067,6 +12088,14 @@ export default function JobOrdersPage() {
                                     setReturnWaybillFile(combined);
                                 }}
                             />
+                            {returnWaybillFile && (
+                                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1">
+                                    <span className="truncate font-medium text-foreground">{returnWaybillFile.name}</span>
+                                    <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[11px] gap-1 shrink-0" onClick={() => openLocalFileInNewTab(returnWaybillFile)}>
+                                        <Eye className="h-3 w-3" /> Preview
+                                    </Button>
+                                </div>
+                            )}
                             {itemToReturn?.returnDocumentPath && (
                                 <p className="text-[11px] text-muted-foreground">
                                     Document already attached: <button type="button" onClick={() => handleOpenReturnWaybill(itemToReturn.returnDocumentPath)} className="underline text-primary font-medium">View Current Waybill</button>

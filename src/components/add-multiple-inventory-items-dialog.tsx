@@ -13,7 +13,7 @@ import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { useSettings } from "@/hooks/use-settings";
 import { useToast } from "@/hooks/use-toast";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
-import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
+import { combineUploadedFiles, openLocalFileInNewTab } from "@/lib/pdf-merge-utils";
 import { db } from "@/lib/firebase";
 import { collection, doc, setDoc, getDocs, query, where, addDoc } from "firebase/firestore";
 import Papa from "papaparse";
@@ -886,15 +886,26 @@ export function AddMultipleInventoryItemsDialog({
                       Camera
                     </Button>
                     {singleInvoiceFile && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 text-xs text-destructive hover:bg-destructive/10"
-                        onClick={() => setSingleInvoiceFile(null)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs gap-1"
+                          onClick={() => openLocalFileInNewTab(singleInvoiceFile)}
+                        >
+                          <FileText className="w-3.5 h-3.5" /> Preview
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 text-xs text-destructive hover:bg-destructive/10"
+                          onClick={() => setSingleInvoiceFile(null)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1436,15 +1447,26 @@ export function AddMultipleInventoryItemsDialog({
                                 Snap
                               </Button>
                               {row.invoiceFile && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 px-1.5 text-destructive"
-                                  onClick={() => handleUpdateField(row.localId, "invoiceFile", null)}
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </Button>
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 px-2 text-[11px] gap-1"
+                                    onClick={() => openLocalFileInNewTab(row.invoiceFile!)}
+                                  >
+                                    <FileText className="w-3 h-3" /> Preview
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 px-1.5 text-destructive"
+                                    onClick={() => handleUpdateField(row.localId, "invoiceFile", null)}
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </Button>
+                                </>
                               )}
                             </div>
                           </div>

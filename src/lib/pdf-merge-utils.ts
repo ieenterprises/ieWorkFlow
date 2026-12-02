@@ -286,3 +286,34 @@ export async function combineUploadedFiles(
 
   return list[0];
 }
+
+/**
+ * Infers a reliable MIME type from a filename, path, or URL.
+ */
+export function inferDocumentMimeType(nameOrPath: string, explicitType?: string): string {
+  if (explicitType) return explicitType;
+  const clean = (nameOrPath || '').split('?')[0];
+  const parts = clean.split('.');
+  const ext = parts.length > 1 ? parts.pop()?.toLowerCase() || '' : '';
+  if (ext === 'pdf') return 'application/pdf';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) {
+    return `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+  }
+  if (['doc', 'docx'].includes(ext)) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (['xls', 'xlsx'].includes(ext)) {
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  return 'image/jpeg';
+}
+
+/**
+ * Opens a locally selected File in a new browser tab for quick pre-upload inspection.
+ */
+export function openLocalFileInNewTab(file: File): void {
+  if (typeof window === 'undefined') return;
+  const blobUrl = URL.createObjectURL(file);
+  window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+}

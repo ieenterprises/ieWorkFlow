@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FileText, ExternalLink } from "lucide-react";
 
@@ -18,6 +18,10 @@ export function SmartDocumentPreviewContent({ doc }: { doc: { url: string; name:
   // Default to image if not explicitly PDF or Office, since routed photos/documents are overwhelmingly images
   const initialMode = isDirectPdf ? "pdf" : isOffice ? "office" : "image";
   const [mode, setMode] = useState<"image" | "pdf" | "office" | "fallback">(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [doc.url, initialMode]);
 
   if (mode === "image") {
     return (

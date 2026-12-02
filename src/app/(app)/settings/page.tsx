@@ -26,7 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption, type BankAccount } from "@/hooks/use-settings";
 import type { Business } from "@/lib/types";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
-import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
+import { combineUploadedFiles, openLocalFileInNewTab } from "@/lib/pdf-merge-utils";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
@@ -1345,6 +1345,14 @@ export default function SettingsPage() {
                                             setProofOfPayment(combined);
                                         }}
                                     />
+                                    {proofOfPayment && (
+                                        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1">
+                                            <span className="truncate font-medium text-foreground">{proofOfPayment.name}</span>
+                                            <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[11px] shrink-0" onClick={() => openLocalFileInNewTab(proofOfPayment)}>
+                                                Preview
+                                            </Button>
+                                        </div>
+                                    )}
                                     <p className="text-xs text-muted-foreground">Please make a payment for the total amount and upload the proof of payment above.</p>
                                 </div>
                                 <Button onClick={handleSubmitSubscriptionRequest} disabled={!proofOfPayment || isSubmitting} className="w-full bg-green-600 hover:bg-green-700">

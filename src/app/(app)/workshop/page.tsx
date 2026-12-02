@@ -6,7 +6,8 @@ import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge, getClientDeliveryWaybills, getSignedCustomerWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, resolveCompletedItemRemark } from "@/lib/types";
 import { SignedWaybillUploadDialog } from "@/components/signed-waybill-upload-dialog";
-import { combineUploadedFiles } from "@/lib/pdf-merge-utils";
+import { combineUploadedFiles, inferDocumentMimeType, openLocalFileInNewTab } from "@/lib/pdf-merge-utils";
+import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/multi-document-preview-modal";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -118,10 +119,13 @@ export default function WorkFlowPage() {
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [isSubmittingJob, setIsSubmittingJob] = useState(false);
 
-    // Signed Customer Waybill Upload States
+    // Signed Customer Waybill Upload & Multi-File Preview States
     const [isSignedWaybillDialogOpen, setIsSignedWaybillDialogOpen] = useState(false);
     const [signedWaybillJob, setSignedWaybillJob] = useState<JobOrder | null>(null);
     const [signedWaybillTargetRec, setSignedWaybillTargetRec] = useState<GeneratedDocumentRecord | null>(null);
+    const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
+    const [previewFiles, setPreviewFiles] = useState<PreviewableDocItem[]>([]);
+    const [previewFileIndex, setPreviewFileIndex] = useState(0);
 
     const handleOpenSignedWaybillUpload = (job: JobOrder, targetWaybill?: GeneratedDocumentRecord | null) => {
         setSignedWaybillJob(job);
@@ -129,22 +133,35 @@ export default function WorkFlowPage() {
         setIsSignedWaybillDialogOpen(true);
     };
 
-    const handlePreviewSignedWaybill = async (docRef: DocumentReference | string) => {
-        if (!loggedInUser?.businessId) return;
-        const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
-        let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
+    const handlePreviewDocuments = async (docRefs: (DocumentReference | string)[], initialIndex = 0) => {
+        if (!loggedInUser?.businessId || !docRefs || docRefs.length === 0) return;
         try {
-            if (!url && pathStr) {
-                url = await getPublicUrl(loggedInUser.businessId, pathStr);
-            }
-            if (url) {
-                window.open(url, '_blank', 'noopener,noreferrer');
-            } else {
-                toast({ title: "Preview Unavailable", description: "Could not resolve file URL.", variant: "destructive" });
-            }
+            const resolved = await Promise.all(
+                docRefs.map(async (docRef) => {
+                    const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
+                    const nameStr = (typeof docRef === 'object' && docRef.name) || pathStr.split('/').pop() || 'Document';
+                    let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
+                    if (!url && pathStr && loggedInUser?.businessId) {
+                        url = await getPublicUrl(loggedInUser.businessId, pathStr);
+                    }
+                    const knownType = typeof docRef === 'object' ? ((docRef as any).type || (docRef as any).contentType) : undefined;
+                    return {
+                        url,
+                        name: nameStr,
+                        type: inferDocumentMimeType(nameStr || pathStr || url, knownType),
+                    } as PreviewableDocItem;
+                })
+            );
+            setPreviewFiles(resolved.filter((r) => Boolean(r.url)));
+            setPreviewFileIndex(Math.max(0, Math.min(resolved.length - 1, initialIndex)));
+            setIsDocPreviewOpen(true);
         } catch (err: any) {
-            toast({ title: "Failed to Open Signed Waybill", description: err.message, variant: "destructive" });
+            toast({ title: "Failed to Preview Document", description: err.message, variant: "destructive" });
         }
+    };
+
+    const handlePreviewSignedWaybill = async (docRef: DocumentReference | string) => {
+        await handlePreviewDocuments([docRef], 0);
     };
 
     const handleDeleteSignedWaybillDocument = async (job: JobOrder, docRef: DocumentReference | string) => {
@@ -2556,7 +2573,8 @@ export default function WorkFlowPage() {
                                                         const isCustomerWaybill = rec.type === 'Waybill' && rec.recipientType !== 'Partner';
                                                         const clientWbs = isCustomerWaybill ? getClientDeliveryWaybills(job) : [];
                                                         const trancheIdx = isCustomerWaybill ? clientWbs.findIndex(w => w.id === rec.id) : -1;
-                                                        const signedDoc = rec.signedWaybillDocument;
+                                                        const signedDocs = isCustomerWaybill ? getSignedCustomerWaybills(job, rec.id).docs : [];
+                                                        const signedDoc = signedDocs[0] || rec.signedWaybillDocument;
                                                         return (
                                                             <div
                                                                 key={rec.id}
@@ -2613,16 +2631,16 @@ export default function WorkFlowPage() {
                                                                     </div>
                                                                 </div>
                                                                 <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                                                                    {isCustomerWaybill && signedDoc && (
+                                                                    {isCustomerWaybill && signedDocs.length > 0 && (
                                                                         <Button
                                                                             size="sm"
                                                                             variant="outline"
                                                                             className="h-8 text-xs gap-1.5 border-green-400 text-green-800 hover:bg-green-50 dark:border-green-700 dark:text-green-300"
-                                                                            onClick={() => handlePreviewSignedWaybill(signedDoc)}
-                                                                            title="View customer-signed copy"
+                                                                            onClick={() => handlePreviewDocuments(signedDocs, 0)}
+                                                                            title="View customer-signed copy(ies)"
                                                                         >
                                                                             <Eye className="h-3.5 w-3.5 text-green-600" />
-                                                                            <span>View Signed</span>
+                                                                            <span>{signedDocs.length > 1 ? `View Signed (${signedDocs.length})` : 'View Signed'}</span>
                                                                         </Button>
                                                                     )}
                                                                     {isCustomerWaybill && (
@@ -2744,22 +2762,44 @@ export default function WorkFlowPage() {
                                     <Separator className="my-6" />
 
                                     <div>
-                                        <h3 className="text-lg font-semibold mb-4">All Documents</h3>
+                                        <div className="flex items-center justify-between gap-2 mb-4">
+                                            <h3 className="text-lg font-semibold">All Documents</h3>
+                                            {job.documents.length > 1 && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 text-xs gap-1"
+                                                    onClick={() => handlePreviewDocuments(job.documents, 0)}
+                                                >
+                                                    <Eye className="h-3.5 w-3.5" />
+                                                    <span>Preview All ({job.documents.length})</span>
+                                                </Button>
+                                            )}
+                                        </div>
                                         <div className="space-y-2">
                                             {job.documents.length > 0 ? (
-                                                job.documents.map(doc => (
-                                                    <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
+                                                job.documents.map((docItem, dIdx) => (
+                                                    <div key={docItem.path} className="flex items-center justify-between p-2 border rounded-md">
                                                         <div className="flex items-center gap-2 text-sm overflow-hidden">
                                                             <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                                                             <div className="flex flex-col overflow-hidden">
-                                                                <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
-                                                                <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                                <span className="truncate flex-1 font-medium">{docItem.path.split('/').pop()}</span>
+                                                                <span className="text-xs text-muted-foreground">{docItem.source}</span>
                                                             </div>
                                                         </div>
-                                                        {documentUrls[doc.path] ? (
-                                                            <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                                <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                            </Button>
+                                                        {documentUrls[docItem.path] ? (
+                                                            <div className="flex items-center gap-1 flex-shrink-0">
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={() => handlePreviewDocuments(job.documents, dIdx)}
+                                                                >
+                                                                    <Eye className="mr-1.5 h-3.5 w-3.5" /> Preview
+                                                                </Button>
+                                                                <Button variant="ghost" size="sm" asChild>
+                                                                    <a href={documentUrls[docItem.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-1.5 h-3.5 w-3.5" /> Tab</a>
+                                                                </Button>
+                                                            </div>
                                                         ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
                                                     </div>
                                                 ))
@@ -2880,6 +2920,15 @@ export default function WorkFlowPage() {
                     setSignedWaybillJob(updated);
                 }}
                 onPreviewDocument={handlePreviewSignedWaybill}
+                onPreviewDocuments={handlePreviewDocuments}
+            />
+
+            <MultiDocumentPreviewModal
+                isOpen={isDocPreviewOpen}
+                onOpenChange={setIsDocPreviewOpen}
+                files={previewFiles}
+                initialIndex={previewFileIndex}
+                zIndexClassName="z-[90]"
             />
 
             {/* Create Task Dialog */}
@@ -4389,6 +4438,14 @@ export default function WorkFlowPage() {
                                     setReturnInspectionWaybillFile(combined);
                                 }}
                             />
+                            {returnInspectionWaybillFile && (
+                                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1">
+                                    <span className="truncate font-medium text-foreground">{returnInspectionWaybillFile.name}</span>
+                                    <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[11px] gap-1 shrink-0" onClick={() => openLocalFileInNewTab(returnInspectionWaybillFile)}>
+                                        <Eye className="h-3 w-3" /> Preview
+                                    </Button>
+                                </div>
+                            )}
                         </div>
 
                         {isProcessingReturnInspection && <Progress value={returnInspectionProgress} />}
