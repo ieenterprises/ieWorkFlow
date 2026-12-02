@@ -34,7 +34,8 @@ import {
   Save, 
   Receipt,
   RotateCcw,
-  Calculator
+  Calculator,
+  Paperclip
 } from 'lucide-react';
 
 export interface DocumentPreviewCompanionProps {
@@ -118,6 +119,14 @@ export interface DocumentPreviewCompanionProps {
   // Job Order direct sync on completion
   onSaveToJobOrder?: () => Promise<void> | void;
 
+  // Merge Documents (Invoice ONLY)
+  invoiceMergeOptions?: { waybill: boolean; po: boolean; request: boolean };
+  onInvoiceMergeOptionsChange?: (opts: { waybill: boolean; po: boolean; request: boolean }) => void;
+  signedWaybillCount?: number;
+  selectedWaybillTrancheId?: string | null;
+  poDocumentsCount?: number;
+  requestDocumentsCount?: number;
+
   // Export actions
   onSaveToHistory?: () => void;
   onDownloadPdf?: () => void;
@@ -138,6 +147,7 @@ type StepKey =
   | 'rentalTotalVisibility'
   | 'signatories'
   | 'items'
+  | 'mergeDocuments'
   | 'summary';
 
 interface CompanionStepConfig {
@@ -207,6 +217,12 @@ export function DocumentPreviewCompanion({
   hideRentalTotal = false,
   onHideRentalTotalChange,
   onSaveToJobOrder,
+  invoiceMergeOptions,
+  onInvoiceMergeOptionsChange,
+  signedWaybillCount = 0,
+  selectedWaybillTrancheId,
+  poDocumentsCount = 0,
+  requestDocumentsCount = 0,
   onSaveToHistory,
   onDownloadPdf,
   onDownloadExcel,
@@ -334,7 +350,17 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 13. Final Summary Step
+    // 13. Merge Supporting Documents (Invoice ONLY)
+    if (documentType === 'Invoice' && invoiceMergeOptions && onInvoiceMergeOptionsChange) {
+      list.push({
+        key: 'mergeDocuments',
+        title: 'Merge Supporting Documents',
+        shortLabel: 'Merge Docs',
+        icon: Paperclip,
+      });
+    }
+
+    // 14. Final Summary Step
     list.push({
       key: 'summary',
       title: 'Review & Finalize',
@@ -343,7 +369,7 @@ export function DocumentPreviewCompanion({
     });
 
     return list;
-  }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices, isRental, jobOrder.type, onHideRentalTotalChange]);
+  }, [documentType, hasHeaderBanner, onSplitPercentageChange, availableTaxes.length, onToggleTax, bankAccounts.length, onHideInvoicePaymentStatusChange, items.length, hidePrices, isRental, jobOrder.type, onHideRentalTotalChange, Boolean(invoiceMergeOptions), Boolean(onInvoiceMergeOptionsChange)]);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
@@ -1709,7 +1735,143 @@ export function DocumentPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 12: SUMMARY & EXPORT */}
+        {/* STEP 13: MERGE SUPPORTING DOCUMENTS (INVOICE ONLY) */}
+        {currentStep.key === 'mergeDocuments' && documentType === 'Invoice' && invoiceMergeOptions && onInvoiceMergeOptionsChange && (() => {
+          const isNoneSelected = !invoiceMergeOptions.waybill && !invoiceMergeOptions.po && !invoiceMergeOptions.request;
+          const activeOrder = [
+            'Invoice',
+            ...(invoiceMergeOptions.waybill ? [`Signed Waybill${signedWaybillCount > 0 ? ` (${signedWaybillCount})` : ''}`] : []),
+            ...(invoiceMergeOptions.po ? [`Customer PO${poDocumentsCount > 0 ? ` (${poDocumentsCount})` : ''}`] : []),
+            ...(invoiceMergeOptions.request ? [`Customer Request${requestDocumentsCount > 0 ? ` (${requestDocumentsCount})` : ''}`] : []),
+          ];
+
+          return (
+            <div className="space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <Paperclip className="h-4 w-4 text-indigo-600" />
+                  <span>Merge Supporting Documents with Invoice</span>
+                </h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Tick any uploaded documents you want appended behind this Invoice when you Print, Download PDF, or Save to History.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-background border space-y-2.5">
+                <div
+                  onClick={() => onInvoiceMergeOptionsChange({ waybill: false, po: false, request: false })}
+                  className={`flex items-center justify-between p-2 rounded-md border cursor-pointer transition-colors ${
+                    isNoneSelected ? 'bg-indigo-50/70 border-indigo-300 dark:bg-indigo-950/30 dark:border-indigo-700' : 'hover:bg-muted/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="companion-merge-none"
+                      checked={isNoneSelected}
+                      onCheckedChange={() => onInvoiceMergeOptionsChange({ waybill: false, po: false, request: false })}
+                    />
+                    <Label htmlFor="companion-merge-none" className="text-xs font-semibold cursor-pointer">
+                      None (Invoice Only)
+                    </Label>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">Default single Invoice</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div
+                    onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, waybill: !invoiceMergeOptions.waybill })}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                      invoiceMergeOptions.waybill ? 'bg-emerald-50/70 border-emerald-400 dark:bg-emerald-950/30 dark:border-emerald-700' : 'hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Checkbox
+                        id="companion-merge-waybill"
+                        checked={invoiceMergeOptions.waybill}
+                        onCheckedChange={(checked) =>
+                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, waybill: Boolean(checked) })
+                        }
+                      />
+                      <Label htmlFor="companion-merge-waybill" className="text-xs font-medium cursor-pointer truncate">
+                        1. Signed Waybill
+                      </Label>
+                    </div>
+                    <Badge variant="outline" className={`text-[10px] shrink-0 ${signedWaybillCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
+                      {selectedWaybillTrancheId
+                        ? (signedWaybillCount > 0 ? `${signedWaybillCount} tranche` : '0 tranche')
+                        : `${signedWaybillCount}`}
+                    </Badge>
+                  </div>
+
+                  <div
+                    onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, po: !invoiceMergeOptions.po })}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                      invoiceMergeOptions.po ? 'bg-sky-50/70 border-sky-400 dark:bg-sky-950/30 dark:border-sky-700' : 'hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Checkbox
+                        id="companion-merge-po"
+                        checked={invoiceMergeOptions.po}
+                        onCheckedChange={(checked) =>
+                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, po: Boolean(checked) })
+                        }
+                      />
+                      <Label htmlFor="companion-merge-po" className="text-xs font-medium cursor-pointer truncate">
+                        2. Customer PO
+                      </Label>
+                    </div>
+                    <Badge variant="outline" className={`text-[10px] shrink-0 ${poDocumentsCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
+                      {poDocumentsCount}
+                    </Badge>
+                  </div>
+
+                  <div
+                    onClick={() => onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, request: !invoiceMergeOptions.request })}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                      invoiceMergeOptions.request ? 'bg-indigo-50/70 border-indigo-400 dark:bg-indigo-950/30 dark:border-indigo-700' : 'hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Checkbox
+                        id="companion-merge-request"
+                        checked={invoiceMergeOptions.request}
+                        onCheckedChange={(checked) =>
+                          onInvoiceMergeOptionsChange({ ...invoiceMergeOptions, request: Boolean(checked) })
+                        }
+                      />
+                      <Label htmlFor="companion-merge-request" className="text-xs font-medium cursor-pointer truncate">
+                        3. Customer Request
+                      </Label>
+                    </div>
+                    <Badge variant="outline" className={`text-[10px] shrink-0 ${requestDocumentsCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
+                      {requestDocumentsCount}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] text-muted-foreground">
+                  <span>
+                    Page Merge Order: <strong className="text-foreground">{activeOrder.join(' → ')}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                  onClick={handleNext}
+                >
+                  Confirm Attachments &amp; Next
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* STEP 14: SUMMARY & EXPORT */}
         {currentStep.key === 'summary' && (
           <div className="space-y-3">
             <div className="text-center py-1">
@@ -1724,7 +1886,7 @@ export function DocumentPreviewCompanion({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 rounded-lg bg-background border text-xs">
+            <div className={`grid grid-cols-2 ${documentType === 'Invoice' ? 'sm:grid-cols-6' : 'sm:grid-cols-5'} gap-2 p-3 rounded-lg bg-background border text-xs`}>
               <div className="p-2 rounded bg-muted/20">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Ref No:</span>
                 <span className="font-mono font-bold truncate block">{customInvoiceNumber || `${documentType.toUpperCase()}-${jobOrder.jobOrderNumber}`}</span>
@@ -1747,6 +1909,20 @@ export function DocumentPreviewCompanion({
                   {hideRentalTotal ? 'Hidden (TBD)' : 'Calculated'}
                 </span>
               </div>
+              {documentType === 'Invoice' && (
+                <div className="p-2 rounded bg-muted/20">
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Merge Packet:</span>
+                  <span className="font-bold truncate block text-indigo-600 dark:text-indigo-400" title={
+                    invoiceMergeOptions && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)
+                      ? ['Invoice', ...(invoiceMergeOptions.waybill ? ['Waybill'] : []), ...(invoiceMergeOptions.po ? ['PO'] : []), ...(invoiceMergeOptions.request ? ['Request'] : [])].join(' → ')
+                      : 'Invoice Only'
+                  }>
+                    {invoiceMergeOptions && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)
+                      ? ['Invoice', ...(invoiceMergeOptions.waybill ? ['Waybill'] : []), ...(invoiceMergeOptions.po ? ['PO'] : []), ...(invoiceMergeOptions.request ? ['Request'] : [])].join(' + ')
+                      : 'Invoice Only'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Direct Save to Job Order Button */}

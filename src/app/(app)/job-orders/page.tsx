@@ -9778,8 +9778,23 @@ export default function JobOrdersPage() {
                                     isRental={documentToPrint.jobOrder.type === 'Rental'}
                                     hideRentalTotal={hideRentalTotal}
                                     onHideRentalTotalChange={setHideRentalTotal}
+                                    invoiceMergeOptions={invoiceMergeOptions}
+                                    onInvoiceMergeOptionsChange={setInvoiceMergeOptions}
+                                    signedWaybillCount={(() => {
+                                        const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+                                        return getSignedCustomerWaybills(liveJob, selectedWaybillTrancheId).docs.length;
+                                    })()}
+                                    selectedWaybillTrancheId={selectedWaybillTrancheId}
+                                    poDocumentsCount={((jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder).poDocuments || []).length}
+                                    requestDocumentsCount={(() => {
+                                        const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+                                        const reqs = (liveJob.customerRequestDocuments && liveJob.customerRequestDocuments.length > 0)
+                                            ? liveJob.customerRequestDocuments
+                                            : (liveJob.requestDocuments || []);
+                                        return reqs.length;
+                                    })()}
                                     onSaveToJobOrder={handleCompanionSaveToJobOrder}
-                                    onSaveToHistory={() => saveGeneratedDocumentToHistory('PDF')}
+                                    onSaveToHistory={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
                                     onDownloadPdf={handleGeneratePdf}
                                     onDownloadExcel={handleGenerateExcel}
                                     onPrint={handlePrintDocument}
