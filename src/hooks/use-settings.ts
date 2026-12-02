@@ -475,8 +475,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
         setDashboardNotificationCount(assignedRequests.length + pendingAssetReports.length + submittedForReview.length);
 
-        // 2. Workshop Count (In-progress jobs in the workshop)
-        const inProgressJobs = jobOrders.filter(jo => jo.status === 'In Progress');
+        // 2. Workshop Count (In-progress jobs in the workshop, excluding non-rentals already 100% delivered to customer)
+        const inProgressJobs = jobOrders.filter(jo => {
+            if (jo.status !== 'In Progress') return false;
+            if (jo.type !== 'Rental') {
+                const items = jo.items || [];
+                const allDeliveredToCustomer = items.length > 0 && items.every(i => {
+                    const qty = Math.max(1, i.quantity || 1);
+                    const rawDelivered = i.waybilledQuantity ?? (i.waybilled ? qty : 0);
+                    const hasPartnerOnly = (jo.movements || []).some(m => m.type === 'Partner') && !(jo.movements || []).some(m => m.type === 'Customer');
+                    return !hasPartnerOnly && rawDelivered >= qty;
+                });
+                if (allDeliveredToCustomer) return false;
+            }
+            return true;
+        });
         setWorkflowNotificationCount(inProgressJobs.length);
 
         // 3. Complaints Count (Open customer complaints)

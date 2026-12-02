@@ -477,7 +477,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">
                                         <div>
                                             <p className="font-medium text-[11px] leading-tight">{item.description}</p>
-                                            {item.remark && item.remark !== 'Pending' && <p className="text-[10px] text-gray-500 italic pl-1.5 mt-0.5">- {item.remark}</p>}
+                                            {item.remark && !['pending', 'completed', 'in fabrication / workshop'].includes(item.remark.trim().toLowerCase()) && <p className="text-[10px] text-gray-500 italic pl-1.5 mt-0.5">- {item.remark}</p>}
                                         </div>
                                     </TableCell>
                                     <TableCell className="text-center border-r border-black font-medium py-1 px-2 text-[11px]">{item.quantity}</TableCell>
@@ -1068,7 +1068,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                     <TableCell className="border-r border-black py-1.5 px-2 text-xs">
                       <p className="font-medium">{item.description}</p>
-                      {item.remark && item.remark !== 'Pending' && <p className="text-[11px] text-gray-500 italic pl-2">- {item.remark}</p>}
+                      {item.remark && !['pending', 'completed', 'in fabrication / workshop'].includes(item.remark.trim().toLowerCase()) && <p className="text-[11px] text-gray-500 italic pl-2">- {item.remark}</p>}
                     </TableCell>
                     <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
                     {isRental && <TableCell className="text-center border-r border-black font-semibold py-1.5 px-2 text-xs">{itemDays > 0 ? itemDays : '—'}</TableCell>}

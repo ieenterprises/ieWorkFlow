@@ -417,6 +417,88 @@ export function getMovementWaybills(jobOrder?: Partial<JobOrder> | null): Genera
     );
 }
 
+/**
+ * Returns the quantity of an item delivered to the Original Customer
+ * (excluding Third-Party Partner outsourcing waybills/movements).
+ */
+export function getEffectiveItemCustomerDeliveredQty(
+    jobOrder: Partial<JobOrder> | null | undefined,
+    item: JobOrderItem
+): number {
+    const totalQty = Math.max(1, item.quantity || 1);
+    const rawWaybilledQty = item.waybilledQuantity ?? (item.waybilled ? totalQty : 0);
+
+    const clientWaybills = getClientDeliveryWaybills(jobOrder);
+    const partnerWaybills = getMovementWaybills(jobOrder);
+    const movements = jobOrder?.movements || [];
+    const hasPartnerMovement = movements.some(m => m.type === 'Partner');
+    const hasCustomerMovement = movements.some(m => m.type === 'Customer');
+    const isJobDone = ['Completed', 'Billed', 'Rented Out'].includes(jobOrder?.status || '');
+
+    if (partnerWaybills.length > 0 || (hasPartnerMovement && !hasCustomerMovement)) {
+        if (clientWaybills.length > 0) {
+            let sumClientWb = 0;
+            clientWaybills.forEach(wb => {
+                const matched = (wb.items || []).find(it => it.id === item.id);
+                if (matched) sumClientWb += (matched.quantity || 1);
+            });
+            return Math.min(totalQty, rawWaybilledQty > 0 ? Math.min(rawWaybilledQty, sumClientWb) : 0);
+        }
+        if (!isJobDone) {
+            return 0;
+        }
+    }
+
+    return Math.min(totalQty, rawWaybilledQty);
+}
+
+/**
+ * Core rule: An item can be completed and not yet delivered,
+ * but an item CANNOT be delivered to the customer and still be pending.
+ * Takes whichever is higher: max(workshopCompletedQty, customerDeliveredQty),
+ * or full quantity if the job itself is already Completed / Billed / Rented Out.
+ */
+export function getEffectiveItemCompletedQty(
+    jobOrder: Partial<JobOrder> | null | undefined,
+    item: JobOrderItem
+): number {
+    const totalQty = Math.max(1, item.quantity || 1);
+    if (jobOrder?.status === 'Completed' || jobOrder?.status === 'Billed' || jobOrder?.status === 'Rented Out') {
+        return totalQty;
+    }
+    const workshopCompletedQty = item.completedQuantity ?? (item.isCompleted ? totalQty : 0);
+    const customerDeliveredQty = getEffectiveItemCustomerDeliveredQty(jobOrder, item);
+    return Math.min(totalQty, Math.max(workshopCompletedQty, customerDeliveredQty));
+}
+
+/**
+ * Resolves default system pending remarks ("Pending", "In Fabrication / Workshop")
+ * to "Completed", preserving any custom user-entered remark.
+ */
+export function resolveCompletedItemRemark(remark?: string): string {
+    const raw = remark ?? '';
+    const norm = raw.trim().toLowerCase();
+    if (norm === 'pending' || norm === 'in fabrication / workshop') {
+        return 'Completed';
+    }
+    return raw;
+}
+
+/**
+ * Automatically resolves default system pending remarks ("Pending", "In Fabrication / Workshop")
+ * to "Completed" once all units of the item are completed/delivered, while preserving any custom user remark.
+ */
+export function getEffectiveItemRemark(
+    jobOrder: Partial<JobOrder> | null | undefined,
+    item: JobOrderItem
+): string {
+    const totalQty = Math.max(1, item.quantity || 1);
+    if (getEffectiveItemCompletedQty(jobOrder, item) >= totalQty) {
+        return resolveCompletedItemRemark(item.remark);
+    }
+    return item.remark ?? '';
+}
+
 export interface ClientPurchaseOrderEntry {
     id: string;
     poNumber: string;

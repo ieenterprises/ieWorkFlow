@@ -17,7 +17,7 @@ import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, getEffectiveItemRemark, resolveCompletedItemRemark } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
@@ -1689,10 +1689,24 @@ export default function JobOrdersPage() {
         }
 
         const isSaleOrRental = newStatus === 'Completed' || newStatus === 'Rented Out';
+        const completedItemsPayload = isSaleOrRental
+            ? (job.items || []).map(it => ({
+                ...it,
+                completedQuantity: it.quantity,
+                isCompleted: true,
+                remark: resolveCompletedItemRemark(it.remark),
+                ...(job.type === 'Rental' ? { preRentalInspected: true } : {}),
+            }))
+            : null;
         const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
 
         if (!isSaleOrRental || itemsFromInventory.length === 0) {
-            await updateDoc(doc(db, 'job_orders', jobId), { status: newStatus });
+            const updatePayload = sanitizeFirestoreData(
+                completedItemsPayload ? { status: newStatus, items: completedItemsPayload } : { status: newStatus }
+            );
+            await updateDoc(doc(db, 'job_orders', jobId), updatePayload);
+            setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, ...updatePayload } : j));
+            setSelectedJobOrder(prev => prev && prev.id === jobId ? { ...prev, ...updatePayload } : prev);
             toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
             return;
         }
@@ -1730,8 +1744,15 @@ export default function JobOrdersPage() {
                     });
                 }
                 
-                transaction.update(jobRef, { status: newStatus });
+                const txPayload = sanitizeFirestoreData(
+                    completedItemsPayload ? { status: newStatus, items: completedItemsPayload } : { status: newStatus }
+                );
+                transaction.update(jobRef, txPayload);
             });
+            if (completedItemsPayload) {
+                setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, status: newStatus, items: completedItemsPayload } : j));
+                setSelectedJobOrder(prev => prev && prev.id === jobId ? { ...prev, status: newStatus, items: completedItemsPayload } : prev);
+            }
             toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
         } catch (error: any) {
               console.error("Application error:", error);
@@ -3504,10 +3525,23 @@ export default function JobOrdersPage() {
                         }
                     }
 
+                    // Core rule: customer-delivered units cannot remain pending
+                    const prevCompleted = jobItem.completedQuantity ?? (jobItem.isCompleted ? jobItem.quantity : 0);
+                    const nextCompleted = effRecipientType === 'Customer'
+                        ? Math.min(jobItem.quantity, Math.max(prevCompleted, newDelivered))
+                        : prevCompleted;
+                    const isItemCompleted = nextCompleted >= jobItem.quantity;
+
                     return {
                         ...jobItem,
                         waybilledQuantity: newDelivered,
                         waybilled: isFullyDelivered,
+                        ...(effRecipientType === 'Customer' ? {
+                            completedQuantity: nextCompleted,
+                            isCompleted: isItemCompleted,
+                            remark: isItemCompleted ? resolveCompletedItemRemark(jobItem.remark) : jobItem.remark,
+                            ...(latestJob.type === 'Rental' && isItemCompleted ? { preRentalInspected: true } : {}),
+                        } : {}),
                         ...(latestJob.type === 'Rental' ? { stockDeductedQuantity: nextStockDeducted } : {}),
                     };
                 }
@@ -6588,7 +6622,7 @@ export default function JobOrdersPage() {
                                                             {/* Item Workshop Completion Badge */}
                                                             {(() => {
                                                                 const totalQty = item.quantity || 1;
-                                                                const completedQty = item.completedQuantity ?? (item.isCompleted ? totalQty : 0);
+                                                                const completedQty = getEffectiveItemCompletedQty(selectedJobOrder, item);
                                                                 const pendingQty = Math.max(0, totalQty - completedQty);
                                                                 if (completedQty >= totalQty) {
                                                                     return (
@@ -6617,7 +6651,7 @@ export default function JobOrdersPage() {
                                                             {/* Item Waybill Delivery Badge */}
                                                             {(() => {
                                                                 const totalQty = item.quantity || 1;
-                                                                const deliveredQty = item.waybilledQuantity ?? (item.waybilled ? totalQty : 0);
+                                                                const deliveredQty = getEffectiveItemCustomerDeliveredQty(selectedJobOrder, item);
                                                                 const pendingDeliveryQty = Math.max(0, totalQty - deliveredQty);
                                                                 if (deliveredQty >= totalQty) {
                                                                     return (
@@ -6652,7 +6686,7 @@ export default function JobOrdersPage() {
                                                     )}
                                                     <TableCell className="hidden md:table-cell">
                                                         <Textarea
-                                                            value={item.remark}
+                                                            value={getEffectiveItemRemark(selectedJobOrder, item)}
                                                             onChange={(e) => handleRemarkChange(item.id, e.target.value)}
                                                             className="w-full min-h-[40px] text-xs"
                                                         />

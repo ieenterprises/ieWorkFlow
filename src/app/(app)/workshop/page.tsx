@@ -4,7 +4,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, resolveCompletedItemRemark } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -777,11 +777,20 @@ export default function WorkFlowPage() {
     const inProgressJobs = useMemo(() => {
         return jobOrders
             .filter(jo => {
-                if (jo.status === 'In Progress') return true;
+                if (jo.status === 'In Progress') {
+                    // Exclude non-rental jobs whose items have already been 100% delivered to the customer
+                    if (jo.type !== 'Rental') {
+                        const items = jo.items || [];
+                        if (items.length > 0 && items.every(i => getEffectiveItemCustomerDeliveredQty(jo, i) >= Math.max(1, i.quantity || 1))) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
                 if (jo.type === 'Rental') {
                     const items = jo.items || [];
                     const hasPendingReturnInspection = items.some(i => i.returnPendingInspection);
-                    const hasDispatchedNotReturned = items.some(i => !i.returned && (i.waybilled || (i.waybilledQuantity && i.waybilledQuantity > 0)));
+                    const hasDispatchedNotReturned = items.some(i => !i.returned && getEffectiveItemCustomerDeliveredQty(jo, i) > 0);
                     if (hasPendingReturnInspection || (jo.status === 'Rented Out' && hasDispatchedNotReturned)) {
                         return true;
                     }
@@ -1078,11 +1087,14 @@ export default function WorkFlowPage() {
 
         const updatedItems = (job.items || []).map(i => {
             if (i.id === itemId) {
-                const newQty = Math.max(0, Math.min(i.quantity, targetCompletedQty));
+                const deliveredFloor = getEffectiveItemCustomerDeliveredQty(job, i);
+                const newQty = Math.max(deliveredFloor, Math.min(i.quantity, targetCompletedQty));
+                const isItemDone = newQty >= i.quantity;
                 return {
                     ...i,
                     completedQuantity: newQty,
-                    isCompleted: newQty >= i.quantity,
+                    isCompleted: isItemDone,
+                    remark: isItemDone ? resolveCompletedItemRemark(i.remark) : i.remark,
                 };
             }
             return i;
@@ -1123,6 +1135,7 @@ export default function WorkFlowPage() {
                     completedStages: Array.from(new Set([...(i.completedStages || []), ...allStageIds])),
                     completedQuantity: i.quantity,
                     isCompleted: true,
+                    remark: resolveCompletedItemRemark(i.remark),
                     preRentalInspected: true,
                     preRentalInspectedAt: new Date().toISOString(),
                     preRentalInspectedBy: loggedInUser?.name || 'Workshop Engineer',
@@ -1312,9 +1325,25 @@ export default function WorkFlowPage() {
                         });
                     }
 
-                    transaction.update(jobRef, { status: newStatus });
+                    const completedItemsPayload = (job.items || []).map(it => ({
+                        ...it,
+                        completedQuantity: it.quantity,
+                        isCompleted: true,
+                        remark: resolveCompletedItemRemark(it.remark),
+                        ...(job.type === 'Rental' ? { preRentalInspected: true } : {}),
+                    }));
+
+                    transaction.update(jobRef, sanitizeFirestoreData({ status: newStatus, items: completedItemsPayload }));
                 });
 
+                const localCompletedItems = (job.items || []).map(it => ({
+                    ...it,
+                    completedQuantity: it.quantity,
+                    isCompleted: true,
+                    remark: resolveCompletedItemRemark(it.remark),
+                    ...(job.type === 'Rental' ? { preRentalInspected: true } : {}),
+                }));
+                setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, status: newStatus, items: localCompletedItems } : j));
                 toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
             } catch (error: any) {
                   console.error("Application error:", error);
@@ -1708,10 +1737,23 @@ export default function WorkFlowPage() {
                         }
                     }
 
+                    // Core rule: customer-delivered units cannot remain pending
+                    const prevCompleted = jobItem.completedQuantity ?? (jobItem.isCompleted ? jobItem.quantity : 0);
+                    const nextCompleted = effRecipientType === 'Customer'
+                        ? Math.min(jobItem.quantity, Math.max(prevCompleted, newDelivered))
+                        : prevCompleted;
+                    const isItemCompleted = nextCompleted >= jobItem.quantity;
+
                     return {
                         ...jobItem,
                         waybilledQuantity: newDelivered,
                         waybilled: isFullyDelivered,
+                        ...(effRecipientType === 'Customer' ? {
+                            completedQuantity: nextCompleted,
+                            isCompleted: isItemCompleted,
+                            remark: isItemCompleted ? resolveCompletedItemRemark(jobItem.remark) : jobItem.remark,
+                            ...(latestJob.type === 'Rental' && isItemCompleted ? { preRentalInspected: true } : {}),
+                        } : {}),
                         ...(latestJob.type === 'Rental' ? { stockDeductedQuantity: nextStockDeducted } : {}),
                     };
                 }
@@ -1918,9 +1960,9 @@ export default function WorkFlowPage() {
                             <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
                                 <span>Total In Progress: <strong className="text-foreground font-semibold">{jobOrderDetails.length}</strong></span>
                                 <span>•</span>
-                                <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) > 0) && !j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                                <span>Partially Completed: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{jobOrderDetails.filter(j => j.items.some(i => getEffectiveItemCompletedQty(j, i) > 0) && !j.items.every(i => getEffectiveItemCompletedQty(j, i) >= i.quantity)).length}</strong></span>
                                 <span>•</span>
-                                <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)) >= i.quantity)).length}</strong></span>
+                                <span>Ready to Complete: <strong className="text-green-600 dark:text-green-400 font-semibold">{jobOrderDetails.filter(j => j.items.every(i => getEffectiveItemCompletedQty(j, i) >= i.quantity)).length}</strong></span>
                                 <span>•</span>
                                 <span>Return Inspections Required: <strong className="text-purple-600 dark:text-purple-400 font-semibold">{jobOrderDetails.filter(j => j.type === 'Rental' && j.items.some(i => i.returnPendingInspection)).length}</strong></span>
                             </div>
@@ -1938,13 +1980,13 @@ export default function WorkFlowPage() {
                 )}
                 {filteredJobOrderDetails.length > 0 ? (
                     filteredJobOrderDetails.map(job => {
-                        const allItemsIndividuallyCompleted = job.items.every(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity);
-                        const hasCompletedItems = job.items.some(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) > 0);
-                        const allItemsDelivered = job.items.every(item => (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) >= item.quantity);
-                        const hasDeliveredItems = job.items.some(item => (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) > 0);
+                        const allItemsIndividuallyCompleted = job.items.every(item => getEffectiveItemCompletedQty(job, item) >= item.quantity);
+                        const hasCompletedItems = job.items.some(item => getEffectiveItemCompletedQty(job, item) > 0);
+                        const allItemsDelivered = job.items.every(item => getEffectiveItemCustomerDeliveredQty(job, item) >= item.quantity);
+                        const hasDeliveredItems = job.items.some(item => getEffectiveItemCustomerDeliveredQty(job, item) > 0);
                         const totalItemUnits = job.items.reduce((acc, i) => acc + (i.quantity || 1), 0);
-                        const completedItemUnits = job.items.reduce((acc, i) => acc + (i.completedQuantity ?? (i.isCompleted ? i.quantity : 0)), 0);
-                        const deliveredItemUnits = job.items.reduce((acc, i) => acc + (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)), 0);
+                        const completedItemUnits = job.items.reduce((acc, i) => acc + getEffectiveItemCompletedQty(job, i), 0);
+                        const deliveredItemUnits = job.items.reduce((acc, i) => acc + getEffectiveItemCustomerDeliveredQty(job, i), 0);
                         const isCollapsed = workshopSearchQuery.trim().length > 0 ? false : !expandedJobIds.has(job.id);
                         const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
 
@@ -2145,8 +2187,8 @@ export default function WorkFlowPage() {
                                         <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
                                         <div className="space-y-4">
                                             {job.items.map(item => {
-                                                const completedQty = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
-                                                const deliveredQty = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+                                                const completedQty = getEffectiveItemCompletedQty(job, item);
+                                                const deliveredQty = getEffectiveItemCustomerDeliveredQty(job, item);
                                                 const allStagesChecked = sortedWorkshopStages.length === 0 || sortedWorkshopStages.every(s => (item.completedStages || []).includes(s.id));
                                                 const isMultiQty = item.quantity > 1;
 
