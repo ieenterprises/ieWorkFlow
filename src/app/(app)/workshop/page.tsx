@@ -4,20 +4,21 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, resolveCompletedItemRemark } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, GeneratedDocumentRecord, Payment, PaymentStatus, RentalCharge, getClientDeliveryWaybills, getSignedCustomerWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, resolveCompletedItemRemark } from "@/lib/types";
+import { SignedWaybillUploadDialog } from "@/components/signed-waybill-upload-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2, Search } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, FileCheck, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2, Search, Eye, AlertCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { Button } from "@/components/ui/button";
-import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
+import { getPublicUrl, uploadFile, deleteItem } from "@/lib/firebase-storage";
 import { useRouter, usePathname } from "next/navigation";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -115,6 +116,64 @@ export default function WorkFlowPage() {
     const [newCustomerName, setNewCustomerName] = useState("");
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [isSubmittingJob, setIsSubmittingJob] = useState(false);
+
+    // Signed Customer Waybill Upload States
+    const [isSignedWaybillDialogOpen, setIsSignedWaybillDialogOpen] = useState(false);
+    const [signedWaybillJob, setSignedWaybillJob] = useState<JobOrder | null>(null);
+    const [signedWaybillTargetRec, setSignedWaybillTargetRec] = useState<GeneratedDocumentRecord | null>(null);
+
+    const handleOpenSignedWaybillUpload = (job: JobOrder, targetWaybill?: GeneratedDocumentRecord | null) => {
+        setSignedWaybillJob(job);
+        setSignedWaybillTargetRec(targetWaybill || null);
+        setIsSignedWaybillDialogOpen(true);
+    };
+
+    const handlePreviewSignedWaybill = async (docRef: DocumentReference | string) => {
+        if (!loggedInUser?.businessId) return;
+        const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
+        let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
+        try {
+            if (!url && pathStr) {
+                url = await getPublicUrl(loggedInUser.businessId, pathStr);
+            }
+            if (url) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+                toast({ title: "Preview Unavailable", description: "Could not resolve file URL.", variant: "destructive" });
+            }
+        } catch (err: any) {
+            toast({ title: "Failed to Open Signed Waybill", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleDeleteSignedWaybillDocument = async (job: JobOrder, docRef: DocumentReference | string) => {
+        if (!loggedInUser?.businessId) return;
+        const docPath = typeof docRef === 'string' ? docRef : docRef.path;
+        try {
+            try {
+                await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size: 0, updated: '', timeCreated: '' } }, '');
+            } catch (storageErr) {
+                console.warn("Storage deletion warning:", storageErr);
+            }
+            const updatedSignedDocs = (job.signedWaybillDocuments || []).filter(
+                d => (typeof d === 'string' ? d : d.path) !== docPath
+            );
+            const updatedHistory = (job.generatedHistory || []).map(h =>
+                h.signedWaybillDocument?.path === docPath ? { ...h, signedWaybillDocument: null } : h
+            );
+            const safeUpdate = sanitizeFirestoreData({
+                signedWaybillDocuments: updatedSignedDocs,
+                generatedHistory: updatedHistory,
+            });
+            await updateDoc(doc(db, 'job_orders', job.id), safeUpdate);
+            const updatedJob: JobOrder = { ...job, signedWaybillDocuments: updatedSignedDocs, generatedHistory: updatedHistory };
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+            setSignedWaybillJob(prev => prev && prev.id === job.id ? updatedJob : prev);
+            toast({ title: "Signed Waybill Removed", description: "Signed waybill copy removed from this job order." });
+        } catch (err: any) {
+            toast({ title: "Error Removing Signed Waybill", description: err.message, variant: "destructive" });
+        }
+    };
 
     // Workshop Payment Tracking
     const [workshopPaymentStatus, setWorkshopPaymentStatus] = useState<PaymentStatus>("Unpaid");
@@ -2092,6 +2151,15 @@ export default function WorkFlowPage() {
                                             <Button variant="outline" size="sm" onClick={() => handleOpenWaybillDialog(job)} disabled={!hasCompletedItems}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                             </Button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                                onClick={() => handleOpenSignedWaybillUpload(job)}
+                                                title="Upload Customer-Signed Waybill (links to an existing Customer Waybill or creates one from selected items & quantities)"
+                                            >
+                                                <Upload className="mr-2 h-4 w-4 text-emerald-600" /> Upload Signed Waybill
+                                            </Button>
                                             <Button variant="outline" size="sm" onClick={() => handleOpenTaskDialog(job)} disabled={!canManageTasks}>
                                                 <ListChecks className="mr-2 h-4 w-4" /> Create Task
                                             </Button>
@@ -2484,6 +2552,10 @@ export default function WorkFlowPage() {
                                                         const chronologicalIndex = (job.generatedHistory || []).findIndex(h => h.id === rec.id) + 1;
                                                         const totalJobItems = rec.totalItemsInJob || (job.items || []).length;
                                                         const includedCount = (rec.items || []).length;
+                                                        const isCustomerWaybill = rec.type === 'Waybill' && rec.recipientType !== 'Partner';
+                                                        const clientWbs = isCustomerWaybill ? getClientDeliveryWaybills(job) : [];
+                                                        const trancheIdx = isCustomerWaybill ? clientWbs.findIndex(w => w.id === rec.id) : -1;
+                                                        const signedDoc = rec.signedWaybillDocument;
                                                         return (
                                                             <div
                                                                 key={rec.id}
@@ -2503,6 +2575,28 @@ export default function WorkFlowPage() {
                                                                         <Badge variant="outline" className="text-[10px]">
                                                                             {includedCount} of {totalJobItems} item{totalJobItems === 1 ? '' : 's'}
                                                                         </Badge>
+                                                                        {rec.type === 'Waybill' && rec.recipientType === 'Partner' && (
+                                                                            <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-900 dark:text-slate-300">
+                                                                                Movement (3rd Party)
+                                                                            </Badge>
+                                                                        )}
+                                                                        {isCustomerWaybill && (
+                                                                            <>
+                                                                                <Badge variant="outline" className="text-[10px] bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold dark:bg-emerald-950/50 dark:text-emerald-300">
+                                                                                    Delivery • Tranche #{trancheIdx >= 0 ? trancheIdx + 1 : 1}
+                                                                                </Badge>
+                                                                                {signedDoc ? (
+                                                                                    <Badge variant="outline" className="text-[10px] bg-green-100 text-green-900 border-green-400 font-semibold dark:bg-green-950/50 dark:text-green-300 flex items-center gap-1">
+                                                                                        <CheckCircle className="h-3 w-3 text-green-600" />
+                                                                                        Signed Copy Verified
+                                                                                    </Badge>
+                                                                                ) : (
+                                                                                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300">
+                                                                                        Awaiting Signed Copy
+                                                                                    </Badge>
+                                                                                )}
+                                                                            </>
+                                                                        )}
                                                                     </div>
                                                                     <p className="text-xs text-muted-foreground">
                                                                         Generated on <strong className="text-foreground">{format(new Date(rec.date), "MMM d, yyyy 'at' h:mm a")}</strong>
@@ -2517,15 +2611,41 @@ export default function WorkFlowPage() {
                                                                         ))}
                                                                     </div>
                                                                 </div>
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="default"
-                                                                    className="h-8 text-xs gap-1.5 shrink-0"
-                                                                    onClick={() => handleReopenGeneratedHistory(job, rec)}
-                                                                >
-                                                                    <Download className="h-3.5 w-3.5" />
-                                                                    <span>Preview & Re-Download</span>
-                                                                </Button>
+                                                                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                                                                    {isCustomerWaybill && signedDoc && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            className="h-8 text-xs gap-1.5 border-green-400 text-green-800 hover:bg-green-50 dark:border-green-700 dark:text-green-300"
+                                                                            onClick={() => handlePreviewSignedWaybill(signedDoc)}
+                                                                            title="View customer-signed copy"
+                                                                        >
+                                                                            <Eye className="h-3.5 w-3.5 text-green-600" />
+                                                                            <span>View Signed</span>
+                                                                        </Button>
+                                                                    )}
+                                                                    {isCustomerWaybill && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant={signedDoc ? "ghost" : "outline"}
+                                                                            className={`h-8 text-xs gap-1.5 ${signedDoc ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300' : 'border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300'}`}
+                                                                            onClick={() => handleOpenSignedWaybillUpload(job, rec)}
+                                                                            title={signedDoc ? "Replace signed copy" : "Upload signed waybill copy for this delivery tranche"}
+                                                                        >
+                                                                            <Upload className="h-3.5 w-3.5" />
+                                                                            <span>{signedDoc ? 'Replace Signed' : 'Upload Signed'}</span>
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="default"
+                                                                        className="h-8 text-xs gap-1.5 shrink-0"
+                                                                        onClick={() => handleReopenGeneratedHistory(job, rec)}
+                                                                    >
+                                                                        <Download className="h-3.5 w-3.5" />
+                                                                        <span>Preview & Re-Download</span>
+                                                                    </Button>
+                                                                </div>
                                                             </div>
                                                         );
                                                     })}
@@ -2741,6 +2861,24 @@ export default function WorkFlowPage() {
                 onOpenChange={setIsUploadDialogOpen}
                 jobOrder={selectedJobForUpload}
                 onUploadComplete={handleUploadComplete}
+            />
+
+            <SignedWaybillUploadDialog
+                isOpen={isSignedWaybillDialogOpen}
+                onClose={() => {
+                    setIsSignedWaybillDialogOpen(false);
+                    setSignedWaybillTargetRec(null);
+                    setSignedWaybillJob(null);
+                }}
+                jobOrder={signedWaybillJob}
+                initialTargetWaybill={signedWaybillTargetRec}
+                businessId={loggedInUser?.businessId}
+                loggedInUserName={loggedInUser?.name}
+                onJobOrderUpdated={(updated) => {
+                    setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
+                    setSignedWaybillJob(updated);
+                }}
+                onPreviewDocument={handlePreviewSignedWaybill}
             />
 
             {/* Create Task Dialog */}

@@ -186,6 +186,10 @@ export type DocumentReference = {
     type?: string;
     contentType?: string;
     size?: number;
+    waybillId?: string;
+    waybillNumber?: string;
+    uploadedAt?: string;
+    uploadedBy?: string;
 }
 
 export interface FileMetadataRecord {
@@ -401,6 +405,13 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     initiatorName?: string | null;
     initiatorEmail?: string | null;
     initiatorPortfolio?: string | null;
+    signedWaybillDocument?: DocumentReference | null;
+    mergedAttachments?: {
+        waybill?: boolean;
+        po?: boolean;
+        request?: boolean;
+    } | null;
+    mergedWaybillIds?: string[] | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {
@@ -408,6 +419,55 @@ export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): 
     return jobOrder.generatedHistory.filter(
         h => h.type === 'Waybill' && (h.recipientType === 'Customer' || !h.recipientType || h.recipientType !== 'Partner')
     );
+}
+
+/**
+ * Collects uploaded Signed Customer Waybill documents for a job order, deduplicated by path.
+ * When `trancheWaybillId` is provided (e.g. invoicing a specific Waybill tranche), returns that
+ * tranche's signed waybill first (`isTrancheExact: true`) so tranche invoices attach the exact signed slip.
+ */
+export function getSignedCustomerWaybills(
+    jobOrder?: Partial<JobOrder> | null,
+    trancheWaybillId?: string | null
+): { docs: DocumentReference[]; allDocs: DocumentReference[]; isTrancheExact: boolean } {
+    if (!jobOrder) return { docs: [], allDocs: [], isTrancheExact: false };
+
+    const seen = new Set<string>();
+    const allDocs: DocumentReference[] = [];
+    const pushUnique = (docRef?: DocumentReference | null) => {
+        if (!docRef || !docRef.path || seen.has(docRef.path)) return;
+        seen.add(docRef.path);
+        allDocs.push(docRef);
+    };
+
+    const clientWbs = getClientDeliveryWaybills(jobOrder);
+    clientWbs.forEach(wb => {
+        if (wb.signedWaybillDocument) {
+            pushUnique({
+                ...wb.signedWaybillDocument,
+                waybillId: wb.signedWaybillDocument.waybillId || wb.id,
+                waybillNumber: wb.signedWaybillDocument.waybillNumber || wb.documentNumber || undefined,
+            });
+        }
+    });
+
+    (jobOrder.signedWaybillDocuments || []).forEach(docRef => {
+        if (typeof docRef === 'string') {
+            pushUnique({ path: docRef, isPrivate: false });
+        } else {
+            pushUnique(docRef);
+        }
+    });
+
+    if (trancheWaybillId) {
+        const trancheExact = allDocs.filter(d => d.waybillId === trancheWaybillId);
+        if (trancheExact.length > 0) {
+            return { docs: trancheExact, allDocs, isTrancheExact: true };
+        }
+        return { docs: [], allDocs, isTrancheExact: false };
+    }
+
+    return { docs: allDocs, allDocs, isTrancheExact: allDocs.length > 0 };
 }
 
 export function getMovementWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {
@@ -586,6 +646,7 @@ export type JobOrder = {
     poNumber?: string;
     poNumbers?: ClientPurchaseOrderEntry[];
     poDocuments?: DocumentReference[];
+    signedWaybillDocuments?: DocumentReference[] | null;
     poBypass?: {
         bypassed: boolean;
         authorizedById: string;

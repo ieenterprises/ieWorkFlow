@@ -17,7 +17,9 @@ import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, getEffectiveItemRemark, resolveCompletedItemRemark } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills, getSignedCustomerWaybills, getEffectiveItemCustomerDeliveredQty, getEffectiveItemCompletedQty, getEffectiveItemRemark, resolveCompletedItemRemark } from "@/lib/types";
+import { mergePdfWithAttachments, printPdfBlob } from "@/lib/pdf-merge-utils";
+import { SignedWaybillUploadDialog } from "@/components/signed-waybill-upload-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
@@ -617,6 +619,15 @@ export default function JobOrdersPage() {
     const [poBypassAdminId, setPoBypassAdminId] = useState('');
     const [poBypassReason, setPoBypassReason] = useState('');
     const [isSubmittingPoBypass, setIsSubmittingPoBypass] = useState(false);
+
+    const [isSignedWaybillDialogOpen, setIsSignedWaybillDialogOpen] = useState(false);
+    const [signedWaybillTargetRec, setSignedWaybillTargetRec] = useState<GeneratedDocumentRecord | null>(null);
+    const [invoiceMergeOptions, setInvoiceMergeOptions] = useState<{ waybill: boolean; po: boolean; request: boolean }>({
+        waybill: false,
+        po: false,
+        request: false,
+    });
+    const [isPreparingInvoicePrint, setIsPreparingInvoicePrint] = useState(false);
     
     const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
     const adminUsers = useMemo(() => (users || []).filter(u => isUserAdmin(u)), [users]);
@@ -2372,6 +2383,96 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleOpenSignedWaybillUpload = (targetWaybill?: GeneratedDocumentRecord | null) => {
+        setSignedWaybillTargetRec(targetWaybill || null);
+        setIsSignedWaybillDialogOpen(true);
+    };
+
+    const handleDeleteSignedWaybillDocument = async (docRef: DocumentReference | string, targetJobOrder?: JobOrder | null) => {
+        const job = targetJobOrder || selectedJobOrder;
+        if (!job || !loggedInUser?.businessId) return;
+        const docPath = typeof docRef === 'string' ? docRef : docRef.path;
+
+        try {
+            try {
+                await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size: 0, updated: '', timeCreated: '' } }, '');
+            } catch (storageErr) {
+                console.warn("Storage deletion warning:", storageErr);
+            }
+
+            const updatedSignedDocs = (job.signedWaybillDocuments || []).filter(
+                d => (typeof d === 'string' ? d : d.path) !== docPath
+            );
+            const updatedHistory = (job.generatedHistory || []).map(h => {
+                if (h.signedWaybillDocument?.path === docPath) {
+                    return { ...h, signedWaybillDocument: null };
+                }
+                return h;
+            });
+
+            const safeUpdate = sanitizeFirestoreData({
+                signedWaybillDocuments: updatedSignedDocs,
+                generatedHistory: updatedHistory,
+            });
+            await updateDoc(doc(db, 'job_orders', job.id), safeUpdate);
+
+            const updatedJob: JobOrder = {
+                ...job,
+                signedWaybillDocuments: updatedSignedDocs,
+                generatedHistory: updatedHistory,
+            };
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+            setWaybillJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+
+            toast({
+                title: "Signed Waybill Removed",
+                description: "The signed waybill copy has been removed from this job order.",
+            });
+        } catch (error: any) {
+            console.error("Error deleting signed waybill document:", error);
+            toast({
+                title: "Error Removing Signed Waybill",
+                description: error.message,
+                variant: "destructive",
+            });
+        }
+    };
+
+    const getSelectedInvoiceMergeAttachments = useCallback((jobOrder?: JobOrder | null, overrideOpts?: { waybill: boolean; po: boolean; request: boolean }) => {
+        const opts = overrideOpts || invoiceMergeOptions;
+        if (!jobOrder) return [] as (DocumentReference | string)[];
+
+        const ordered: (DocumentReference | string)[] = [];
+        // Strict merge order: Invoice -> Signed Waybill -> Customer PO -> Customer Request
+        if (opts.waybill) {
+            const wbLookup = getSignedCustomerWaybills(jobOrder, selectedWaybillTrancheId);
+            wbLookup.docs.forEach((docRef, idx) => {
+                ordered.push({
+                    ...docRef,
+                    name: docRef.name || docRef.waybillNumber || `Signed Waybill ${idx + 1}`,
+                });
+            });
+        }
+
+        if (opts.po) {
+            (jobOrder.poDocuments || []).forEach((docRef) => {
+                ordered.push(docRef);
+            });
+        }
+
+        if (opts.request) {
+            const reqDocs = (jobOrder.customerRequestDocuments && jobOrder.customerRequestDocuments.length > 0)
+                ? jobOrder.customerRequestDocuments
+                : (jobOrder.requestDocuments || []);
+            reqDocs.forEach((docRef) => {
+                ordered.push(docRef);
+            });
+        }
+
+        return ordered;
+    }, [invoiceMergeOptions, selectedWaybillTrancheId]);
+
     const handleModalCustomerRequestUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const files = event.target.files;
         if (!files || files.length === 0 || !loggedInUser?.businessId) return;
@@ -2763,11 +2864,12 @@ export default function JobOrdersPage() {
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
       setSelectedPrintItemIds(allItemIds);
 
-      // Reset Delivery Waybill Tranche selections
+      // Reset Delivery Waybill Tranche selections & Invoice Merge options
       setSelectedWaybillTrancheId(null);
       setSelectedWaybillTrancheSuffix('');
       setActiveWaybillNumber('');
       setActiveWaybillDate('');
+      setInvoiceMergeOptions({ waybill: false, po: false, request: false });
 
       // Detect and initialize PO selection & Invoice Suffix (Only for Invoice)
       const pos = getJobOrderPOs(selectedJobOrder);
@@ -2890,6 +2992,7 @@ export default function JobOrdersPage() {
         setSelectedWaybillTrancheSuffix(trancheSuffix);
         setActiveWaybillNumber(waybill.documentNumber || `WB-${jobOrder.jobOrderNumber}-${trancheIdx + 1}`);
         setActiveWaybillDate(waybill.date);
+        setInvoiceMergeOptions({ waybill: false, po: false, request: false });
 
         const pos = getJobOrderPOs(jobOrder);
         if (pos.length > 0) {
@@ -2968,6 +3071,11 @@ export default function JobOrdersPage() {
             setSelectedWaybillTrancheId(record.waybillId || null);
             setSelectedWaybillTrancheSuffix(record.waybillTrancheSuffix || '');
             setActiveWaybillNumber(record.waybillNumber || '');
+            setInvoiceMergeOptions({
+                waybill: Boolean(record.mergedAttachments?.waybill),
+                po: Boolean(record.mergedAttachments?.po),
+                request: Boolean(record.mergedAttachments?.request),
+            });
             const pos = getJobOrderPOs(selectedJobOrder);
             const matchIdx = record.poNumber 
                 ? pos.findIndex(p => p.poNumber === record.poNumber) 
@@ -2980,6 +3088,7 @@ export default function JobOrdersPage() {
             setSelectedWaybillTrancheId(null);
             setSelectedWaybillTrancheSuffix('');
             setActiveWaybillNumber('');
+            setInvoiceMergeOptions({ waybill: false, po: false, request: false });
         }
 
         // Restore Taxes faithfully for all non-waybill documents (Invoice, Proforma Invoice, Full Report; Quotes carry no taxes)
@@ -3470,6 +3579,18 @@ export default function JobOrdersPage() {
             initiatorName: initiatorName || loggedInUser?.name || null,
             initiatorEmail: initiatorEmail || loggedInUser?.email || null,
             initiatorPortfolio: initiatorPortfolio || null,
+            mergedAttachments: documentToPrint.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)
+                ? {
+                    waybill: Boolean(invoiceMergeOptions.waybill),
+                    po: Boolean(invoiceMergeOptions.po),
+                    request: Boolean(invoiceMergeOptions.request),
+                }
+                : null,
+            mergedWaybillIds: documentToPrint.type === 'Invoice' && invoiceMergeOptions.waybill
+                ? getSignedCustomerWaybills(latestJob, selectedWaybillTrancheId).docs
+                    .map(d => d.waybillId)
+                    .filter((id): id is string => Boolean(id))
+                : null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3767,6 +3888,41 @@ export default function JobOrdersPage() {
         });
     };
 
+    const buildMergedInvoicePdfIfSelected = async (): Promise<{ blob: Blob; attachedCount: number; skippedNames: string[] } | null> => {
+        if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return null;
+        if (documentToPrint.type !== 'Invoice') return null;
+        const hasAnyMerge = invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request;
+        if (!hasAnyMerge) return null;
+
+        const freshJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+        const selectedAttachments = getSelectedInvoiceMergeAttachments(freshJob);
+        if (selectedAttachments.length === 0) {
+            toast({
+                title: "No Matching Attachments Found",
+                description: "The selected document categories currently have no uploaded files on this Job Order. Proceeding with Invoice only.",
+            });
+            return null;
+        }
+
+        const basePdf = await renderElementToSmartJsPdf(printRef.current, { margin: 10, scale: 2 });
+        const baseBuffer = basePdf.output('arraybuffer');
+        const merged = await mergePdfWithAttachments({
+            basePdfBuffer: baseBuffer,
+            attachments: selectedAttachments,
+            businessId: loggedInUser.businessId,
+        });
+
+        if (merged.skippedNames.length > 0) {
+            toast({
+                title: "Some Attachments Could Not Be Merged",
+                description: `Skipped unreadable files: ${merged.skippedNames.join(', ')}`,
+                variant: "destructive",
+            });
+        }
+
+        return merged;
+    };
+
     const handleUpdateHistoryRecord = async () => {
         if (!documentToPrint || !activeHistoryRecord) return;
         if ((documentToPrint.items || []).length === 0) {
@@ -3775,10 +3931,22 @@ export default function JobOrdersPage() {
         }
         setIsSavingHistory(true);
         try {
-            const updated = await saveGeneratedDocumentToHistory('Saved', { forceNew: false });
+            let extraPdf: { pdfUrl?: string; pdfPath?: string } = {};
+            if (documentToPrint.type === 'Invoice' && loggedInUser?.businessId && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)) {
+                const merged = await buildMergedInvoicePdfIfSelected();
+                if (merged) {
+                    const safeDocNum = (customInvoiceNumber || documentToPrint.jobOrder.jobOrderNumber).replace(/[^a-zA-Z0-9._-]/g, '_');
+                    const fileName = `Invoice-${safeDocNum}-Merged-${Date.now()}.pdf`;
+                    const filePath = `generated_documents/${fileName}`;
+                    await uploadFile(loggedInUser.businessId, 'generated_documents', new File([merged.blob], fileName, { type: 'application/pdf' }), () => {});
+                    const url = await getPublicUrl(loggedInUser.businessId, filePath);
+                    extraPdf = { pdfUrl: url, pdfPath: filePath };
+                }
+            }
+            const updated = await saveGeneratedDocumentToHistory('Saved', { ...extraPdf, forceNew: false });
             if (updated) {
                 toast({
-                    title: "Historical Snapshot Updated",
+                    title: extraPdf.pdfUrl ? "Historical Snapshot Updated (with Merged PDF)" : "Historical Snapshot Updated",
                     description: `${updated.type} #${updated.documentNumber || updated.id} has been updated directly in Generated History. Live Job Order remains unchanged.`,
                 });
             }
@@ -3797,11 +3965,23 @@ export default function JobOrdersPage() {
         }
         setIsSavingHistory(true);
         try {
-            const saved = await saveGeneratedDocumentToHistory('Saved', { forceNew });
+            let extraPdf: { pdfUrl?: string; pdfPath?: string } = {};
+            if (documentToPrint.type === 'Invoice' && loggedInUser?.businessId && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)) {
+                const merged = await buildMergedInvoicePdfIfSelected();
+                if (merged) {
+                    const safeDocNum = (customInvoiceNumber || documentToPrint.jobOrder.jobOrderNumber).replace(/[^a-zA-Z0-9._-]/g, '_');
+                    const fileName = `Invoice-${safeDocNum}-Merged-${Date.now()}.pdf`;
+                    const filePath = `generated_documents/${fileName}`;
+                    await uploadFile(loggedInUser.businessId, 'generated_documents', new File([merged.blob], fileName, { type: 'application/pdf' }), () => {});
+                    const url = await getPublicUrl(loggedInUser.businessId, filePath);
+                    extraPdf = { pdfUrl: url, pdfPath: filePath };
+                }
+            }
+            const saved = await saveGeneratedDocumentToHistory('Saved', { ...extraPdf, forceNew });
             if (saved) {
                 setActiveHistoryRecord(saved);
                 toast({
-                    title: `Saved to Generated History`,
+                    title: extraPdf.pdfUrl ? `Saved Merged Invoice Copy to History` : `Saved to Generated History`,
                     description: `${saved.type} (${saved.items.length} of ${saved.totalItemsInJob || saved.items.length} item(s)) has been saved to Job #${documentToPrint.jobOrder.jobOrderNumber}'s Generated History.`,
                 });
             }
@@ -3957,9 +4137,29 @@ export default function JobOrdersPage() {
         return renderElementToSmartJsPdf(element, { margin, scale });
     };
 
-    const handlePrintDocument = () => {
+    const handlePrintDocument = async () => {
         if (!printRef.current || !documentToPrint) return;
-        const docTitle = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}`;
+        const docTitle = `${documentToPrint.type}-${customInvoiceNumber || documentToPrint.jobOrder.jobOrderNumber}`;
+        const hasMergeSelections = documentToPrint.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request);
+        if (hasMergeSelections) {
+            setIsPreparingInvoicePrint(true);
+            try {
+                const merged = await buildMergedInvoicePdfIfSelected();
+                if (merged) {
+                    printPdfBlob(merged.blob, docTitle);
+                    return;
+                }
+            } catch (err: any) {
+                console.error("Failed preparing merged invoice for print:", err);
+                toast({
+                    title: "Merge Print Failed",
+                    description: err.message || "Falling back to printing the Invoice alone.",
+                    variant: "destructive",
+                });
+            } finally {
+                setIsPreparingInvoicePrint(false);
+            }
+        }
         printHtmlElement(printRef.current, docTitle);
     };
 
@@ -3969,10 +4169,25 @@ export default function JobOrdersPage() {
         setIsGeneratingPdf(true);
         try {
             const content = printRef.current;
-            const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
-            const pdfBlob = pdf.output('blob');
+            let pdfBlob: Blob;
+            let fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
 
-            const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
+            const hasMergeSelections = documentToPrint.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request);
+            if (hasMergeSelections) {
+                const merged = await buildMergedInvoicePdfIfSelected();
+                if (merged) {
+                    pdfBlob = merged.blob;
+                    const safeDocNum = (customInvoiceNumber || documentToPrint.jobOrder.jobOrderNumber).replace(/[^a-zA-Z0-9._-]/g, '_');
+                    fileName = `Invoice-${safeDocNum}-Merged-${Date.now()}.pdf`;
+                } else {
+                    const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
+                    pdfBlob = pdf.output('blob');
+                }
+            } else {
+                const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
+                pdfBlob = pdf.output('blob');
+            }
+
             const filePath = `generated_documents/${fileName}`;
             await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
             
@@ -6942,12 +7157,34 @@ export default function JobOrdersPage() {
                                                                             }
                                                                             const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
                                                                             const tIdx = clientWbs.findIndex(w => w.id === rec.id);
+                                                                            const hasSignedCopy = Boolean(rec.signedWaybillDocument?.path || rec.signedWaybillDocument?.url);
                                                                             return (
-                                                                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-100 text-emerald-900 border-emerald-300 font-bold dark:bg-emerald-950/50 dark:text-emerald-300">
-                                                                                    Delivery (Original Client) • Tranche #{tIdx >= 0 ? tIdx + 1 : 1}
-                                                                                </Badge>
+                                                                                <>
+                                                                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-100 text-emerald-900 border-emerald-300 font-bold dark:bg-emerald-950/50 dark:text-emerald-300">
+                                                                                        Delivery (Original Client) • Tranche #{tIdx >= 0 ? tIdx + 1 : 1}
+                                                                                    </Badge>
+                                                                                    {hasSignedCopy ? (
+                                                                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-green-100 text-green-900 border-green-400 font-semibold dark:bg-green-950/50 dark:text-green-300 flex items-center gap-1">
+                                                                                            <CheckCircle className="h-3 w-3 text-green-600" />
+                                                                                            Signed Copy Verified
+                                                                                        </Badge>
+                                                                                    ) : (
+                                                                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-800 border-amber-300 font-medium dark:bg-amber-950/40 dark:text-amber-300">
+                                                                                            Awaiting Signed Copy
+                                                                                        </Badge>
+                                                                                    )}
+                                                                                </>
                                                                             );
                                                                         })()}
+                                                                        {rec.type === 'Invoice' && rec.mergedAttachments && (rec.mergedAttachments.waybill || rec.mergedAttachments.po || rec.mergedAttachments.request) && (
+                                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-indigo-50 text-indigo-800 border-indigo-300 font-semibold dark:bg-indigo-950/40 dark:text-indigo-300">
+                                                                                Merged: Invoice{[
+                                                                                    rec.mergedAttachments.waybill ? 'Waybill' : null,
+                                                                                    rec.mergedAttachments.po ? 'PO' : null,
+                                                                                    rec.mergedAttachments.request ? 'Request' : null,
+                                                                                ].filter(Boolean).map(x => ` + ${x}`).join('')}
+                                                                            </Badge>
+                                                                        )}
                                                                         {rec.action && (
                                                                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
                                                                                 {rec.action}
@@ -7006,19 +7243,60 @@ export default function JobOrdersPage() {
                                                                     {rec.type === 'Waybill' && rec.recipientType !== 'Partner' && (() => {
                                                                         const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
                                                                         const tIdx = clientWbs.findIndex(w => w.id === rec.id);
+                                                                        const signedDoc = rec.signedWaybillDocument;
                                                                         return (
-                                                                            <Button
-                                                                                size="sm"
-                                                                                variant="outline"
-                                                                                className="h-8 text-xs gap-1.5 border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
-                                                                                onClick={() => handleOpenInvoiceForWaybillTranche(selectedJobOrder, rec, tIdx >= 0 ? tIdx : 0)}
-                                                                                title={`Generate invoice specifically for this delivery tranche (${(rec.items || []).length} items)`}
-                                                                            >
-                                                                                <FileText className="h-3.5 w-3.5" />
-                                                                                <span>Invoice this Tranche</span>
-                                                                            </Button>
+                                                                            <>
+                                                                                {signedDoc && (signedDoc.path || signedDoc.url) && (
+                                                                                    <Button
+                                                                                        size="sm"
+                                                                                        variant="outline"
+                                                                                        className="h-8 text-xs gap-1.5 border-green-400 text-green-800 hover:bg-green-50 dark:border-green-700 dark:text-green-300 dark:hover:bg-green-950/40"
+                                                                                        onClick={() => handlePreviewDocument(signedDoc)}
+                                                                                        title="Preview Customer-Signed Copy of this Waybill"
+                                                                                    >
+                                                                                        <Eye className="h-3.5 w-3.5 text-green-600" />
+                                                                                        <span>View Signed</span>
+                                                                                    </Button>
+                                                                                )}
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant={signedDoc ? "ghost" : "outline"}
+                                                                                    className={`h-8 text-xs gap-1.5 ${signedDoc ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300' : 'border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300'}`}
+                                                                                    onClick={() => handleOpenSignedWaybillUpload(rec)}
+                                                                                    title={signedDoc ? "Replace the signed copy attached to this waybill" : "Upload the signed copy received back from the customer"}
+                                                                                >
+                                                                                    <Upload className="h-3.5 w-3.5" />
+                                                                                    <span>{signedDoc ? 'Replace Signed' : 'Upload Signed Copy'}</span>
+                                                                                </Button>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="outline"
+                                                                                    className="h-8 text-xs gap-1.5 border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                                                                                    onClick={() => handleOpenInvoiceForWaybillTranche(selectedJobOrder, rec, tIdx >= 0 ? tIdx : 0)}
+                                                                                    title={`Generate invoice specifically for this delivery tranche (${(rec.items || []).length} items)`}
+                                                                                >
+                                                                                    <FileText className="h-3.5 w-3.5" />
+                                                                                    <span>Invoice this Tranche</span>
+                                                                                </Button>
+                                                                            </>
                                                                         );
                                                                     })()}
+                                                                    {rec.type === 'Invoice' && rec.pdfUrl && rec.mergedAttachments && (rec.mergedAttachments.waybill || rec.mergedAttachments.po || rec.mergedAttachments.request) && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            className="h-8 text-xs gap-1.5 border-indigo-400 text-indigo-800 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
+                                                                            onClick={() => {
+                                                                                sessionStorage.setItem('pdfUrl', rec.pdfUrl!);
+                                                                                sessionStorage.setItem('returnPath', pathname);
+                                                                                router.push('/pdf-viewer');
+                                                                            }}
+                                                                            title="Open the saved merged Invoice PDF packet"
+                                                                        >
+                                                                            <Eye className="h-3.5 w-3.5 text-indigo-600" />
+                                                                            <span>Open Merged PDF</span>
+                                                                        </Button>
+                                                                    )}
                                                                     <Button
                                                                         size="sm"
                                                                         variant="outline"
@@ -7195,9 +7473,9 @@ export default function JobOrdersPage() {
 
                                     <Separator className="my-6" />
 
-                                    {/* Customer Request & Customer PO Section (Two-Column Layout) */}
+                                    {/* Customer Request, Customer PO & Signed Delivery Waybill Section (Three-Column Layout) */}
                                     <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
-                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-border">
+                                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-border">
                                             {/* LEFT SIDE: Customer Request (RFQ / Mail Evidence) */}
                                             {(() => {
                                                 const customerReqs = (selectedJobOrder.customerRequestDocuments && selectedJobOrder.customerRequestDocuments.length > 0)
@@ -7301,8 +7579,8 @@ export default function JobOrdersPage() {
                                                 );
                                             })()}
 
-                                            {/* RIGHT SIDE: Customer Purchase Order (PO) */}
-                                            <div className="space-y-3 pt-4 lg:pt-0 pl-0 lg:pl-4">
+                                            {/* MIDDLE: Customer Purchase Order (PO) */}
+                                            <div className="space-y-3 pt-4 lg:pt-0 px-0 lg:px-4">
                                                 <div className="flex items-center justify-between flex-wrap gap-2">
                                                     <div className="flex items-center gap-2">
                                                         <FileCheck className="h-5 w-5 text-sky-600" />
@@ -7454,6 +7732,105 @@ export default function JobOrdersPage() {
                                                     </div>
                                                 )}
                                             </div>
+
+                                            {/* RIGHT: Signed Customer Delivery Waybill */}
+                                            {(() => {
+                                                const signedWbs = getSignedCustomerWaybills(selectedJobOrder).allDocs;
+                                                const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
+                                                return (
+                                                    <div className="space-y-3 pt-4 lg:pt-0 pl-0 lg:pl-4">
+                                                        <div className="flex items-center justify-between flex-wrap gap-2">
+                                                            <div className="flex items-center gap-2">
+                                                                <FileSignature className="h-5 w-5 text-emerald-600" />
+                                                                <div>
+                                                                    <h3 className="text-base font-semibold">Signed Delivery Waybill</h3>
+                                                                    <p className="text-[11px] text-muted-foreground">Proof of client receipt (Direct Customer only)</p>
+                                                                </div>
+                                                            </div>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                                                onClick={() => handleOpenSignedWaybillUpload()}
+                                                                title="Upload customer-signed waybill copy (links to an existing customer waybill or creates one from selected items & quantities)"
+                                                            >
+                                                                <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                                                                <span>Upload Waybill</span>
+                                                            </Button>
+                                                        </div>
+
+                                                        {/* Status Badge */}
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            {signedWbs.length > 0 ? (
+                                                                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold flex items-center gap-1 text-xs">
+                                                                    <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                                                    <span>{signedWbs.length} Signed Waybill{signedWbs.length === 1 ? '' : 's'} on File</span>
+                                                                </Badge>
+                                                            ) : clientWbs.length > 0 ? (
+                                                                <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1 text-xs">
+                                                                    <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                                                                    <span>{clientWbs.length} Waybill{clientWbs.length === 1 ? '' : 's'} Awaiting Signed Copy</span>
+                                                                </Badge>
+                                                            ) : (
+                                                                <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-300 dark:bg-slate-900/40 dark:text-slate-400 font-normal flex items-center gap-1 text-xs">
+                                                                    <Truck className="h-3.5 w-3.5 text-muted-foreground" />
+                                                                    <span>No Signed Waybill Uploaded</span>
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+
+                                                        {signedWbs.length > 0 ? (
+                                                            <div className="grid grid-cols-1 gap-2 pt-1 max-h-[260px] overflow-y-auto">
+                                                                {signedWbs.map((doc, idx) => {
+                                                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                                    const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `Signed Waybill ${idx + 1}`;
+                                                                    const wbNum = typeof doc === 'object' ? doc.waybillNumber : undefined;
+                                                                    return (
+                                                                        <div key={docPath} className="flex items-center justify-between p-2.5 border rounded-md bg-background shadow-xs">
+                                                                            <div className="flex items-center gap-2 text-sm overflow-hidden min-w-0">
+                                                                                <FileSignature className="h-4 w-4 text-emerald-600 shrink-0" />
+                                                                                <div className="flex flex-col truncate">
+                                                                                    <span className="truncate font-medium text-xs" title={fileName}>{fileName}</span>
+                                                                                    <span className="text-[10px] text-muted-foreground truncate">
+                                                                                        {wbNum ? `Waybill: ${wbNum}` : 'Signed Client Delivery Proof'}
+                                                                                    </span>
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                                <Button
+                                                                                    variant="ghost"
+                                                                                    size="sm"
+                                                                                    className="h-7 px-2 text-xs gap-1"
+                                                                                    onClick={() => handlePreviewDocument(doc)}
+                                                                                    title="Preview Signed Waybill"
+                                                                                >
+                                                                                    <Eye className="h-3.5 w-3.5" />
+                                                                                    <span>Preview</span>
+                                                                                </Button>
+                                                                                <Button
+                                                                                    variant="ghost"
+                                                                                    size="icon"
+                                                                                    className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                                                                    onClick={() => handleDeleteSignedWaybillDocument(doc)}
+                                                                                    title="Remove Signed Waybill"
+                                                                                >
+                                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                                </Button>
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="border border-dashed rounded-md p-4 text-center bg-background/50">
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    Upload the customer-signed scan/photo of your delivery waybill. If no waybill exists yet, you can select the delivered items & quantities directly during upload.
+                                                                </p>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
                                     </div>
 
@@ -9102,6 +9479,24 @@ export default function JobOrdersPage() {
                 onUnlinkComplete={handleUnlinkComplete}
             />
 
+            <SignedWaybillUploadDialog
+                isOpen={isSignedWaybillDialogOpen}
+                onClose={() => {
+                    setIsSignedWaybillDialogOpen(false);
+                    setSignedWaybillTargetRec(null);
+                }}
+                jobOrder={selectedJobOrder}
+                initialTargetWaybill={signedWaybillTargetRec}
+                businessId={loggedInUser?.businessId}
+                loggedInUserName={loggedInUser?.name}
+                onJobOrderUpdated={(updated) => {
+                    setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
+                    setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+                    setWaybillJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+                }}
+                onPreviewDocument={handlePreviewDocument}
+            />
+
             {/* In-App Document Preview Modal */}
             <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
                 <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
@@ -9625,6 +10020,142 @@ export default function JobOrdersPage() {
                                                 );
                                             })}
                                         </div>
+                                    </div>
+                                );
+                            })()}
+
+                            {documentToPrint?.type === 'Invoice' && (() => {
+                                const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+                                const wbLookup = getSignedCustomerWaybills(liveJob, selectedWaybillTrancheId);
+                                const wbCount = wbLookup.docs.length;
+                                const poCount = (liveJob.poDocuments || []).length;
+                                const reqDocs = (liveJob.customerRequestDocuments && liveJob.customerRequestDocuments.length > 0)
+                                    ? liveJob.customerRequestDocuments
+                                    : (liveJob.requestDocuments || []);
+                                const reqCount = reqDocs.length;
+                                const isNoneSelected = !invoiceMergeOptions.waybill && !invoiceMergeOptions.po && !invoiceMergeOptions.request;
+                                const activeOrderLabels = [
+                                    'Invoice',
+                                    ...(invoiceMergeOptions.waybill ? [`Signed Waybill${wbCount > 0 ? ` (${wbCount})` : ''}`] : []),
+                                    ...(invoiceMergeOptions.po ? [`Customer PO${poCount > 0 ? ` (${poCount})` : ''}`] : []),
+                                    ...(invoiceMergeOptions.request ? [`Customer Request${reqCount > 0 ? ` (${reqCount})` : ''}`] : []),
+                                ];
+
+                                return (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900">
+                                        <div className="flex items-center gap-2">
+                                            <Badge variant="outline" className="bg-indigo-100 text-indigo-900 border-indigo-300 font-bold text-xs dark:bg-indigo-900/60 dark:text-indigo-200">
+                                                Merge Documents
+                                            </Badge>
+                                            <div className="flex flex-col">
+                                                <Label className="font-semibold text-xs whitespace-nowrap">
+                                                    Attach Supporting Documents (Print / PDF / Save):
+                                                </Label>
+                                                <span className="text-[11px] text-muted-foreground">
+                                                    Order: {activeOrderLabels.join(' → ')}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <Popover>
+                                            <PopoverTrigger asChild>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-8 text-xs gap-2 bg-background min-w-[230px] justify-between border-indigo-300 dark:border-indigo-700"
+                                                >
+                                                    <span className="truncate font-medium">
+                                                        {isNoneSelected ? 'None (Only Invoice)' : activeOrderLabels.join(' + ')}
+                                                    </span>
+                                                    <ChevronsUpDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+                                                </Button>
+                                            </PopoverTrigger>
+                                            <PopoverContent className="w-80 p-3 space-y-2.5" align="end">
+                                                <div className="space-y-0.5">
+                                                    <p className="text-xs font-semibold">Include with Invoice Packet</p>
+                                                    <p className="text-[11px] text-muted-foreground">
+                                                        Tick documents to merge behind the Invoice across Print, PDF &amp; Save.
+                                                    </p>
+                                                </div>
+                                                <Separator />
+                                                <div
+                                                    onClick={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
+                                                    className="flex items-center space-x-2 p-1.5 rounded hover:bg-muted/60 cursor-pointer"
+                                                >
+                                                    <Checkbox
+                                                        id="merge-opt-none"
+                                                        checked={isNoneSelected}
+                                                        onCheckedChange={() => setInvoiceMergeOptions({ waybill: false, po: false, request: false })}
+                                                    />
+                                                    <Label htmlFor="merge-opt-none" className="text-xs font-medium cursor-pointer flex-1">
+                                                        None (Invoice Only)
+                                                    </Label>
+                                                </div>
+                                                <Separator />
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
+                                                        <div className="flex items-center space-x-2">
+                                                            <Checkbox
+                                                                id="merge-opt-waybill"
+                                                                checked={invoiceMergeOptions.waybill}
+                                                                onCheckedChange={(checked) =>
+                                                                    setInvoiceMergeOptions(prev => ({ ...prev, waybill: Boolean(checked) }))
+                                                                }
+                                                            />
+                                                            <Label htmlFor="merge-opt-waybill" className="text-xs cursor-pointer">
+                                                                1. Signed Waybill
+                                                            </Label>
+                                                        </div>
+                                                        <Badge variant="outline" className={`text-[10px] ${wbCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
+                                                            {selectedWaybillTrancheId
+                                                                ? (wbCount > 0 ? `${wbCount} tranche copy` : '0 for tranche')
+                                                                : `${wbCount} on file`}
+                                                        </Badge>
+                                                    </div>
+
+                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
+                                                        <div className="flex items-center space-x-2">
+                                                            <Checkbox
+                                                                id="merge-opt-po"
+                                                                checked={invoiceMergeOptions.po}
+                                                                onCheckedChange={(checked) =>
+                                                                    setInvoiceMergeOptions(prev => ({ ...prev, po: Boolean(checked) }))
+                                                                }
+                                                            />
+                                                            <Label htmlFor="merge-opt-po" className="text-xs cursor-pointer">
+                                                                2. Customer PO
+                                                            </Label>
+                                                        </div>
+                                                        <Badge variant="outline" className={`text-[10px] ${poCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
+                                                            {poCount} on file
+                                                        </Badge>
+                                                    </div>
+
+                                                    <div className="flex items-center justify-between space-x-2 p-1.5 rounded hover:bg-muted/60">
+                                                        <div className="flex items-center space-x-2">
+                                                            <Checkbox
+                                                                id="merge-opt-request"
+                                                                checked={invoiceMergeOptions.request}
+                                                                onCheckedChange={(checked) =>
+                                                                    setInvoiceMergeOptions(prev => ({ ...prev, request: Boolean(checked) }))
+                                                                }
+                                                            />
+                                                            <Label htmlFor="merge-opt-request" className="text-xs cursor-pointer">
+                                                                3. Customer Request
+                                                            </Label>
+                                                        </div>
+                                                        <Badge variant="outline" className={`text-[10px] ${reqCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'text-muted-foreground'}`}>
+                                                            {reqCount} on file
+                                                        </Badge>
+                                                    </div>
+                                                </div>
+                                                <Separator />
+                                                <p className="text-[10px] text-muted-foreground leading-snug">
+                                                    Merge order: <strong className="text-foreground">Invoice → Signed Waybill → Customer PO → Customer Request</strong>
+                                                </p>
+                                            </PopoverContent>
+                                        </Popover>
                                     </div>
                                 );
                             })()}
@@ -10449,13 +10980,29 @@ export default function JobOrdersPage() {
                             </Button>
                         </div>
                         <div className="flex gap-2">
-                            <Button variant="secondary" onClick={handlePrintDocument}>
-                                <Printer className="mr-2 h-4 w-4 text-emerald-600" />
-                                Print
+                            <Button
+                                variant="secondary"
+                                onClick={handlePrintDocument}
+                                disabled={isPreparingInvoicePrint || isGeneratingPdf}
+                            >
+                                {isPreparingInvoicePrint ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-emerald-600" />
+                                ) : (
+                                    <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                                )}
+                                {isPreparingInvoicePrint
+                                    ? 'Preparing Merged Print...'
+                                    : documentToPrint?.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)
+                                    ? 'Print Merged'
+                                    : 'Print'}
                             </Button>
-                            <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                            <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf || isPreparingInvoicePrint}>
                                 {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                                {isGeneratingPdf
+                                    ? 'Generating...'
+                                    : documentToPrint?.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request)
+                                    ? 'Download Merged PDF'
+                                    : 'Download PDF'}
                             </Button>
                         </div>
                     </DialogFooter>
