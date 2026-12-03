@@ -1674,12 +1674,14 @@ export default function JobOrdersPage() {
         );
 
         let preservedStatus: JobOrder['status'] = (liveJob?.status || editingJobOrder.status || 'Not Started') as JobOrder['status'];
-        if (allSanitizedDelivered) {
-            preservedStatus = isRental
-                ? (preservedStatus === 'Completed' ? 'Completed' : 'Rented Out')
-                : 'Completed';
-        } else if (allSanitizedCompleted && preservedStatus === 'Not Started') {
-            preservedStatus = 'Completed';
+        if (preservedStatus !== 'Billed') {
+            if (allSanitizedDelivered) {
+                preservedStatus = isRental
+                    ? (preservedStatus === 'Completed' ? 'Completed' : 'Rented Out')
+                    : 'Completed';
+            } else if (allSanitizedCompleted && preservedStatus === 'Not Started') {
+                preservedStatus = 'Completed';
+            }
         }
 
         const rawJobOrderData: Record<string, any> = {
@@ -1689,10 +1691,10 @@ export default function JobOrdersPage() {
             customerAddress: editingJobOrder.customerAddress || null,
             description: editingJobOrder.description || '',
             generalRemark: editingJobOrder.generalRemark || '',
-            date: editingJobOrder.date || new Date().toISOString(),
+            date: editingJobOrder.date || liveJob?.date || new Date().toISOString(),
             createdAt: editingJobOrder.id
-                ? ((liveJob as any)?.createdAt || (editingJobOrder as any).createdAt || (liveJob as any)?.created_at || (editingJobOrder as any).created_at || new Date().toISOString())
-                : new Date().toISOString(),
+                ? ((liveJob as any)?.createdAt || (editingJobOrder as any).createdAt || (liveJob as any)?.created_at || (editingJobOrder as any).created_at || editingJobOrder.date || liveJob?.date || new Date().toISOString())
+                : (editingJobOrder.date || new Date().toISOString()),
             expirationExtendedAt: editingJobOrder.id
                 ? ((liveJob as any)?.expirationExtendedAt ?? (editingJobOrder as any).expirationExtendedAt ?? null)
                 : null,

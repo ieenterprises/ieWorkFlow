@@ -714,6 +714,32 @@ export default function RequestsPage() {
       assetExpCatName = assetCat?.name || "Non-Current Assets";
     }
 
+    const originalReq = editingRequisition.id
+      ? (requests.find(r => r.id === editingRequisition.id) || (editingRequisition as Request))
+      : null;
+
+    const preservedStatus = originalReq
+      ? (originalReq.status === 'Pending' && isAlreadyApproved ? 'Approved' : (originalReq.status || editingRequisition.status || 'Pending'))
+      : (isAlreadyApproved ? 'Approved' : 'Pending');
+
+    const preservedApprovals = originalReq
+      ? ((originalReq.approvals && originalReq.approvals.length > 0)
+          ? originalReq.approvals
+          : (originalReq.status === 'Pending' && isAlreadyApproved && finalApprovedById
+              ? [{
+                  userId: finalApprovedById,
+                  userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
+                  date: new Date().toISOString(),
+                }]
+              : []))
+      : (isAlreadyApproved && finalApprovedById
+          ? [{
+              userId: finalApprovedById,
+              userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
+              date: new Date().toISOString(),
+            }]
+          : []);
+
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         currency: editingRequisition.currency || currency || 'NGN',
@@ -731,15 +757,9 @@ export default function RequestsPage() {
         vendorName: isFromStock ? "—" : (editingRequisition.vendorName || ""),
         vendorId: isFromStock ? "" : (editingRequisition.vendorId || ""),
         vendorAddress: isFromStock ? "" : (editingRequisition.vendorAddress || ""),
-        date: editingRequisition.date || new Date().toISOString(),
-        status: isAlreadyApproved ? "Approved" : "Pending",
-        approvals: isAlreadyApproved && finalApprovedById ? [
-          {
-            userId: finalApprovedById,
-            userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
-            date: new Date().toISOString(),
-          }
-        ] : [],
+        date: editingRequisition.date || originalReq?.date || new Date().toISOString(),
+        status: preservedStatus,
+        approvals: preservedApprovals,
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
         payments: isFromStock ? [] : finalPayments,
         items: finalItems,
@@ -762,29 +782,12 @@ export default function RequestsPage() {
         } : {}),
     };
 
-    if (isAlreadyApproved && finalApprovedById) {
-      requisitionData.approvedById = finalApprovedById;
+    if (originalReq?.approvedById || (isAlreadyApproved && finalApprovedById)) {
+      requisitionData.approvedById = originalReq?.approvedById || finalApprovedById;
     }
     
     if (createdById) {
       requisitionData.createdBy = createdById;
-    }
-
-    const originalReq = editingRequisition.id ? requests.find(r => r.id === editingRequisition.id) : null;
-    const wasCompleted = originalReq?.status === 'Completed';
-
-    // If an existing requisition was previously Completed, or if it was re-edited, reset completion flags so it cleanly re-enters the Accountant Workflow Desk phases
-    if (editingRequisition.id && (wasCompleted || originalReq?.isTreated || originalReq?.isReceived)) {
-      requisitionData.isDeskItem = true;
-      requisitionData.isTreated = false;
-      requisitionData.treatedAt = null as any;
-      requisitionData.isReceived = false;
-      requisitionData.receivedByName = null as any;
-      requisitionData.receivedById = null as any;
-      requisitionData.receivedDate = null as any;
-      requisitionData.receiptNote = null as any;
-      requisitionData.isPurchased = false;
-      requisitionData.deskOrigin = "REGISTRY_IMPORT";
     }
 
     // Synchronize request items with Out of Stock inventory table for Store requests
@@ -816,14 +819,7 @@ export default function RequestsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), cleanRequisitionData);
-            if (wasCompleted) {
-              toast({ 
-                title: "Requisition Re-opened & Updated", 
-                description: `Status updated to ${requisitionData.status}. Moved to Accountant Workflow Desk for phase review.`,
-              });
-            } else {
-              toast({ title: "Requisition Updated" });
-            }
+            toast({ title: "Requisition Updated" });
         } else {
             await addDoc(collection(db, 'requests'), cleanRequisitionData);
             // If new Non-Current Asset requisition, also sync to Fixed Assets & Equipment tab in Inventory
