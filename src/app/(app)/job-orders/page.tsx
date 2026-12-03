@@ -2633,25 +2633,28 @@ export default function JobOrdersPage() {
         }
     };
 
-    const getSelectedInvoiceMergeAttachments = useCallback((jobOrder?: JobOrder | null, overrideOpts?: { waybill: boolean; po: boolean; request: boolean }) => {
+    const getSelectedInvoiceMergeEntries = useCallback((jobOrder?: JobOrder | null, overrideOpts?: { waybill: boolean; po: boolean; request: boolean }) => {
         const opts = overrideOpts || invoiceMergeOptions;
-        if (!jobOrder) return [] as (DocumentReference | string)[];
+        if (!jobOrder) return [] as { docRef: DocumentReference | string; category: string }[];
 
-        const ordered: (DocumentReference | string)[] = [];
+        const ordered: { docRef: DocumentReference | string; category: string }[] = [];
         // Strict merge order: Invoice -> Signed Waybill -> Customer PO -> Customer Request
         if (opts.waybill) {
             const wbLookup = getSignedCustomerWaybills(jobOrder, selectedWaybillTrancheIds);
             wbLookup.docs.forEach((docRef, idx) => {
                 ordered.push({
-                    ...docRef,
-                    name: docRef.name || docRef.waybillNumber || `Signed Waybill ${idx + 1}`,
+                    docRef: {
+                        ...docRef,
+                        name: docRef.name || docRef.waybillNumber || `Signed Waybill ${idx + 1}`,
+                    },
+                    category: 'Signed Waybill',
                 });
             });
         }
 
         if (opts.po) {
             (jobOrder.poDocuments || []).forEach((docRef) => {
-                ordered.push(docRef);
+                ordered.push({ docRef, category: 'Customer PO' });
             });
         }
 
@@ -2660,12 +2663,79 @@ export default function JobOrdersPage() {
                 ? jobOrder.customerRequestDocuments
                 : (jobOrder.requestDocuments || []);
             reqDocs.forEach((docRef) => {
-                ordered.push(docRef);
+                ordered.push({ docRef, category: 'Customer Request' });
             });
         }
 
         return ordered;
     }, [invoiceMergeOptions, selectedWaybillTrancheIds]);
+
+    const getSelectedInvoiceMergeAttachments = useCallback((jobOrder?: JobOrder | null, overrideOpts?: { waybill: boolean; po: boolean; request: boolean }) => {
+        return getSelectedInvoiceMergeEntries(jobOrder, overrideOpts).map(e => e.docRef);
+    }, [getSelectedInvoiceMergeEntries]);
+
+    const [mergedPreviewSheets, setMergedPreviewSheets] = useState<(PreviewableDocItem & { category: string })[]>([]);
+    const [isLoadingMergedPreview, setIsLoadingMergedPreview] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        if (!isPrintDialogOpen || documentToPrint?.type !== 'Invoice') {
+            setMergedPreviewSheets([]);
+            setIsLoadingMergedPreview(false);
+            return;
+        }
+        const hasMerge = invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request;
+        if (!hasMerge) {
+            setMergedPreviewSheets([]);
+            setIsLoadingMergedPreview(false);
+            return;
+        }
+
+        const liveJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+        const entries = getSelectedInvoiceMergeEntries(liveJob);
+        if (entries.length === 0) {
+            setMergedPreviewSheets([]);
+            setIsLoadingMergedPreview(false);
+            return;
+        }
+
+        setIsLoadingMergedPreview(true);
+        (async () => {
+            try {
+                const resolved = await Promise.all(
+                    entries.map(async (entry) => {
+                        const pathStr = typeof entry.docRef === 'string' ? entry.docRef : entry.docRef.path;
+                        const nameStr = (typeof entry.docRef === 'object' && entry.docRef.name) || pathStr.split('/').pop() || 'Document';
+                        let url = (typeof entry.docRef === 'object' && entry.docRef.url && entry.docRef.url.startsWith('http'))
+                            ? entry.docRef.url
+                            : (documentUrls[pathStr] || '');
+                        if (!url && pathStr && loggedInUser?.businessId) {
+                            url = await getPublicUrl(loggedInUser.businessId, pathStr);
+                        }
+                        const knownType = typeof entry.docRef === 'object' ? ((entry.docRef as any).type || (entry.docRef as any).contentType) : undefined;
+                        return {
+                            url,
+                            name: nameStr,
+                            type: inferDocumentMimeType(nameStr || pathStr || url, knownType),
+                            category: entry.category,
+                        };
+                    })
+                );
+                if (!cancelled) {
+                    setMergedPreviewSheets(resolved.filter(r => Boolean(r.url)));
+                }
+            } catch (err) {
+                console.warn("Could not load merged preview attachments:", err);
+                if (!cancelled) setMergedPreviewSheets([]);
+            } finally {
+                if (!cancelled) setIsLoadingMergedPreview(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [isPrintDialogOpen, documentToPrint?.type, documentToPrint?.jobOrder, invoiceMergeOptions, selectedWaybillTrancheIds, jobOrders, selectedJobOrder, getSelectedInvoiceMergeEntries, documentUrls, loggedInUser?.businessId]);
 
     const handleModalCustomerRequestUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const files = event.target.files;
@@ -11301,7 +11371,7 @@ export default function JobOrdersPage() {
                         {/* Bottom 50%: Scrollable Document Preview */}
                         <div className="h-1/2 min-h-0 rounded-md border overflow-hidden bg-secondary">
                             <ScrollArea className="h-full p-4">
-                                <div className="flex justify-center">
+                                <div className="flex flex-col items-center gap-6">
                                     {documentToPrint && (
                                         <PrintableDocument 
                                             ref={printRef} 
@@ -11343,6 +11413,59 @@ export default function JobOrdersPage() {
                                             initiatorEmail={initiatorEmail}
                                             initiatorPortfolio={initiatorPortfolio}
                                         />
+                                    )}
+
+                                    {documentToPrint?.type === 'Invoice' && (invoiceMergeOptions.waybill || invoiceMergeOptions.po || invoiceMergeOptions.request) && (
+                                        <div className="w-full max-w-[210mm] space-y-5 pb-4">
+                                            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/50 dark:border-indigo-800 text-xs">
+                                                <span className="font-semibold text-indigo-900 dark:text-indigo-200">
+                                                    Merged Supporting Documents Below Invoice ({isLoadingMergedPreview ? '...' : mergedPreviewSheets.length})
+                                                </span>
+                                                <span className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                                                    Scroll up/down to inspect all merged pages
+                                                </span>
+                                            </div>
+
+                                            {isLoadingMergedPreview ? (
+                                                <div className="p-8 rounded-md border bg-background flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                                                    <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                                                    <span>Loading merged supporting documents...</span>
+                                                </div>
+                                            ) : mergedPreviewSheets.length > 0 ? (
+                                                mergedPreviewSheets.map((sheet, idx) => (
+                                                    <div
+                                                        key={`${sheet.url}-${idx}`}
+                                                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 shadow-sm rounded-sm overflow-hidden"
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-900 border-b text-xs">
+                                                            <div className="flex items-center gap-2 min-w-0">
+                                                                <Badge variant="outline" className="text-[10px] font-bold bg-indigo-50 text-indigo-800 border-indigo-300 dark:bg-indigo-950 dark:text-indigo-200 shrink-0">
+                                                                    Attachment #{idx + 1} • {sheet.category}
+                                                                </Badge>
+                                                                <span className="font-medium truncate text-slate-800 dark:text-slate-200" title={sheet.name}>
+                                                                    {sheet.name}
+                                                                </span>
+                                                            </div>
+                                                            <a
+                                                                href={sheet.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="text-[11px] text-primary hover:underline flex items-center gap-1 shrink-0"
+                                                            >
+                                                                <ExternalLink className="h-3 w-3" /> Open
+                                                            </a>
+                                                        </div>
+                                                        <div className="p-3 flex items-center justify-center bg-white dark:bg-slate-950 min-h-[420px]">
+                                                            <SmartDocumentPreviewContent key={sheet.url} doc={sheet} />
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <div className="p-4 rounded-md border border-dashed bg-background text-center text-xs text-muted-foreground">
+                                                    No uploaded files found yet for the selected supporting document categories.
+                                                </div>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                             </ScrollArea>
