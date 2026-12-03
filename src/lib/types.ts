@@ -679,6 +679,7 @@ export type JobOrder = {
     date: string;
     createdAt?: string;
     created_at?: string;
+    expirationExtendedAt?: string | null;
     selfDeletedReason?: string;
     type: 'Quote' | 'Order' | 'Rental';
     rentalDays?: number | null;

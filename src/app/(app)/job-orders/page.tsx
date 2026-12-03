@@ -325,10 +325,7 @@ export default function JobOrdersPage() {
         try {
             const nowIso = new Date().toISOString();
             const updatedFields = {
-                createdAt: nowIso,
-                created_at: nowIso,
                 expirationExtendedAt: nowIso,
-                date: nowIso,
             };
             await updateDoc(doc(db, 'job_orders', job.id), updatedFields);
             setJobOrders(prev => prev.map(j => j.id === job.id ? { ...j, ...updatedFields } : j));
@@ -1693,7 +1690,12 @@ export default function JobOrdersPage() {
             description: editingJobOrder.description || '',
             generalRemark: editingJobOrder.generalRemark || '',
             date: editingJobOrder.date || new Date().toISOString(),
-            createdAt: (editingJobOrder as any).createdAt || (editingJobOrder as any).created_at || editingJobOrder.date || new Date().toISOString(),
+            createdAt: editingJobOrder.id
+                ? ((liveJob as any)?.createdAt || (editingJobOrder as any).createdAt || (liveJob as any)?.created_at || (editingJobOrder as any).created_at || new Date().toISOString())
+                : new Date().toISOString(),
+            expirationExtendedAt: editingJobOrder.id
+                ? ((liveJob as any)?.expirationExtendedAt ?? (editingJobOrder as any).expirationExtendedAt ?? null)
+                : null,
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
             currency: editingJobOrder.currency || currency || 'NGN',

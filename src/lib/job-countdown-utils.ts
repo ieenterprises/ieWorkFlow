@@ -31,7 +31,7 @@ export function getJobWorkshopCountdown(job: JobOrder, now: number = Date.now())
     };
   }
 
-  const rawDate = job.createdAt || job.created_at || job.date;
+  const rawDate = job.expirationExtendedAt || job.createdAt || job.created_at || job.date;
   const createdTimestamp = rawDate ? new Date(rawDate).getTime() : NaN;
 
   if (isNaN(createdTimestamp)) {

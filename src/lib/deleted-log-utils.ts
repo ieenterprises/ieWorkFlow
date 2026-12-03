@@ -287,11 +287,10 @@ export async function restoreDeletedItem(log: DeletedLogEntry): Promise<{ succes
     // Ensure the ID is preserved
     originalData.id = log.originalId;
 
-    // If restoring a Job Order that was auto-expired, reset creation timestamp to now to grant a fresh 5-day window
+    // If restoring a Job Order that was auto-expired, reset only the workshop expiration timer to now without altering the job's original date
     if (log.collectionName === "job_orders" && (originalData.selfDeletedReason || originalData.status === "Not Started")) {
       const nowIso = new Date().toISOString();
-      originalData.createdAt = nowIso;
-      originalData.created_at = nowIso;
+      originalData.expirationExtendedAt = nowIso;
       delete originalData.selfDeletedReason;
     }
 
