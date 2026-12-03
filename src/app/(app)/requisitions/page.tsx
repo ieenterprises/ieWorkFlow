@@ -37,7 +37,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord, RequestMergeOptions, getRequestSupportingDocuments } from "@/lib/types";
+import { mergePdfWithAttachments, printPdfBlob, inferDocumentMimeType } from "@/lib/pdf-merge-utils";
+import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/multi-document-preview-modal";
+import {
+  RequestMergeDocumentsControls,
+  RequestMergedPreviewSheets,
+  RequestSupportingDocsSection,
+  getOrderedRequestMergeEntries,
+  uploadRequestCategoryFiles,
+  removeRequestCategoryFile,
+} from "@/components/request-merge-documents-panel";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList, Sparkles, FileSignature } from "lucide-react";
@@ -188,6 +198,12 @@ export default function RequisitionsPage() {
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+  const [requestMergeOptions, setRequestMergeOptions] = useState<RequestMergeOptions>({ paymentMade: false, supplierReceipt: false });
+  const [activePoNumber, setActivePoNumber] = useState<string>('');
+  const [isSavingPoNumber, setIsSavingPoNumber] = useState(false);
+  const [isUploadingPaymentDoc, setIsUploadingPaymentDoc] = useState(false);
+  const [isUploadingSupplierDoc, setIsUploadingSupplierDoc] = useState(false);
+  const [isPreparingMergePrint, setIsPreparingMergePrint] = useState(false);
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
   const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
   const [dossierResult, setDossierResult] = useState<{
@@ -240,7 +256,8 @@ export default function RequisitionsPage() {
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
   const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
-  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+  const [previewFiles, setPreviewFiles] = useState<PreviewableDocItem[]>([]);
+  const [previewFileIndex, setPreviewFileIndex] = useState<number>(0);
   
   const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
   const [newVendorName, setNewVendorName] = useState('');
@@ -761,6 +778,8 @@ export default function RequisitionsPage() {
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
         discountPercentage: editingRequisition.discountPercentage !== undefined ? editingRequisition.discountPercentage : null,
         requestDocuments: editingRequisition.requestDocuments || [],
+        paymentMadeDocuments: editingRequisition.paymentMadeDocuments || [],
+        supplierReceiptDocuments: editingRequisition.supplierReceiptDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
         isMovedFromStock: editingRequisition.isMovedFromStock || false,
@@ -1193,12 +1212,124 @@ export default function RequisitionsPage() {
     setEditingRequisition(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
   };
 
+  const syncUpdatedRequestLocal = (updatedReq: Request) => {
+    setRequests(prev => prev.map(r => (r.id === updatedReq.id ? updatedReq : r)));
+    setRequestToPreview(prev => (prev && prev.id === updatedReq.id ? updatedReq : prev));
+    setRequisitionToPrint(prev => {
+      if (!prev || prev.id !== updatedReq.id) return prev;
+      return {
+        ...prev,
+        purchaseOrderNumber: updatedReq.purchaseOrderNumber,
+        paymentMadeDocuments: updatedReq.paymentMadeDocuments,
+        supplierReceiptDocuments: updatedReq.supplierReceiptDocuments,
+        requestDocuments: updatedReq.requestDocuments,
+      };
+    });
+  };
+
+  const handleUploadSupportingFiles = async (
+    targetReq: Request,
+    files: FileList,
+    category: 'paymentMade' | 'supplierReceipt'
+  ) => {
+    if (!loggedInUser?.businessId || !files || files.length === 0) return;
+    if (category === 'paymentMade') setIsUploadingPaymentDoc(true);
+    else setIsUploadingSupplierDoc(true);
+    try {
+      const updatedReq = await uploadRequestCategoryFiles({
+        request: targetReq,
+        businessId: loggedInUser.businessId,
+        files,
+        category,
+        uploadedByName: loggedInUser.name,
+      });
+      syncUpdatedRequestLocal(updatedReq);
+      setRequestMergeOptions(prev => ({
+        ...prev,
+        [category]: true,
+      }));
+      toast({
+        title: category === 'paymentMade' ? 'Payment Proof Uploaded' : 'Supplier Receipt / Invoice Uploaded',
+        description: `${files.length} file(s) uploaded and linked successfully.`,
+      });
+    } catch (err: any) {
+      console.error('Upload error:', err);
+      toast({
+        title: 'Upload Failed',
+        description: err.message || 'Could not upload supporting document(s).',
+        variant: 'destructive',
+      });
+    } finally {
+      if (category === 'paymentMade') setIsUploadingPaymentDoc(false);
+      else setIsUploadingSupplierDoc(false);
+    }
+  };
+
+  const handleDeleteSupportingFile = async (
+    targetReq: Request,
+    docPath: string,
+    category: 'paymentMade' | 'supplierReceipt'
+  ) => {
+    if (!loggedInUser?.businessId) return;
+    try {
+      const updatedReq = await removeRequestCategoryFile({
+        request: targetReq,
+        businessId: loggedInUser.businessId,
+        docPath,
+        category,
+      });
+      syncUpdatedRequestLocal(updatedReq);
+      toast({
+        title: 'Document Removed',
+        description: 'Supporting document unlinked successfully.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Remove Failed',
+        description: err.message || 'Could not remove document.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleUpdatePrintPoNumber = async () => {
+    if (!requisitionToPrint) return;
+    const trimmed = activePoNumber.trim();
+    const targetRequest = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    setIsSavingPoNumber(true);
+    try {
+      await updateDoc(doc(db, 'requests', targetRequest.id), {
+        purchaseOrderNumber: trimmed,
+      });
+      const updatedReq: Request = {
+        ...targetRequest,
+        purchaseOrderNumber: trimmed,
+      };
+      syncUpdatedRequestLocal(updatedReq);
+      setRequisitionToPrint(prev => (prev ? { ...prev, purchaseOrderNumber: trimmed } : prev));
+      toast({
+        title: 'PO Number Updated',
+        description: trimmed ? `PO Number saved as "${trimmed}".` : 'PO Number cleared.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Failed to Update PO Number',
+        description: err.message || 'Could not save PO number.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingPoNumber(false);
+    }
+  };
+
   const handleOpenPrintDialog = (requisition: Request) => {
     setActiveHistoryRecord(null);
     setSessionHistoryId(null);
     setSplitPercentage(100);
     setIsRequestMode(false);
     setIsCompanionOpen(false);
+    setRequestMergeOptions({ paymentMade: false, supplierReceipt: false });
+    setActivePoNumber(requisition.purchaseOrderNumber || '');
     setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
     setRequisitionToPrint(requisition);
     setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
@@ -1255,9 +1386,11 @@ export default function RequisitionsPage() {
       return clean as RequestItem;
     });
 
+    const hasMerge = Boolean(requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt);
+
     const reqSnapshot: Partial<Request> = {
       id: targetRequest.id,
-      purchaseOrderNumber: targetRequest.purchaseOrderNumber,
+      purchaseOrderNumber: activePoNumber.trim() || targetRequest.purchaseOrderNumber,
       date: targetRequest.date,
       totalCost: targetRequest.totalCost,
       currency: targetRequest.currency,
@@ -1273,7 +1406,7 @@ export default function RequisitionsPage() {
       date: (!extra?.forceNew && activeHistoryRecord?.date) ? activeHistoryRecord.date : new Date().toISOString(),
       generatedById: loggedInUser?.id || null,
       generatedByName: loggedInUser?.name || 'Staff',
-      documentNumber: targetRequest.purchaseOrderNumber || `REQ-${targetRequest.id.substring(0, 8).toUpperCase()}`,
+      documentNumber: activePoNumber.trim() || targetRequest.purchaseOrderNumber || `REQ-${targetRequest.id.substring(0, 8).toUpperCase()}`,
       items: sanitizedSnapshotItems,
       action: actionType,
       pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
@@ -1285,6 +1418,12 @@ export default function RequisitionsPage() {
       headerStyle: printHeaderStyle,
       requestSnapshot: reqSnapshot,
       hidePrices: isRequestMode,
+      mergedAttachments: hasMerge
+        ? {
+            paymentMade: Boolean(requestMergeOptions.paymentMade),
+            supplierReceipt: Boolean(requestMergeOptions.supplierReceipt),
+          }
+        : null,
       requesterSignatory: requesterSignatory || null,
       requesterSignatoryTitle: requesterSignatoryTitle || null,
       requesterSignerName: requesterSignerName || null,
@@ -1323,14 +1462,61 @@ export default function RequisitionsPage() {
     }
   };
 
+  const buildMergedRequestPdfIfSelected = async (): Promise<{ blob: Blob; attachedCount: number; skippedNames: string[] } | null> => {
+    if (!printRef.current || !requisitionToPrint || !loggedInUser?.businessId) return null;
+    const liveReq = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    const entries = getOrderedRequestMergeEntries(liveReq, requestMergeOptions);
+    if (entries.length === 0) return null;
+
+    const pdf = await renderElementToSmartJsPdf(printRef.current, { margin: 10, scale: 2 });
+    const basePdfBuffer = pdf.output('arraybuffer');
+
+    const attachments = entries.map(entry => ({
+      url: entry.docRef.url,
+      path: entry.docRef.path,
+      name: entry.docRef.name || entry.docRef.path.split('/').pop() || entry.category,
+      mimeType: inferDocumentMimeType(entry.docRef.name || entry.docRef.path, (entry.docRef as any).mimeType || (entry.docRef as any).type),
+      category: entry.category,
+    }));
+
+    return mergePdfWithAttachments({
+      basePdfBuffer,
+      attachments,
+      businessId: loggedInUser.businessId,
+    });
+  };
+
   const handleSaveToHistoryOnly = async (forceNew = false) => {
     setIsSavingHistory(true);
     try {
-      const saved = await saveGeneratedRequestToHistory('Saved', { forceNew });
+      const hasMerge = Boolean(requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt);
+      let pdfUrl: string | undefined;
+      let pdfPath: string | undefined;
+
+      if (hasMerge && printRef.current && requisitionToPrint && loggedInUser?.businessId) {
+        const merged = await buildMergedRequestPdfIfSelected();
+        if (merged && merged.attachedCount > 0) {
+          const safeDocNum = (activePoNumber.trim() || requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)).replace(/[^a-zA-Z0-9_-]/g, '_');
+          const fileName = `Requisition-${safeDocNum}-Merged-${Date.now()}.pdf`;
+          const filePath = `generated_documents/${fileName}`;
+          await uploadFile(
+            loggedInUser.businessId,
+            'generated_documents',
+            new File([merged.blob], fileName, { type: 'application/pdf' }),
+            () => {}
+          );
+          pdfUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+          pdfPath = filePath;
+        }
+      }
+
+      const saved = await saveGeneratedRequestToHistory('Saved', { forceNew, pdfUrl, pdfPath });
       if (saved) {
         toast({
-          title: "Saved to Generated History",
-          description: `Requisition snapshot has been recorded in Generated History.`,
+          title: hasMerge && pdfUrl ? "Saved Merged Packet to History" : "Saved to Generated History",
+          description: hasMerge && pdfUrl
+            ? "Requisition snapshot and merged PDF packet have been recorded in Generated History."
+            : "Requisition snapshot has been recorded in Generated History.",
         });
       }
     } finally {
@@ -1345,6 +1531,11 @@ export default function RequisitionsPage() {
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
     setIsRequestMode(Boolean(record.hidePrices));
     setIsCompanionOpen(false);
+    setRequestMergeOptions({
+      paymentMade: Boolean(record.mergedAttachments?.paymentMade),
+      supplierReceipt: Boolean(record.mergedAttachments?.supplierReceipt),
+    });
+    setActivePoNumber(record.documentNumber || record.requestSnapshot?.purchaseOrderNumber || req.purchaseOrderNumber || '');
 
     // Restore Signatories from snapshot
     setRequesterSignatory(record.requesterSignatory || '');
@@ -1419,10 +1610,52 @@ export default function RequisitionsPage() {
     }
   };
 
-  const handlePrintDocument = () => {
+  const handlePrintDocument = async () => {
     if (!printRef.current || !requisitionToPrint) return;
-    const docTitle = `Requisition-${requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)}`;
-    printHtmlElement(printRef.current, docTitle);
+    const docTitle = `Requisition-${activePoNumber.trim() || requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)}`;
+    const hasMerge = Boolean(requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt);
+
+    if (!hasMerge) {
+      printHtmlElement(printRef.current, docTitle);
+      return;
+    }
+
+    const liveReq = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    const entries = getOrderedRequestMergeEntries(liveReq, requestMergeOptions);
+    if (entries.length === 0) {
+      toast({
+        title: "No Uploaded Documents Selected",
+        description: "Upload Payment Made to Supplier or Receipt / Invoice from Supplier first, or print without merging.",
+      });
+      printHtmlElement(printRef.current, docTitle);
+      return;
+    }
+
+    setIsPreparingMergePrint(true);
+    try {
+      const merged = await buildMergedRequestPdfIfSelected();
+      if (merged) {
+        if (merged.skippedNames.length > 0) {
+          toast({
+            title: "Some attachments could not be merged",
+            description: `${merged.attachedCount} file(s) attached; ${merged.skippedNames.length} skipped (${merged.skippedNames.join(', ')}).`,
+          });
+        }
+        printPdfBlob(merged.blob, docTitle);
+      } else {
+        printHtmlElement(printRef.current, docTitle);
+      }
+    } catch (err: any) {
+      console.error("Merged print error:", err);
+      toast({
+        title: "Merged Print Failed",
+        description: err.message || "Falling back to standard print.",
+        variant: "destructive",
+      });
+      printHtmlElement(printRef.current, docTitle);
+    } finally {
+      setIsPreparingMergePrint(false);
+    }
   };
 
   const handleGeneratePdf = async () => {
@@ -1430,33 +1663,54 @@ export default function RequisitionsPage() {
 
     setIsGeneratingPdf(true);
     try {
-        const content = printRef.current;
-        const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
-        const pdfBlob = pdf.output('blob');
-        
-        const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
-        const filePath = `generated_documents/${fileName}`;
+      const hasMerge = Boolean(requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt);
+      let pdfBlob: Blob;
+      let attachedCount = 0;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
-        
-        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+      if (hasMerge) {
+        const merged = await buildMergedRequestPdfIfSelected();
+        if (merged && merged.attachedCount > 0) {
+          pdfBlob = merged.blob;
+          attachedCount = merged.attachedCount;
+          if (merged.skippedNames.length > 0) {
+            toast({
+              title: "Partial Document Merge",
+              description: `${merged.attachedCount} attachment(s) merged; ${merged.skippedNames.length} skipped (${merged.skippedNames.join(', ')}).`,
+            });
+          }
+        } else {
+          const pdf = await renderElementToSmartJsPdf(printRef.current, { margin: 10, scale: 2 });
+          pdfBlob = pdf.output('blob');
+        }
+      } else {
+        const pdf = await renderElementToSmartJsPdf(printRef.current, { margin: 10, scale: 2 });
+        pdfBlob = pdf.output('blob');
+      }
 
-        await saveGeneratedRequestToHistory('PDF', { pdfUrl: url, pdfPath: filePath });
+      const fileName = attachedCount > 0
+        ? `request-${requisitionToPrint.id.substring(0, 7)}-Merged-${Date.now()}.pdf`
+        : `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+      const filePath = `generated_documents/${fileName}`;
 
-        sessionStorage.setItem('pdfUrl', url);
-        sessionStorage.setItem('returnPath', pathname);
-        router.push('/pdf-viewer');
+      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
 
+      const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+      await saveGeneratedRequestToHistory('PDF', { pdfUrl: url, pdfPath: filePath });
+
+      sessionStorage.setItem('pdfUrl', url);
+      sessionStorage.setItem('returnPath', pathname);
+      router.push('/pdf-viewer');
     } catch (error: any) {
-        console.error("PDF Generation/Upload Error: ", error);
-        toast({
-            title: "Error Processing PDF",
-            description: `An unexpected error occurred: ${error.message}`,
-            variant: "destructive"
-        });
+      console.error("PDF Generation/Upload Error: ", error);
+      toast({
+        title: "Error Processing PDF",
+        description: `An unexpected error occurred: ${error.message}`,
+        variant: "destructive"
+      });
     } finally {
-        setIsGeneratingPdf(false);
-        setIsPrintDialogOpen(false);
+      setIsGeneratingPdf(false);
+      setIsPrintDialogOpen(false);
     }
   };
 
@@ -2353,34 +2607,38 @@ export default function RequisitionsPage() {
     setIsPreviewDialogOpen(true);
   };
   
-  const handlePreviewDocument = async (doc: DocumentReference) => {
-    if (!loggedInUser?.businessId) return;
+  const handlePreviewMultipleDocuments = async (docs: (DocumentReference | string)[], initialIdx = 0) => {
+    if (!loggedInUser?.businessId || !docs || docs.length === 0) return;
     try {
-        let url = (typeof doc === 'object' && doc.url && doc.url.startsWith('http')) ? doc.url : '';
-        if (!url) {
-            url = await getPublicUrl(loggedInUser.businessId, doc.path);
-        }
-        const extension = doc.path.split('.').pop()?.toLowerCase();
-        let fileType = 'application/octet-stream';
-        if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(extension || '')) {
-            fileType = `image/${extension === 'jpg' ? 'jpeg' : extension}`;
-        } else if (['doc', 'docx'].includes(extension || '')) {
-            fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        } else if (['xls', 'xlsx'].includes(extension || '')) {
-            fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        }
-        
-        setPreviewFile({
+      const resolved: PreviewableDocItem[] = await Promise.all(
+        docs.map(async (rawDoc) => {
+          const docObj: DocumentReference = typeof rawDoc === 'string' ? { path: rawDoc } : rawDoc;
+          let url = (docObj.url && docObj.url.startsWith('http')) ? docObj.url : '';
+          if (!url) {
+            url = await getPublicUrl(loggedInUser.businessId!, docObj.path);
+          }
+          const name = docObj.name || docObj.path.split('/').pop() || 'Document';
+          const mimeType = inferDocumentMimeType(name || docObj.path, (docObj as any).mimeType || (docObj as any).type);
+          return {
             url,
-            name: (typeof doc === 'object' && doc.name) || doc.path.split('/').pop() || 'Document',
-            type: fileType, 
-        });
-        setIsDocPreviewOpen(true);
+            name,
+            type: mimeType,
+            path: docObj.path,
+            category: (docObj as any).category,
+          };
+        })
+      );
+      setPreviewFiles(resolved);
+      setPreviewFileIndex(Math.min(Math.max(0, initialIdx), resolved.length - 1));
+      setIsDocPreviewOpen(true);
     } catch (error: any) {
-          console.error("Application error:", error);
-        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
+      console.error("Application error:", error);
+      toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
+  };
+
+  const handlePreviewDocument = async (docItem: DocumentReference) => {
+    await handlePreviewMultipleDocuments([docItem], 0);
   };
 
 
@@ -3806,6 +4064,16 @@ export default function RequisitionsPage() {
                             setReceivedBySignerName(name);
                             setReceivedBySignatureUrl(sigUrl);
                         }}
+                        mergeOptions={requestMergeOptions}
+                        onMergeOptionsChange={setRequestMergeOptions}
+                        paymentDocsCount={getRequestSupportingDocuments(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint).paymentDocs.length}
+                        supplierDocsCount={getRequestSupportingDocuments(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint).supplierDocs.length}
+                        poNumber={activePoNumber}
+                        onPoNumberChange={handleUpdatePrintPoNumber}
+                        isUploadingPayment={isUploadingPaymentDoc}
+                        isUploadingSupplier={isUploadingSupplierDoc}
+                        onUploadPaymentFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'paymentMade')}
+                        onUploadSupplierFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'supplierReceipt')}
                         onSaveToHistory={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
                         onDownloadPdf={handleGeneratePdf}
                         onDownloadExcel={handleGenerateExcel}
@@ -3870,6 +4138,22 @@ export default function RequisitionsPage() {
                         )}
                     </div>
                 </div>
+
+                {requisitionToPrint && (
+                    <RequestMergeDocumentsControls
+                        documentLabel="Requisition"
+                        request={requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint}
+                        mergeOptions={requestMergeOptions}
+                        onMergeOptionsChange={setRequestMergeOptions}
+                        poNumber={activePoNumber}
+                        onPoNumberChange={handleUpdatePrintPoNumber}
+                        isSavingPo={isSavingPoNumber}
+                        isUploadingPayment={isUploadingPaymentDoc}
+                        isUploadingSupplier={isUploadingSupplierDoc}
+                        onUploadPaymentFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'paymentMade')}
+                        onUploadSupplierFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'supplierReceipt')}
+                    />
+                )}
 
                 <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
                     <div className="flex items-center gap-1.5">
@@ -4311,31 +4595,40 @@ export default function RequisitionsPage() {
 
             <div className="flex-1 min-h-0">
                 <ScrollArea className="h-full bg-secondary rounded-md p-4">
-                <div className="flex justify-center">
+                <div className="flex flex-col items-center gap-6">
                     {requisitionToPrint && (
-                        <PrintableRequest 
-                            ref={printRef} 
-                            data={requisitionToPrint} 
-                            type="Requisition" 
-                            displayCurrency={selectedPrintCurrency}
-                            conversionRate={printConversion.rate}
-                            originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
-                            splitPercentage={splitPercentage}
-                            headerStyle={printHeaderStyle}
-                            isRequestMode={isRequestMode}
-                            requesterSignatory={requesterSignatory}
-                            requesterSignatoryTitle={requesterSignatoryTitle}
-                            requesterSignerName={requesterSignerName}
-                            requesterSignatureUrl={requesterSignatureUrl}
-                            authorizerSignatory={authorizerSignatory}
-                            authorizerSignatoryTitle={authorizerSignatoryTitle}
-                            authorizerSignerName={authorizerSignerName}
-                            authorizerSignatureUrl={authorizerSignatureUrl}
-                            receivedBySignatory={receivedBySignatory}
-                            receivedBySignatoryTitle={receivedBySignatoryTitle}
-                            receivedBySignerName={receivedBySignerName}
-                            receivedBySignatureUrl={receivedBySignatureUrl}
-                        />
+                        <>
+                            <PrintableRequest 
+                                ref={printRef} 
+                                data={requisitionToPrint} 
+                                type="Requisition" 
+                                displayCurrency={selectedPrintCurrency}
+                                conversionRate={printConversion.rate}
+                                originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
+                                splitPercentage={splitPercentage}
+                                headerStyle={printHeaderStyle}
+                                isRequestMode={isRequestMode}
+                                requesterSignatory={requesterSignatory}
+                                requesterSignatoryTitle={requesterSignatoryTitle}
+                                requesterSignerName={requesterSignerName}
+                                requesterSignatureUrl={requesterSignatureUrl}
+                                authorizerSignatory={authorizerSignatory}
+                                authorizerSignatoryTitle={authorizerSignatoryTitle}
+                                authorizerSignerName={authorizerSignerName}
+                                authorizerSignatureUrl={authorizerSignatureUrl}
+                                receivedBySignatory={receivedBySignatory}
+                                receivedBySignatoryTitle={receivedBySignatoryTitle}
+                                receivedBySignerName={receivedBySignerName}
+                                receivedBySignatureUrl={receivedBySignatureUrl}
+                            />
+                            <RequestMergedPreviewSheets
+                                isOpen={isPrintDialogOpen}
+                                request={requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint}
+                                mergeOptions={requestMergeOptions}
+                                businessId={loggedInUser?.businessId}
+                                documentLabel="Requisition"
+                            />
+                        </>
                     )}
                 </div>
                 </ScrollArea>
@@ -4358,13 +4651,25 @@ export default function RequisitionsPage() {
                     </Button>
                 </div>
                 <div className="flex gap-2">
-                    <Button variant="secondary" onClick={handlePrintDocument} title="Print Document">
-                        <Printer className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
-                        <span className="hidden lg:inline">Print</span>
+                    <Button variant="secondary" onClick={handlePrintDocument} disabled={isPreparingMergePrint} title="Print Document">
+                        {isPreparingMergePrint ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-emerald-600" /> : <Printer className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />}
+                        <span className="hidden lg:inline">
+                            {isPreparingMergePrint
+                                ? 'Preparing...'
+                                : (requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt)
+                                    ? 'Print Merged'
+                                    : 'Print'}
+                        </span>
                     </Button>
-                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf} title="Download PDF">
+                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf || isPreparingMergePrint} title="Download PDF">
                         {isGeneratingPdf ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-0 lg:mr-2 h-4 w-4"/>}
-                        <span className="hidden lg:inline">{isGeneratingPdf ? 'Generating...' : 'Download PDF'}</span>
+                        <span className="hidden lg:inline">
+                            {isGeneratingPdf
+                                ? 'Generating...'
+                                : (requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt)
+                                    ? 'Download Merged PDF'
+                                    : 'Download PDF'}
+                        </span>
                     </Button>
                 </div>
             </DialogFooter>
@@ -4636,6 +4941,16 @@ export default function RequisitionsPage() {
                     </>
                     )}
                    <Separator />
+                   <RequestSupportingDocsSection
+                     request={requests.find(r => r.id === requestToPreview.id) || requestToPreview}
+                     isUploadingPayment={isUploadingPaymentDoc}
+                     isUploadingSupplier={isUploadingSupplierDoc}
+                     onUploadPaymentFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requestToPreview.id) || requestToPreview, files, 'paymentMade')}
+                     onUploadSupplierFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requestToPreview.id) || requestToPreview, files, 'supplierReceipt')}
+                     onPreviewDocs={handlePreviewMultipleDocuments}
+                     onDeleteDoc={(docPath, category) => handleDeleteSupportingFile(requests.find(r => r.id === requestToPreview.id) || requestToPreview, docPath, category)}
+                   />
+                   <Separator />
                    <div>
                       <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-2">
@@ -4652,29 +4967,43 @@ export default function RequisitionsPage() {
                             </Badge>
                           ) : null}
                         </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1.5"
-                          onClick={() => {
-                            setIsPreviewDialogOpen(false);
-                            setUploadContext({ requisition: requestToPreview });
-                            setIsUploadDialogOpen(true);
-                          }}
-                        >
-                          <FolderUp className="h-3.5 w-3.5 text-primary" />
-                          <span>Upload & File / Link</span>
-                        </Button>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 1) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs gap-1"
+                              onClick={() => handlePreviewMultipleDocuments(requestToPreview.requestDocuments || [], 0)}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>Preview All ({requestToPreview.requestDocuments.length})</span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs gap-1.5"
+                            onClick={() => {
+                              setIsPreviewDialogOpen(false);
+                              setUploadContext({ requisition: requestToPreview });
+                              setIsUploadDialogOpen(true);
+                            }}
+                          >
+                            <FolderUp className="h-3.5 w-3.5 text-primary" />
+                            <span>Upload & File / Link</span>
+                          </Button>
+                        </div>
                       </div>
                        {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
                           <div className="space-y-2">
-                              {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
+                              {requestToPreview.requestDocuments.map((doc: DocumentReference | string, dIdx: number) => {
                                   const docPath = typeof doc === 'string' ? doc : doc.path;
                                   const fileName = docPath.split('/').pop() || docPath;
                                   return (
                                       <div key={docPath} className="flex items-center gap-2">
-                                          <Button variant="outline" className="flex-1 justify-start truncate" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                          <Button variant="outline" className="flex-1 justify-start truncate" onClick={() => handlePreviewMultipleDocuments(requestToPreview.requestDocuments || [], dIdx)}>
                                               <Paperclip className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
                                               <span className="truncate">{fileName}</span>
                                           </Button>
@@ -4750,6 +5079,11 @@ export default function RequisitionsPage() {
                                         {rec.action}
                                       </Badge>
                                     )}
+                                    {(rec.mergedAttachments?.paymentMade || rec.mergedAttachments?.supplierReceipt) && (
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300">
+                                        Merged
+                                      </Badge>
+                                    )}
                                   </div>
                                   <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
                                     <span>Generated on <strong className="text-foreground">{format(new Date(rec.date), "MMM d, yyyy 'at' h:mm a")}</strong></span>
@@ -4776,6 +5110,18 @@ export default function RequisitionsPage() {
                                 </div>
 
                                 <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                  {rec.pdfUrl && (rec.mergedAttachments?.paymentMade || rec.mergedAttachments?.supplierReceipt) && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs gap-1.5 border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                                      onClick={() => window.open(rec.pdfUrl!, '_blank', 'noopener,noreferrer')}
+                                      title="Open saved merged PDF packet"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                      <span>Open Merged PDF</span>
+                                    </Button>
+                                  )}
                                   <Button
                                     size="sm"
                                     variant="default"
@@ -4849,23 +5195,14 @@ export default function RequisitionsPage() {
           </DialogContent>
       </Dialog>
 
-      <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
-        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
-            {previewFile && (
-                <>
-                    <DialogHeader>
-                        <DialogTitle>{previewFile.name}</DialogTitle>
-                    </DialogHeader>
-                    <div className="mt-4 flex-1 overflow-auto">
-                        <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
-                    </div>
-                    <DialogFooter className="mt-4 flex-shrink-0">
-                        <Button variant="outline" onClick={() => setIsDocPreviewOpen(false)}>Close</Button>
-                    </DialogFooter>
-                </>
-            )}
-        </DialogContent>
-      </Dialog>
+      <MultiDocumentPreviewModal
+        isOpen={isDocPreviewOpen}
+        onOpenChange={setIsDocPreviewOpen}
+        files={previewFiles}
+        initialIndex={previewFileIndex}
+        title="Supporting Document Preview"
+        zIndexClassName="z-[90]"
+      />
         
         <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
             <DialogContent>

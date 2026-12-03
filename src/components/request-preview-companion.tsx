@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useState, useMemo } from 'react';
-import { Request, User } from '@/lib/types';
+import React, { useState, useMemo, useRef } from 'react';
+import { Request, RequestMergeOptions, User } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, getCurrencySymbol } from '@/lib/currency';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
-import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Sparkles,
@@ -27,6 +27,9 @@ import {
   Save,
   ClipboardList,
   RotateCcw,
+  Paperclip,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 
 export interface RequestPreviewCompanionProps {
@@ -80,6 +83,18 @@ export interface RequestPreviewCompanionProps {
   receivedBySignatureUrl: string;
   onReceivedBySignerChange: (name: string, signatureUrl: string) => void;
 
+  // Merge Documents & PO #
+  mergeOptions?: RequestMergeOptions;
+  onMergeOptionsChange?: (opts: RequestMergeOptions) => void;
+  paymentDocsCount?: number;
+  supplierDocsCount?: number;
+  poNumber?: string;
+  onPoNumberChange?: (val: string, saveToRequest: boolean) => Promise<void> | void;
+  onUploadPaymentFiles?: (files: FileList) => Promise<void>;
+  onUploadSupplierFiles?: (files: FileList) => Promise<void>;
+  isUploadingPayment?: boolean;
+  isUploadingSupplier?: boolean;
+
   // Export / Actions
   onSaveToHistory?: () => void;
   onDownloadPdf?: () => void;
@@ -93,6 +108,7 @@ type StepKey =
   | 'headerDesign'
   | 'requestMode'
   | 'signatories'
+  | 'mergeDocuments'
   | 'summary';
 
 interface CompanionStepConfig {
@@ -136,6 +152,16 @@ export function RequestPreviewCompanion({
   receivedBySignerName,
   receivedBySignatureUrl,
   onReceivedBySignerChange,
+  mergeOptions,
+  onMergeOptionsChange,
+  paymentDocsCount = 0,
+  supplierDocsCount = 0,
+  poNumber = '',
+  onPoNumberChange,
+  onUploadPaymentFiles,
+  onUploadSupplierFiles,
+  isUploadingPayment = false,
+  isUploadingSupplier = false,
   onSaveToHistory,
   onDownloadPdf,
   onDownloadExcel,
@@ -188,7 +214,17 @@ export function RequestPreviewCompanion({
       icon: FileSignature,
     });
 
-    // 6. Final Summary
+    // 6. Merge Supporting Documents & PO #
+    if (mergeOptions && onMergeOptionsChange) {
+      list.push({
+        key: 'mergeDocuments',
+        title: 'PO # & Merge Supporting Documents',
+        shortLabel: 'Merge Docs',
+        icon: Paperclip,
+      });
+    }
+
+    // 7. Final Summary
     list.push({
       key: 'summary',
       title: 'Review & Finalize',
@@ -197,11 +233,14 @@ export function RequestPreviewCompanion({
     });
 
     return list;
-  }, [hasHeaderBanner, onSplitPercentageChange]);
+  }, [hasHeaderBanner, onSplitPercentageChange, Boolean(mergeOptions), Boolean(onMergeOptionsChange)]);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [editingCurrency, setEditingCurrency] = useState(false);
   const [tempCurrency, setTempCurrency] = useState(selectedPrintCurrency || request.currency || 'NGN');
+  const companionPaymentInputRef = useRef<HTMLInputElement>(null);
+  const companionSupplierInputRef = useRef<HTMLInputElement>(null);
+  const [isSavingPo, setIsSavingPo] = useState(false);
 
   if (!isOpen) return null;
 
@@ -988,7 +1027,218 @@ export function RequestPreviewCompanion({
           </div>
         )}
 
-        {/* STEP 6: REVIEW & FINALIZE */}
+        {/* STEP 6: PO # & MERGE SUPPORTING DOCUMENTS */}
+        {currentStep.key === 'mergeDocuments' && mergeOptions && onMergeOptionsChange && (() => {
+          const isNoneSelected = !mergeOptions.paymentMade && !mergeOptions.supplierReceipt;
+          const isPoSavedToReq = (poNumber || '').trim() === (request.purchaseOrderNumber || '').trim();
+          const activeOrder = [
+            documentType,
+            ...(mergeOptions.paymentMade ? [`Payment Made${paymentDocsCount > 0 ? ` (${paymentDocsCount})` : ''}`] : []),
+            ...(mergeOptions.supplierReceipt ? [`Supplier Receipt / Invoice${supplierDocsCount > 0 ? ` (${supplierDocsCount})` : ''}`] : []),
+          ];
+
+          return (
+            <div className="space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <Paperclip className="h-4 w-4 text-indigo-600" />
+                  <span>PO #, Document Uploads &amp; Merge</span>
+                </h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Enter PO number, upload supplier payment proof or supplier receipt/invoice, and tick which files to append behind the {documentType}.
+                </p>
+              </div>
+
+              {onPoNumberChange && (
+                <div className="p-2.5 rounded-lg bg-background border flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Label htmlFor="req-companion-po-input" className="text-xs font-semibold whitespace-nowrap">
+                      PO #:
+                    </Label>
+                    <Input
+                      id="req-companion-po-input"
+                      value={poNumber}
+                      onChange={(e) => onPoNumberChange(e.target.value, false)}
+                      placeholder={request.purchaseOrderNumber || "Enter PO Number..."}
+                      className="h-7 text-xs font-mono w-48 sm:w-56 bg-background"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isSavingPo || !poNumber.trim() || isPoSavedToReq}
+                    className="h-7 text-xs gap-1.5 border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                    onClick={async () => {
+                      setIsSavingPo(true);
+                      try {
+                        await onPoNumberChange(poNumber, true);
+                      } finally {
+                        setIsSavingPo(false);
+                      }
+                    }}
+                  >
+                    {isSavingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3 text-sky-600" />}
+                    <span>{isPoSavedToReq && poNumber.trim() ? 'Saved on Record' : 'Save PO #'}</span>
+                  </Button>
+                </div>
+              )}
+
+              <div className="p-3 rounded-lg bg-background border space-y-2.5">
+                {onUploadPaymentFiles && (
+                  <input
+                    ref={companionPaymentInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,image/*,.doc,.docx"
+                    className="hidden"
+                    onChange={async (e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        await onUploadPaymentFiles(e.target.files);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                )}
+                {onUploadSupplierFiles && (
+                  <input
+                    ref={companionSupplierInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,image/*,.doc,.docx"
+                    className="hidden"
+                    onChange={async (e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        await onUploadSupplierFiles(e.target.files);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                )}
+
+                <div
+                  onClick={() => onMergeOptionsChange({ paymentMade: false, supplierReceipt: false })}
+                  className={`flex items-center justify-between p-2 rounded-md border cursor-pointer transition-colors ${
+                    isNoneSelected ? 'bg-indigo-50/70 border-indigo-300 dark:bg-indigo-950/30 dark:border-indigo-700' : 'hover:bg-muted/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="req-companion-merge-none"
+                      checked={isNoneSelected}
+                      onCheckedChange={() => onMergeOptionsChange({ paymentMade: false, supplierReceipt: false })}
+                    />
+                    <Label htmlFor="req-companion-merge-none" className="text-xs font-semibold cursor-pointer">
+                      None ({documentType} Only)
+                    </Label>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">Default single document</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div
+                    onClick={() => onMergeOptionsChange({ ...mergeOptions, paymentMade: !mergeOptions.paymentMade })}
+                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                      mergeOptions.paymentMade ? 'bg-emerald-50/70 border-emerald-400 dark:bg-emerald-950/30 dark:border-emerald-700' : 'hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id="req-companion-merge-payment"
+                          checked={mergeOptions.paymentMade}
+                          onCheckedChange={(checked) =>
+                            onMergeOptionsChange({ ...mergeOptions, paymentMade: Boolean(checked) })
+                          }
+                        />
+                        <Label htmlFor="req-companion-merge-payment" className="text-xs font-medium cursor-pointer truncate">
+                          1. Payment Made to Supplier
+                        </Label>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${paymentDocsCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'text-muted-foreground'}`}>
+                        {paymentDocsCount}
+                      </Badge>
+                    </div>
+                    {onUploadPaymentFiles && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isUploadingPayment}
+                        className="h-6 text-[11px] gap-1 w-full border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          companionPaymentInputRef.current?.click();
+                        }}
+                      >
+                        {isUploadingPayment ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-emerald-600" />}
+                        <span>{isUploadingPayment ? 'Uploading...' : 'Upload Payment Proof'}</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  <div
+                    onClick={() => onMergeOptionsChange({ ...mergeOptions, supplierReceipt: !mergeOptions.supplierReceipt })}
+                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                      mergeOptions.supplierReceipt ? 'bg-sky-50/70 border-sky-400 dark:bg-sky-950/30 dark:border-sky-700' : 'hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id="req-companion-merge-supplier"
+                          checked={mergeOptions.supplierReceipt}
+                          onCheckedChange={(checked) =>
+                            onMergeOptionsChange({ ...mergeOptions, supplierReceipt: Boolean(checked) })
+                          }
+                        />
+                        <Label htmlFor="req-companion-merge-supplier" className="text-xs font-medium cursor-pointer truncate">
+                          2. Receipt / Invoice from Supplier
+                        </Label>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${supplierDocsCount > 0 ? 'bg-sky-50 text-sky-700 border-sky-300' : 'text-muted-foreground'}`}>
+                        {supplierDocsCount}
+                      </Badge>
+                    </div>
+                    {onUploadSupplierFiles && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isUploadingSupplier}
+                        className="h-6 text-[11px] gap-1 w-full border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          companionSupplierInputRef.current?.click();
+                        }}
+                      >
+                        {isUploadingSupplier ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-sky-600" />}
+                        <span>{isUploadingSupplier ? 'Uploading...' : 'Upload Supplier Receipt'}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t text-[11px] text-muted-foreground">
+                  Page Merge Order: <strong className="text-foreground">{activeOrder.join(' → ')}</strong>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                  onClick={handleNext}
+                >
+                  Confirm Attachments &amp; Next
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* STEP 7: REVIEW & FINALIZE */}
         {currentStep.key === 'summary' && (
           <div className="space-y-3">
             <div>
@@ -1002,7 +1252,7 @@ export function RequestPreviewCompanion({
             </div>
 
             <div className="p-3 rounded-lg bg-background border space-y-3 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-muted-foreground">
+              <div className={`grid grid-cols-2 ${mergeOptions ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2 text-muted-foreground`}>
                 <div className="p-2 rounded bg-muted/30">
                   <span className="font-bold text-foreground block">Currency:</span>
                   <span>{selectedPrintCurrency}</span>
@@ -1019,6 +1269,20 @@ export function RequestPreviewCompanion({
                   <span className="font-bold text-foreground block">Header:</span>
                   <span>{headerStyle === 'banner' ? 'Banner' : 'Standard'}</span>
                 </div>
+                {mergeOptions && (
+                  <div className="p-2 rounded bg-muted/30">
+                    <span className="font-bold text-foreground block">Merge Packet:</span>
+                    <span className="text-indigo-600 dark:text-indigo-400 font-semibold truncate block">
+                      {mergeOptions.paymentMade || mergeOptions.supplierReceipt
+                        ? [
+                            documentType,
+                            ...(mergeOptions.paymentMade ? ['Payment'] : []),
+                            ...(mergeOptions.supplierReceipt ? ['Supplier Receipt'] : []),
+                          ].join(' + ')
+                        : `${documentType} Only`}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">

@@ -410,6 +410,8 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
         waybill?: boolean;
         po?: boolean;
         request?: boolean;
+        paymentMade?: boolean;
+        supplierReceipt?: boolean;
     } | null;
     waybillIds?: string[] | null;
     mergedWaybillIds?: string[] | null;
@@ -849,6 +851,8 @@ export type Request = {
     businessId: string;
     requestDocuments?: DocumentReference[];
     customerRequestDocuments?: DocumentReference[];
+    paymentMadeDocuments?: DocumentReference[];
+    supplierReceiptDocuments?: DocumentReference[];
     description?: string;
     isMovedToInventory?: boolean;
     isStockRequisition?: boolean;
@@ -895,6 +899,55 @@ export type Request = {
     excludeFromRequisitions?: boolean;
     operationsAccountStatus?: 'Added' | 'Removed';
     generatedHistory?: GeneratedDocumentRecord<RequestItem>[];
+}
+
+export interface RequestMergeOptions {
+    paymentMade: boolean;
+    supplierReceipt: boolean;
+}
+
+/**
+ * Collects Payment Made to Supplier and Receipt / Invoice from Supplier documents
+ * for a Request/Requisition, deduplicated by storage path.
+ * Includes legacy `invoicePath` and `requestDocuments` under `supplierDocs` automatically.
+ */
+export function getRequestSupportingDocuments(req?: Partial<Request> | null): {
+    paymentDocs: DocumentReference[];
+    supplierDocs: DocumentReference[];
+} {
+    if (!req) return { paymentDocs: [], supplierDocs: [] };
+
+    const seenPayment = new Set<string>();
+    const paymentDocs: DocumentReference[] = [];
+    (req.paymentMadeDocuments || []).forEach((docRef) => {
+        const refObj = typeof docRef === 'string' ? { path: docRef, isPrivate: false } : docRef;
+        if (!refObj?.path || seenPayment.has(refObj.path)) return;
+        seenPayment.add(refObj.path);
+        paymentDocs.push(refObj);
+    });
+
+    const seenSupplier = new Set<string>();
+    const supplierDocs: DocumentReference[] = [];
+    const pushSupplier = (docRef?: DocumentReference | string | null) => {
+        if (!docRef) return;
+        const refObj = typeof docRef === 'string' ? { path: docRef, isPrivate: false } : docRef;
+        if (!refObj?.path || seenPayment.has(refObj.path) || seenSupplier.has(refObj.path)) return;
+        seenSupplier.add(refObj.path);
+        supplierDocs.push(refObj);
+    };
+
+    (req.supplierReceiptDocuments || []).forEach(pushSupplier);
+    if (req.invoicePath) {
+        pushSupplier({
+            path: req.invoicePath,
+            name: req.invoicePath.split('/').pop() || 'Supplier Invoice / Receipt',
+            isPrivate: false,
+            source: 'upload',
+        });
+    }
+    (req.requestDocuments || []).forEach(pushSupplier);
+
+    return { paymentDocs, supplierDocs };
 }
 
 export type GeneralJournalLedgerEntry = Request & {
