@@ -179,6 +179,7 @@ export default function RequisitionsPage() {
   const [splitPercentage, setSplitPercentage] = useState<number>(100);
   const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
   const [isRequestMode, setIsRequestMode] = useState<boolean>(false);
+  const [isVendorMode, setIsVendorMode] = useState<boolean>(false);
   const [isCompanionOpen, setIsCompanionOpen] = useState(false);
   const [requesterSignatory, setRequesterSignatory] = useState<string>('');
   const [requesterSignatoryTitle, setRequesterSignatoryTitle] = useState<string>('');
@@ -1323,6 +1324,7 @@ export default function RequisitionsPage() {
     setSessionHistoryId(null);
     setSplitPercentage(100);
     setIsRequestMode(false);
+    setIsVendorMode(false);
     setIsCompanionOpen(false);
     setRequestMergeOptions({ paymentMade: false, supplierReceipt: false });
     setActivePoNumber(requisition.purchaseOrderNumber || '');
@@ -1414,6 +1416,7 @@ export default function RequisitionsPage() {
       headerStyle: printHeaderStyle,
       requestSnapshot: reqSnapshot,
       hidePrices: isRequestMode,
+      isVendorMode: isVendorMode,
       mergedAttachments: hasMerge
         ? {
             paymentMade: Boolean(requestMergeOptions.paymentMade),
@@ -1526,6 +1529,7 @@ export default function RequisitionsPage() {
     setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
     setIsRequestMode(Boolean(record.hidePrices));
+    setIsVendorMode(Boolean(record.isVendorMode));
     setIsCompanionOpen(false);
     setRequestMergeOptions({
       paymentMade: Boolean(record.mergedAttachments?.paymentMade),
@@ -4021,7 +4025,15 @@ export default function RequisitionsPage() {
                         hasHeaderBanner={Boolean(businessProfile?.headerBannerUrl)}
                         onHeaderStyleChange={setPrintHeaderStyle}
                         isRequestMode={isRequestMode}
-                        onIsRequestModeChange={setIsRequestMode}
+                        onIsRequestModeChange={(val) => {
+                            setIsRequestMode(val);
+                            if (val) setIsVendorMode(false);
+                        }}
+                        isVendorMode={isVendorMode}
+                        onIsVendorModeChange={(val) => {
+                            setIsVendorMode(val);
+                            if (val) setIsRequestMode(false);
+                        }}
                         users={users}
                         loggedInUser={loggedInUser}
                         requesterSignatory={requesterSignatory}
@@ -4229,7 +4241,10 @@ export default function RequisitionsPage() {
                             <Switch
                                 id="requisition-request-mode-switch"
                                 checked={isRequestMode}
-                                onCheckedChange={setIsRequestMode}
+                                onCheckedChange={(val) => {
+                                    setIsRequestMode(val);
+                                    if (val) setIsVendorMode(false);
+                                }}
                             />
                             <Label htmlFor="requisition-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
                                 <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
@@ -4239,6 +4254,28 @@ export default function RequisitionsPage() {
                         {isRequestMode && (
                             <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
                                 Hides pricing, Total Cost & Received By
+                            </Badge>
+                        )}
+                    </div>
+                    {/* Vendor Mode Toggle */}
+                    <div className="flex items-center gap-2 p-1.5 px-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-md border border-emerald-200 dark:border-emerald-800">
+                        <div className="flex items-center space-x-2">
+                            <Switch
+                                id="requisition-vendor-mode-switch"
+                                checked={isVendorMode}
+                                onCheckedChange={(val) => {
+                                    setIsVendorMode(val);
+                                    if (val) setIsRequestMode(false);
+                                }}
+                            />
+                            <Label htmlFor="requisition-vendor-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-emerald-900 dark:text-emerald-200">
+                                <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                <span>Vendor Mode</span>
+                            </Label>
+                        </div>
+                        {isVendorMode && (
+                            <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium hidden sm:inline-flex">
+                                Removes Balance Due &amp; Qty Stocked In
                             </Badge>
                         )}
                     </div>
@@ -4604,6 +4641,7 @@ export default function RequisitionsPage() {
                                 splitPercentage={splitPercentage}
                                 headerStyle={printHeaderStyle}
                                 isRequestMode={isRequestMode}
+                                isVendorMode={isVendorMode}
                                 requesterSignatory={requesterSignatory}
                                 requesterSignatoryTitle={requesterSignatoryTitle}
                                 requesterSignerName={requesterSignerName}

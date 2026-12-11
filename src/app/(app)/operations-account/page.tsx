@@ -11,7 +11,8 @@ import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal, CheckCircle, FileDown } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal, CheckCircle, FileDown, Store } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { Badge } from "@/components/ui/badge";
@@ -78,6 +79,7 @@ export default function OperationsAccountPage() {
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
+    const [isVendorMode, setIsVendorMode] = useState(false);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
 
@@ -469,6 +471,7 @@ export default function OperationsAccountPage() {
     };
 
     const handlePrintExpenditure = (req: Request) => {
+        setIsVendorMode(false);
         setRequisitionToPrint(req);
         setIsPrintDialogOpen(true);
     };
@@ -818,10 +821,30 @@ export default function OperationsAccountPage() {
                     <DialogHeader>
                         <DialogTitle>Print Expenditure Record</DialogTitle>
                     </DialogHeader>
+                    <div className="flex flex-wrap items-center gap-3 py-1">
+                        <div className="flex items-center gap-2 p-1.5 px-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-md border border-emerald-200 dark:border-emerald-800">
+                            <div className="flex items-center space-x-2">
+                                <Switch
+                                    id="ops-vendor-mode-switch"
+                                    checked={isVendorMode}
+                                    onCheckedChange={setIsVendorMode}
+                                />
+                                <Label htmlFor="ops-vendor-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-emerald-900 dark:text-emerald-200">
+                                    <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                    <span>Vendor Mode</span>
+                                </Label>
+                            </div>
+                            {isVendorMode && (
+                                <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium">
+                                    Removes Balance Due &amp; Qty Stocked In
+                                </Badge>
+                            )}
+                        </div>
+                    </div>
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
-                                {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" />}
+                                {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" isVendorMode={isVendorMode} />}
                             </div>
                         </ScrollArea>
                     </div>

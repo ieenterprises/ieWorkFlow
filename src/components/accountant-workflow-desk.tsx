@@ -332,6 +332,7 @@ export function AccountantWorkflowDesk() {
   const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
   const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
   const [isVoucherRequestMode, setIsVoucherRequestMode] = useState<boolean>(false);
+  const [isVoucherVendorMode, setIsVoucherVendorMode] = useState<boolean>(false);
   const [isVoucherCompanionOpen, setIsVoucherCompanionOpen] = useState<boolean>(false);
   const [voucherHeaderStyle, setVoucherHeaderStyle] = useState<'standard' | 'banner'>('standard');
   const [voucherRequesterSignatory, setVoucherRequesterSignatory] = useState<string>('');
@@ -3235,6 +3236,7 @@ export function AccountantWorkflowDesk() {
     setSelectedVoucherPrintCurrency(exp.currency || currency || "NGN");
     setVoucherSplitPercentage(100);
     setIsVoucherRequestMode(false);
+    setIsVoucherVendorMode(false);
     setIsVoucherCompanionOpen(false);
     setVoucherHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
 
@@ -9771,7 +9773,15 @@ export function AccountantWorkflowDesk() {
                 hasHeaderBanner={Boolean(businessProfile?.headerBannerUrl)}
                 onHeaderStyleChange={setVoucherHeaderStyle}
                 isRequestMode={isVoucherRequestMode}
-                onIsRequestModeChange={setIsVoucherRequestMode}
+                onIsRequestModeChange={(val) => {
+                  setIsVoucherRequestMode(val);
+                  if (val) setIsVoucherVendorMode(false);
+                }}
+                isVendorMode={isVoucherVendorMode}
+                onIsVendorModeChange={(val) => {
+                  setIsVoucherVendorMode(val);
+                  if (val) setIsVoucherRequestMode(false);
+                }}
                 users={users}
                 loggedInUser={loggedInUser}
                 requesterSignatory={voucherRequesterSignatory}
@@ -9909,7 +9919,10 @@ export function AccountantWorkflowDesk() {
                   <Switch
                     id="voucher-request-mode-switch"
                     checked={isVoucherRequestMode}
-                    onCheckedChange={setIsVoucherRequestMode}
+                    onCheckedChange={(val) => {
+                      setIsVoucherRequestMode(val);
+                      if (val) setIsVoucherVendorMode(false);
+                    }}
                   />
                   <Label htmlFor="voucher-request-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
                     <ClipboardList className="h-3.5 w-3.5 text-blue-600 shrink-0" />
@@ -9919,6 +9932,28 @@ export function AccountantWorkflowDesk() {
                 {isVoucherRequestMode && (
                   <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] font-medium hidden sm:inline-flex">
                     Hides pricing, Total Cost & Received By
+                  </Badge>
+                )}
+              </div>
+              {/* Vendor Mode Toggle */}
+              <div className="flex items-center gap-2 p-1.5 px-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-md border border-emerald-200 dark:border-emerald-800">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="voucher-vendor-mode-switch"
+                    checked={isVoucherVendorMode}
+                    onCheckedChange={(val) => {
+                      setIsVoucherVendorMode(val);
+                      if (val) setIsVoucherRequestMode(false);
+                    }}
+                  />
+                  <Label htmlFor="voucher-vendor-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-emerald-900 dark:text-emerald-200">
+                    <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>Vendor Mode</span>
+                  </Label>
+                </div>
+                {isVoucherVendorMode && (
+                  <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium hidden sm:inline-flex">
+                    Removes Balance Due &amp; Qty Stocked In
                   </Badge>
                 )}
               </div>
@@ -10282,6 +10317,7 @@ export function AccountantWorkflowDesk() {
                     originalCurrency={selectedExpense.currency || currency || "NGN"}
                     splitPercentage={voucherSplitPercentage}
                     isRequestMode={isVoucherRequestMode}
+                    isVendorMode={isVoucherVendorMode}
                     requesterSignatory={voucherRequesterSignatory}
                     requesterSignatoryTitle={voucherRequesterSignatoryTitle}
                     requesterSignerName={voucherRequesterSignerName}

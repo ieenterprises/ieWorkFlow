@@ -31,7 +31,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { GeneralJournalLedgerEntry, Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send, RefreshCw } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send, RefreshCw, Store } from "lucide-react";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
 import { Separator } from "@/components/ui/separator";
@@ -49,6 +49,7 @@ import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
@@ -156,6 +157,7 @@ export default function GeneralJournalLedgerPage() {
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [entryToPrint, setEntryToPrint] = useState<GeneralJournalLedgerEntry | null>(null);
+  const [isVendorMode, setIsVendorMode] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
@@ -443,6 +445,7 @@ export default function GeneralJournalLedgerPage() {
   };
 
   const handleOpenPrintDialog = (entry: GeneralJournalLedgerEntry) => {
+    setIsVendorMode(false);
     setEntryToPrint(entry);
     setIsPrintDialogOpen(true);
   };
@@ -1050,10 +1053,30 @@ export default function GeneralJournalLedgerPage() {
                 <DialogTitle>Print Preview</DialogTitle>
                 <DialogDescription>Review the document before printing or downloading.</DialogDescription>
             </DialogHeader>
+            <div className="flex flex-wrap items-center gap-3 py-1">
+                <div className="flex items-center gap-2 p-1.5 px-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-md border border-emerald-200 dark:border-emerald-800">
+                    <div className="flex items-center space-x-2">
+                        <Switch
+                            id="journal-vendor-mode-switch"
+                            checked={isVendorMode}
+                            onCheckedChange={setIsVendorMode}
+                        />
+                        <Label htmlFor="journal-vendor-mode-switch" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5 text-emerald-900 dark:text-emerald-200">
+                            <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>Vendor Mode</span>
+                        </Label>
+                    </div>
+                    {isVendorMode && (
+                        <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium">
+                            Removes Balance Due &amp; Qty Stocked In
+                        </Badge>
+                    )}
+                </div>
+            </div>
             <div className="flex-1 min-h-0">
                 <ScrollArea className="h-full bg-secondary rounded-md p-4">
                 <div className="flex justify-center">
-                    {entryToPrint && <PrintableRequest ref={printRef} data={entryToPrint} type="Requisition" />}
+                    {entryToPrint && <PrintableRequest ref={printRef} data={entryToPrint} type="Requisition" isVendorMode={isVendorMode} />}
                 </div>
                 </ScrollArea>
             </div>

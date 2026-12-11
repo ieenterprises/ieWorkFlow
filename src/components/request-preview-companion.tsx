@@ -51,9 +51,11 @@ export interface RequestPreviewCompanionProps {
   hasHeaderBanner: boolean;
   onHeaderStyleChange: (style: 'standard' | 'banner') => void;
 
-  // Request Mode
+  // Request Mode & Vendor Mode
   isRequestMode: boolean;
   onIsRequestModeChange: (val: boolean) => void;
+  isVendorMode?: boolean;
+  onIsVendorModeChange?: (val: boolean) => void;
 
   // Users
   users: User[];
@@ -132,6 +134,8 @@ export function RequestPreviewCompanion({
   onHeaderStyleChange,
   isRequestMode,
   onIsRequestModeChange,
+  isVendorMode = false,
+  onIsVendorModeChange,
   users,
   loggedInUser,
   requesterSignatory,
@@ -579,36 +583,62 @@ export function RequestPreviewCompanion({
                 <span>Document Presentation Mode</span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Choose whether this document is an internal/vendor Inquiry Request or a full Purchase Requisition.
+                Choose whether this document is a full internal copy, a clean Vendor Mode Purchase Order, or a price-free Request Mode inquiry.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-background border">
+            <div className={`grid grid-cols-1 ${onIsVendorModeChange ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 p-3 rounded-lg bg-background border`}>
               <button
                 type="button"
                 onClick={() => {
                   onIsRequestModeChange(false);
+                  onIsVendorModeChange?.(false);
                   handleNext();
                 }}
                 className={`p-3 rounded-lg border text-left transition-all ${
-                  !isRequestMode
+                  !isRequestMode && !isVendorMode
                     ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 ring-2 ring-indigo-500/20'
                     : 'hover:bg-muted/50 border-muted'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-xs text-indigo-950 dark:text-indigo-200">Standard Requisition / PO</span>
-                  {!isRequestMode && <CheckCircle2 className="h-4 w-4 text-indigo-600" />}
+                  {!isRequestMode && !isVendorMode && <CheckCircle2 className="h-4 w-4 text-indigo-600" />}
                 </div>
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Shows unit prices, total cost, amount in words, balance due, and all 3 signatures (Requested, Approved, Received).
+                  Shows unit prices, total cost, qty stocked in, balance due, and all 3 signatures (Requested, Approved, Received).
                 </p>
               </button>
+
+              {onIsVendorModeChange && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onIsRequestModeChange(false);
+                    onIsVendorModeChange(true);
+                    handleNext();
+                  }}
+                  className={`p-3 rounded-lg border text-left transition-all ${
+                    isVendorMode && !isRequestMode
+                      ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                      : 'hover:bg-muted/50 border-muted'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-xs text-emerald-950 dark:text-emerald-200">Vendor Mode</span>
+                    {isVendorMode && !isRequestMode && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Clean vendor copy: keeps pricing &amp; total cost while removing Quantity Stocked In and Balance Due.
+                  </p>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => {
                   onIsRequestModeChange(true);
+                  onIsVendorModeChange?.(false);
                   handleNext();
                 }}
                 className={`p-3 rounded-lg border text-left transition-all ${
@@ -1263,7 +1293,7 @@ export function RequestPreviewCompanion({
                 </div>
                 <div className="p-2 rounded bg-muted/30">
                   <span className="font-bold text-foreground block">Mode:</span>
-                  <span>{isRequestMode ? 'Request Mode' : 'Standard'}</span>
+                  <span>{isRequestMode ? 'Request Mode' : isVendorMode ? 'Vendor Mode' : 'Standard'}</span>
                 </div>
                 <div className="p-2 rounded bg-muted/30">
                   <span className="font-bold text-foreground block">Header:</span>
