@@ -99,8 +99,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const requester = users.find(u => u.id === data.requestedById);
     const creator = data.createdBy ? users.find(u => u.id === data.createdBy) : null;
     
+    const stripVerbalRequestTag = (val?: string | null) =>
+      (val || '').replace(/\s*\(Verbal Request\)/gi, '').trim();
+
     const approvalNames = (data.approvals || [])
-        .map(approval => approval.userName)
+        .map(approval => stripVerbalRequestTag(approval.userName))
         .filter(Boolean);
 
     const currentAssigneeNames = (data.assignedToIds || [])
@@ -119,11 +122,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const verbalApproval = (data.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
     const approverUser = data.approvedById ? users.find(u => u.id === data.approvedById) : null;
     const approvedByName = verbalApproval
-      ? verbalApproval.userName
+      ? stripVerbalRequestTag(verbalApproval.userName)
       : approverUser
       ? approverUser.name
       : (data.approvals && data.approvals.length > 0)
-      ? data.approvals[data.approvals.length - 1]?.userName || 'N/A'
+      ? stripVerbalRequestTag(data.approvals[data.approvals.length - 1]?.userName) || 'N/A'
       : 'N/A';
 
     const receivedByName = data.receivedByName || (data.receivedById ? users.find(u => u.id === data.receivedById)?.name : null);
@@ -148,13 +151,13 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
     // 2. Authorizer Signatory Resolution
     const defaultAuthorizerName = approvedByName !== 'N/A' ? approvedByName : '';
-    const effectiveAuthorizerSignatory = authorizerSignatory !== undefined ? authorizerSignatory : defaultAuthorizerName;
+    const effectiveAuthorizerSignatory = stripVerbalRequestTag(authorizerSignatory !== undefined ? authorizerSignatory : defaultAuthorizerName);
     const effectiveAuthorizerSignatoryTitle = authorizerSignatoryTitle !== undefined
       ? authorizerSignatoryTitle
       : (approverUser?.portfolio || approverUser?.department || (effectiveAuthorizerSignatory ? 'Authorizer / Approver' : ''));
-    const effectiveAuthorizerSignerName = authorizerSignerName !== undefined
+    const effectiveAuthorizerSignerName = stripVerbalRequestTag(authorizerSignerName !== undefined
       ? authorizerSignerName
-      : effectiveAuthorizerSignatory;
+      : effectiveAuthorizerSignatory);
     const effectiveAuthorizerSignatureUrl = authorizerSignatureUrl !== undefined
       ? authorizerSignatureUrl
       : (users.find(u => u.name === effectiveAuthorizerSignerName || u.id === effectiveAuthorizerSignerName)?.signatureUrl || '');
@@ -338,12 +341,18 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </div>
             </div>
              <div>
-                <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Request & Job Association:</h3>
+                <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">
+                    {isVendorMode ? "Request:" : "Request & Job Association:"}
+                </h3>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                     <span className="font-medium text-gray-600">Request Type:</span>
                     <span className="font-semibold text-gray-800">{reqAssocLabel}</span>
-                    <span className="font-medium text-gray-600">Job Order:</span>
-                    <span className="text-gray-900">{jobOrder ? `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName}` : 'None (No Job Linked)'}</span>
+                    {!isVendorMode && (
+                        <>
+                            <span className="font-medium text-gray-600">Job Order:</span>
+                            <span className="text-gray-900">{jobOrder ? `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName}` : 'None (No Job Linked)'}</span>
+                        </>
+                    )}
                 </div>
             </div>
         </section>
