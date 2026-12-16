@@ -26,7 +26,14 @@ import {
   getJobOrderPOs,
   getClientDeliveryWaybills,
   ClientPurchaseOrderEntry,
+  User,
 } from "@/lib/types";
+import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
+import {
+  canPerformSignatoryWorkflowAction,
+  performRequestApprovalAction,
+  performRequestReceiptAction,
+} from "@/lib/request-signatory-actions";
 import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -335,6 +342,8 @@ export function AccountantWorkflowDesk() {
   const [isVoucherVendorMode, setIsVoucherVendorMode] = useState<boolean>(false);
   const [isVoucherCompanionOpen, setIsVoucherCompanionOpen] = useState<boolean>(false);
   const [voucherHeaderStyle, setVoucherHeaderStyle] = useState<'standard' | 'banner'>('standard');
+  const [voucherInitiatorName, setVoucherInitiatorName] = useState<string>('');
+  const [voucherInitiatorEmail, setVoucherInitiatorEmail] = useState<string>('');
   const [voucherRequesterSignatory, setVoucherRequesterSignatory] = useState<string>('');
   const [voucherRequesterSignatoryTitle, setVoucherRequesterSignatoryTitle] = useState<string>('');
   const [voucherRequesterSignerName, setVoucherRequesterSignerName] = useState<string>('');
@@ -3238,6 +3247,8 @@ export function AccountantWorkflowDesk() {
     setIsVoucherRequestMode(false);
     setIsVoucherVendorMode(false);
     setIsVoucherCompanionOpen(false);
+    setVoucherInitiatorName(loggedInUser?.name || '');
+    setVoucherInitiatorEmail(loggedInUser?.email || '');
     setVoucherHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
 
     // Requester
@@ -3274,6 +3285,62 @@ export function AccountantWorkflowDesk() {
     setVoucherReceivedBySignatureUrl(matchedRecUser?.signatureUrl || '');
 
     setIsPrintVoucherModalOpen(true);
+  };
+
+  const handleVoucherAuthorizerUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setVoucherAuthorizerSignatory(name);
+    setVoucherAuthorizerSignatoryTitle(title);
+    if (!name || !selectedExpense) return;
+    try {
+      const result = await performRequestApprovalAction({
+        request: selectedExpense,
+        approverUser: matchedUser || users.find((u) => u.name === name) || null,
+        approverName: name,
+        actorUser: loggedInUser,
+      });
+      if (result.performed) {
+        setSelectedExpense(result.updatedRequest);
+        toast({
+          title: "Approval Action Recorded",
+          description: `Request #${selectedExpense.purchaseOrderNumber || selectedExpense.id.substring(0, 7)} approved by ${name}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Approval Action Failed",
+        description: err.message || "Could not record approval action.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleVoucherReceivedByUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setVoucherReceivedBySignatory(name);
+    setVoucherReceivedBySignatoryTitle(title);
+    if (!name || !selectedExpense) return;
+    try {
+      const result = await performRequestReceiptAction({
+        request: selectedExpense,
+        receiverUser: matchedUser || users.find((u) => u.name === name) || null,
+        receiverName: name,
+        actorUser: loggedInUser,
+        inventoryCatalog: inventory,
+        inventoryCategories,
+      });
+      if (result.performed) {
+        setSelectedExpense(result.updatedRequest);
+        toast({
+          title: result.modeLabel || "Receipt Action Recorded",
+          description: `Confirmed received by ${name}${result.didIssueStock ? " (Stock released from store)" : ""}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Receipt Action Failed",
+        description: err.message || "Could not record receipt / issuance.",
+        variant: "destructive",
+      });
+    }
   };
 
   // Print Window Helper with all styles preserved
@@ -9784,6 +9851,12 @@ export function AccountantWorkflowDesk() {
                 }}
                 users={users}
                 loggedInUser={loggedInUser}
+                initiatorName={voucherInitiatorName}
+                initiatorEmail={voucherInitiatorEmail}
+                onInitiatorChange={(name, email) => {
+                  setVoucherInitiatorName(name);
+                  setVoucherInitiatorEmail(email);
+                }}
                 requesterSignatory={voucherRequesterSignatory}
                 requesterSignatoryTitle={voucherRequesterSignatoryTitle}
                 onRequesterSignatoryChange={(name, title) => {
@@ -9798,10 +9871,7 @@ export function AccountantWorkflowDesk() {
                 }}
                 authorizerSignatory={voucherAuthorizerSignatory}
                 authorizerSignatoryTitle={voucherAuthorizerSignatoryTitle}
-                onAuthorizerSignatoryChange={(name, title) => {
-                  setVoucherAuthorizerSignatory(name);
-                  setVoucherAuthorizerSignatoryTitle(title);
-                }}
+                onAuthorizerSignatoryChange={handleVoucherAuthorizerUpdate}
                 authorizerSignerName={voucherAuthorizerSignerName}
                 authorizerSignatureUrl={voucherAuthorizerSignatureUrl}
                 onAuthorizerSignerChange={(name, sigUrl) => {
@@ -9810,10 +9880,7 @@ export function AccountantWorkflowDesk() {
                 }}
                 receivedBySignatory={voucherReceivedBySignatory}
                 receivedBySignatoryTitle={voucherReceivedBySignatoryTitle}
-                onReceivedBySignatoryChange={(name, title) => {
-                  setVoucherReceivedBySignatory(name);
-                  setVoucherReceivedBySignatoryTitle(title);
-                }}
+                onReceivedBySignatoryChange={handleVoucherReceivedByUpdate}
                 receivedBySignerName={voucherReceivedBySignerName}
                 receivedBySignatureUrl={voucherReceivedBySignatureUrl}
                 onReceivedBySignerChange={(name, sigUrl) => {
@@ -9959,349 +10026,42 @@ export function AccountantWorkflowDesk() {
               </div>
             </div>
 
-            {/* Document Signatories Card */}
-            <div className="p-3 bg-slate-50/70 dark:bg-slate-900/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <FileSignature className="h-4 w-4 text-blue-600" />
-                  <span className="font-semibold text-xs text-foreground">Document Signatories:</span>
-                </div>
-                <span className="text-[11px] text-muted-foreground">Select signers or use &ldquo;Sign For&rdquo;</span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* 1. Requested By */}
-                <div className="p-2.5 rounded border bg-background space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">1. Requested By:</Label>
-                    {voucherRequesterSignatory && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVoucherRequesterSignatory('');
-                          setVoucherRequesterSignerName('');
-                          setVoucherRequesterSignatureUrl('');
-                        }}
-                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                    <Select
-                      value={voucherRequesterSignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherRequesterSignatory('');
-                          setVoucherRequesterSignatoryTitle('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          const name = u ? u.name : val;
-                          setVoucherRequesterSignatory(name);
-                          setVoucherRequesterSignatoryTitle(u?.portfolio || u?.department || 'Requester');
-                          if (!voucherRequesterSignerName) {
-                            setVoucherRequesterSignerName(name);
-                            setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
-                          }
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Requester..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                      {voucherRequesterSignerName && voucherRequesterSignatory && voucherRequesterSignerName !== voucherRequesterSignatory && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVoucherRequesterSignerName(voucherRequesterSignatory);
-                            const u = users.find(x => x.name === voucherRequesterSignatory);
-                            setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
-                          }}
-                          className="text-[10px] text-indigo-600 hover:underline"
-                        >
-                          Same as Req
-                        </button>
-                      )}
-                    </div>
-                    <Select
-                      value={voucherRequesterSignerName || voucherRequesterSignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherRequesterSignerName('');
-                          setVoucherRequesterSignatureUrl('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          setVoucherRequesterSignerName(u ? u.name : val);
-                          setVoucherRequesterSignatureUrl(u?.signatureUrl || '');
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Signer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {voucherRequesterSignerName && (
-                    <div className="pt-0.5">
-                      {voucherRequesterSignatory && voucherRequesterSignerName.trim().toLowerCase() !== voucherRequesterSignatory.trim().toLowerCase() ? (
-                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                          Signing <span className="underline">For:</span> {voucherRequesterSignatory}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                          Signing for themself
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* 2. Approved By */}
-                <div className="p-2.5 rounded border bg-background space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">2. Approved By:</Label>
-                    {voucherAuthorizerSignatory && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVoucherAuthorizerSignatory('');
-                          setVoucherAuthorizerSignerName('');
-                          setVoucherAuthorizerSignatureUrl('');
-                        }}
-                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                    <Select
-                      value={voucherAuthorizerSignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherAuthorizerSignatory('');
-                          setVoucherAuthorizerSignatoryTitle('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          const name = u ? u.name : val;
-                          setVoucherAuthorizerSignatory(name);
-                          setVoucherAuthorizerSignatoryTitle(u?.portfolio || u?.department || 'Authorizer / Approver');
-                          if (!voucherAuthorizerSignerName) {
-                            setVoucherAuthorizerSignerName(name);
-                            setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
-                          }
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Authorizer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                      {voucherAuthorizerSignerName && voucherAuthorizerSignatory && voucherAuthorizerSignerName !== voucherAuthorizerSignatory && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVoucherAuthorizerSignerName(voucherAuthorizerSignatory);
-                            const u = users.find(x => x.name === voucherAuthorizerSignatory);
-                            setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
-                          }}
-                          className="text-[10px] text-indigo-600 hover:underline"
-                        >
-                          Same as Auth
-                        </button>
-                      )}
-                    </div>
-                    <Select
-                      value={voucherAuthorizerSignerName || voucherAuthorizerSignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherAuthorizerSignerName('');
-                          setVoucherAuthorizerSignatureUrl('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          setVoucherAuthorizerSignerName(u ? u.name : val);
-                          setVoucherAuthorizerSignatureUrl(u?.signatureUrl || '');
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Signer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {voucherAuthorizerSignerName && (
-                    <div className="pt-0.5">
-                      {voucherAuthorizerSignatory && voucherAuthorizerSignerName.trim().toLowerCase() !== voucherAuthorizerSignatory.trim().toLowerCase() ? (
-                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                          Signing <span className="underline">For:</span> {voucherAuthorizerSignatory}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                          Signing for themself
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Received By */}
-                <div className={`p-2.5 rounded border bg-background space-y-2 ${isVoucherRequestMode ? 'opacity-50 pointer-events-none' : ''}`}>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      3. Received By: {isVoucherRequestMode && <span className="text-[10px] font-normal text-muted-foreground">(Hidden in Request Mode)</span>}
-                    </Label>
-                    {!isVoucherRequestMode && voucherReceivedBySignatory && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVoucherReceivedBySignatory('');
-                          setVoucherReceivedBySignerName('');
-                          setVoucherReceivedBySignatureUrl('');
-                        }}
-                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                    <Select
-                      disabled={isVoucherRequestMode}
-                      value={voucherReceivedBySignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherReceivedBySignatory('');
-                          setVoucherReceivedBySignatoryTitle('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          const name = u ? u.name : val;
-                          setVoucherReceivedBySignatory(name);
-                          setVoucherReceivedBySignatoryTitle(u?.portfolio || u?.department || 'Received By');
-                          if (!voucherReceivedBySignerName) {
-                            setVoucherReceivedBySignerName(name);
-                            setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
-                          }
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Receiver..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                      {voucherReceivedBySignerName && voucherReceivedBySignatory && voucherReceivedBySignerName !== voucherReceivedBySignatory && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVoucherReceivedBySignerName(voucherReceivedBySignatory);
-                            const u = users.find(x => x.name === voucherReceivedBySignatory);
-                            setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
-                          }}
-                          className="text-[10px] text-indigo-600 hover:underline"
-                        >
-                          Same as Rec
-                        </button>
-                      )}
-                    </div>
-                    <Select
-                      disabled={isVoucherRequestMode}
-                      value={voucherReceivedBySignerName || voucherReceivedBySignatory || 'NONE'}
-                      onValueChange={(val) => {
-                        if (val === 'NONE') {
-                          setVoucherReceivedBySignerName('');
-                          setVoucherReceivedBySignatureUrl('');
-                        } else {
-                          const u = users.find(x => x.name === val || x.id === val);
-                          setVoucherReceivedBySignerName(u ? u.name : val);
-                          setVoucherReceivedBySignatureUrl(u?.signatureUrl || '');
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs bg-background">
-                        <SelectValue placeholder="Select Signer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                        {users.map(u => (
-                          <SelectItem key={u.id} value={u.name} className="text-xs">
-                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {!isVoucherRequestMode && voucherReceivedBySignerName && (
-                    <div className="pt-0.5">
-                      {voucherReceivedBySignatory && voucherReceivedBySignerName.trim().toLowerCase() !== voucherReceivedBySignatory.trim().toLowerCase() ? (
-                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                          Signing <span className="underline">For:</span> {voucherReceivedBySignatory}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                          Signing for themself
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <RequestDocumentSignatoriesCard
+              users={users}
+              loggedInUser={loggedInUser}
+              isRequestMode={isVoucherRequestMode}
+              initiatorName={voucherInitiatorName}
+              initiatorEmail={voucherInitiatorEmail}
+              onInitiatorChange={(name, email) => {
+                setVoucherInitiatorName(name);
+                setVoucherInitiatorEmail(email);
+              }}
+              requesterSignatory={voucherRequesterSignatory}
+              requesterSignerName={voucherRequesterSignerName}
+              onRequesterSignatoryChange={(name, title) => {
+                setVoucherRequesterSignatory(name);
+                setVoucherRequesterSignatoryTitle(title);
+              }}
+              onRequesterSignerChange={(name, sigUrl) => {
+                setVoucherRequesterSignerName(name);
+                setVoucherRequesterSignatureUrl(sigUrl);
+              }}
+              authorizerSignatory={voucherAuthorizerSignatory}
+              authorizerSignerName={voucherAuthorizerSignerName}
+              onAuthorizerSignatoryChange={handleVoucherAuthorizerUpdate}
+              onAuthorizerSignerChange={(name, sigUrl) => {
+                setVoucherAuthorizerSignerName(name);
+                setVoucherAuthorizerSignatureUrl(sigUrl);
+              }}
+              receivedBySignatory={voucherReceivedBySignatory}
+              receivedBySignerName={voucherReceivedBySignerName}
+              onReceivedBySignatoryChange={handleVoucherReceivedByUpdate}
+              onReceivedBySignerChange={(name, sigUrl) => {
+                setVoucherReceivedBySignerName(name);
+                setVoucherReceivedBySignatureUrl(sigUrl);
+              }}
+              canTriggerWorkflowActions={canPerformSignatoryWorkflowAction(loggedInUser)}
+            />
           </div>
 
           <div className="flex-1 min-h-0">
@@ -10318,6 +10078,8 @@ export function AccountantWorkflowDesk() {
                     splitPercentage={voucherSplitPercentage}
                     isRequestMode={isVoucherRequestMode}
                     isVendorMode={isVoucherVendorMode}
+                    initiatorName={voucherInitiatorName}
+                    initiatorEmail={voucherInitiatorEmail}
                     requesterSignatory={voucherRequesterSignatory}
                     requesterSignatoryTitle={voucherRequesterSignatoryTitle}
                     requesterSignerName={voucherRequesterSignerName}

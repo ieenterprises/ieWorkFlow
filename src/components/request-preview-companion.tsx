@@ -61,7 +61,12 @@ export interface RequestPreviewCompanionProps {
   users: User[];
   loggedInUser: User | null;
 
-  // Signatories: 1. Requester
+  // Signatories: 1. Initiator (Header)
+  initiatorName?: string;
+  initiatorEmail?: string;
+  onInitiatorChange?: (name: string, email: string) => void;
+
+  // Signatories: 2. Requester
   requesterSignatory: string;
   requesterSignatoryTitle: string;
   onRequesterSignatoryChange: (name: string, title: string) => void;
@@ -69,18 +74,18 @@ export interface RequestPreviewCompanionProps {
   requesterSignatureUrl: string;
   onRequesterSignerChange: (name: string, signatureUrl: string) => void;
 
-  // Signatories: 2. Authorizer / Approver
+  // Signatories: 3. Authorizer / Approver
   authorizerSignatory: string;
   authorizerSignatoryTitle: string;
-  onAuthorizerSignatoryChange: (name: string, title: string) => void;
+  onAuthorizerSignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
   authorizerSignerName: string;
   authorizerSignatureUrl: string;
   onAuthorizerSignerChange: (name: string, signatureUrl: string) => void;
 
-  // Signatories: 3. Received By
+  // Signatories: 4. Received By
   receivedBySignatory: string;
   receivedBySignatoryTitle: string;
-  onReceivedBySignatoryChange: (name: string, title: string) => void;
+  onReceivedBySignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
   receivedBySignerName: string;
   receivedBySignatureUrl: string;
   onReceivedBySignerChange: (name: string, signatureUrl: string) => void;
@@ -138,6 +143,9 @@ export function RequestPreviewCompanion({
   onIsVendorModeChange,
   users,
   loggedInUser,
+  initiatorName,
+  initiatorEmail,
+  onInitiatorChange,
   requesterSignatory,
   requesterSignatoryTitle,
   onRequesterSignatoryChange,
@@ -668,16 +676,66 @@ export function RequestPreviewCompanion({
                 <span>Document Signatories & &ldquo;Sign For&rdquo; Controls</span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Assign signatories for Requested By, Approved By, and Received By. You can sign directly or sign on behalf of another user (<span className="font-serif italic font-semibold">For:</span>).
+                Assign the Initiator, Requested By, Approved By, and Received By signatories. You can sign directly or sign on behalf of another user (<span className="font-serif italic font-semibold">For:</span>).
               </p>
             </div>
 
             <div className="p-3 rounded-lg bg-background border space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* 1. REQUESTED BY */}
+              <div className={`grid grid-cols-1 md:grid-cols-2 ${onInitiatorChange ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
+                {onInitiatorChange && (
+                  <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">1. Initiator</span>
+                      {loggedInUser?.name && initiatorName && initiatorName !== loggedInUser.name && (
+                        <button
+                          type="button"
+                          onClick={() => onInitiatorChange(loggedInUser.name, loggedInUser.email || '')}
+                          className="text-[10px] text-indigo-600 hover:underline"
+                        >
+                          Reset to Me
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Initiator (Header):</Label>
+                      <Select
+                        value={(initiatorName || loggedInUser?.name || '') || 'NONE'}
+                        onValueChange={(val) => {
+                          if (val === 'NONE') {
+                            onInitiatorChange('', '');
+                          } else {
+                            const matched = users.find(u => u.name === val || u.id === val);
+                            onInitiatorChange(matched ? matched.name : val, matched?.email || '');
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-7 text-xs bg-background">
+                          <SelectValue placeholder="Select Initiator" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
+                          {users.map(u => (
+                            <SelectItem key={u.id} value={u.name} className="text-xs">
+                              {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {(initiatorEmail || loggedInUser?.email) && (
+                      <p className="text-[10.5px] text-muted-foreground truncate pt-1">
+                        {initiatorEmail || loggedInUser?.email}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 2. REQUESTED BY */}
                 <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">1. Requested By</span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {onInitiatorChange ? '2. Requested By' : '1. Requested By'}
+                    </span>
                     {requesterSignatory && (
                       <button
                         type="button"
@@ -794,15 +852,17 @@ export function RequestPreviewCompanion({
                   </div>
                 </div>
 
-                {/* 2. APPROVED BY */}
+                {/* 3. APPROVED BY */}
                 <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">2. Approved By</span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {onInitiatorChange ? '3. Approved By' : '2. Approved By'}
+                    </span>
                     {authorizerSignatory && (
                       <button
                         type="button"
                         onClick={() => {
-                          onAuthorizerSignatoryChange('', '');
+                          onAuthorizerSignatoryChange('', '', null);
                           onAuthorizerSignerChange('', '');
                         }}
                         className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
@@ -819,12 +879,12 @@ export function RequestPreviewCompanion({
                       value={authorizerSignatory || 'NONE'}
                       onValueChange={(val) => {
                         if (val === 'NONE') {
-                          onAuthorizerSignatoryChange('', '');
+                          onAuthorizerSignatoryChange('', '', null);
                         } else {
                           const matched = users.find(u => u.name === val || u.id === val);
                           const name = matched ? matched.name : val;
                           const title = matched?.portfolio || matched?.department || 'Authorizer / Approver';
-                          onAuthorizerSignatoryChange(name, title);
+                          onAuthorizerSignatoryChange(name, title, matched || null);
                           if (!authorizerSignerName) {
                             onAuthorizerSignerChange(name, matched?.signatureUrl || '');
                           }
@@ -914,15 +974,17 @@ export function RequestPreviewCompanion({
                   </div>
                 </div>
 
-                {/* 3. RECEIVED BY */}
+                {/* 4. RECEIVED BY */}
                 <div className={`p-2.5 rounded-lg border space-y-2 ${isRequestMode ? 'bg-muted/40 opacity-70' : 'bg-muted/20'}`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">3. Received By</span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {onInitiatorChange ? '4. Received By' : '3. Received By'}
+                    </span>
                     {!isRequestMode && receivedBySignatory && (
                       <button
                         type="button"
                         onClick={() => {
-                          onReceivedBySignatoryChange('', '');
+                          onReceivedBySignatoryChange('', '', null);
                           onReceivedBySignerChange('', '');
                         }}
                         className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
@@ -945,12 +1007,12 @@ export function RequestPreviewCompanion({
                           value={receivedBySignatory || 'NONE'}
                           onValueChange={(val) => {
                             if (val === 'NONE') {
-                              onReceivedBySignatoryChange('', '');
+                              onReceivedBySignatoryChange('', '', null);
                             } else {
                               const matched = users.find(u => u.name === val || u.id === val);
                               const name = matched ? matched.name : val;
                               const title = matched?.portfolio || matched?.department || 'Receiver';
-                              onReceivedBySignatoryChange(name, title);
+                              onReceivedBySignatoryChange(name, title, matched || null);
                               if (!receivedBySignerName) {
                                 onReceivedBySignerChange(name, matched?.signatureUrl || '');
                               }

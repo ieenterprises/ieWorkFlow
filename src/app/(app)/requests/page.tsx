@@ -27,9 +27,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord, RequestMergeOptions, getRequestSupportingDocuments } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord, RequestMergeOptions, getRequestSupportingDocuments, User } from "@/lib/types";
 import { mergePdfWithAttachments, printPdfBlob, inferDocumentMimeType } from "@/lib/pdf-merge-utils";
 import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/multi-document-preview-modal";
+import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
+import {
+  canPerformSignatoryWorkflowAction,
+  performRequestApprovalAction,
+  performRequestReceiptAction,
+} from "@/lib/request-signatory-actions";
 import {
   RequestMergeDocumentsControls,
   RequestMergedPreviewSheets,
@@ -173,6 +179,8 @@ export default function RequestsPage() {
   const [isRequestMode, setIsRequestMode] = useState<boolean>(false);
   const [isVendorMode, setIsVendorMode] = useState<boolean>(false);
   const [isCompanionOpen, setIsCompanionOpen] = useState(false);
+  const [initiatorName, setInitiatorName] = useState<string>('');
+  const [initiatorEmail, setInitiatorEmail] = useState<string>('');
   const [requesterSignatory, setRequesterSignatory] = useState<string>('');
   const [requesterSignatoryTitle, setRequesterSignatoryTitle] = useState<string>('');
   const [requesterSignerName, setRequesterSignerName] = useState<string>('');
@@ -1273,6 +1281,8 @@ export default function RequestsPage() {
     setIsRequestMode(false);
     setIsVendorMode(false);
     setIsCompanionOpen(false);
+    setInitiatorName(loggedInUser?.name || '');
+    setInitiatorEmail(loggedInUser?.email || '');
     setRequestMergeOptions({ paymentMade: false, supplierReceipt: false });
     setActivePoNumber(requisition.purchaseOrderNumber || '');
     setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
@@ -1313,6 +1323,68 @@ export default function RequestsPage() {
     setReceivedBySignatureUrl(matchedRecUser?.signatureUrl || '');
 
     setIsPrintDialogOpen(true);
+  };
+
+  const handleAuthorizerSignatoryUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setAuthorizerSignatory(name);
+    setAuthorizerSignatoryTitle(title);
+    if (!name || !requisitionToPrint || activeHistoryRecord) return;
+    const liveTarget = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    try {
+      const result = await performRequestApprovalAction({
+        request: liveTarget,
+        approverUser: matchedUser || users.find(u => u.name === name) || null,
+        approverName: name,
+        actorUser: loggedInUser,
+        role: currentUserRole,
+      });
+      if (result.performed) {
+        setRequests(prev => prev.map(r => (r.id === result.updatedRequest.id ? result.updatedRequest : r)));
+        setRequisitionToPrint(prev => (prev && prev.id === result.updatedRequest.id ? result.updatedRequest : prev));
+        toast({
+          title: "Approval Action Recorded",
+          description: `Request #${liveTarget.purchaseOrderNumber || liveTarget.id.substring(0, 7)} approved by ${name}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Approval Action Failed",
+        description: err.message || "Could not record approval action.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleReceivedBySignatoryUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setReceivedBySignatory(name);
+    setReceivedBySignatoryTitle(title);
+    if (!name || !requisitionToPrint || activeHistoryRecord) return;
+    const liveTarget = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    try {
+      const result = await performRequestReceiptAction({
+        request: liveTarget,
+        receiverUser: matchedUser || users.find(u => u.name === name) || null,
+        receiverName: name,
+        actorUser: loggedInUser,
+        role: currentUserRole,
+        inventoryCatalog: inventory,
+        inventoryCategories,
+      });
+      if (result.performed) {
+        setRequests(prev => prev.map(r => (r.id === result.updatedRequest.id ? result.updatedRequest : r)));
+        setRequisitionToPrint(prev => (prev && prev.id === result.updatedRequest.id ? result.updatedRequest : prev));
+        toast({
+          title: result.modeLabel || "Receipt Action Recorded",
+          description: `Confirmed received by ${name}${result.didIssueStock ? " (Stock released from store)" : ""}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Receipt Action Failed",
+        description: err.message || "Could not record receipt / issuance.",
+        variant: "destructive",
+      });
+    }
   };
 
   const saveGeneratedRequestToHistory = async (
@@ -1364,6 +1436,8 @@ export default function RequestsPage() {
       requestSnapshot: reqSnapshot,
       hidePrices: isRequestMode,
       isVendorMode: isVendorMode,
+      initiatorName: initiatorName || loggedInUser?.name || null,
+      initiatorEmail: initiatorEmail || loggedInUser?.email || null,
       mergedAttachments: hasMerge
         ? {
             paymentMade: Boolean(requestMergeOptions.paymentMade),
@@ -1478,6 +1552,8 @@ export default function RequestsPage() {
     setIsRequestMode(Boolean(record.hidePrices));
     setIsVendorMode(Boolean(record.isVendorMode));
     setIsCompanionOpen(false);
+    setInitiatorName(record.initiatorName || record.generatedByName || loggedInUser?.name || '');
+    setInitiatorEmail(record.initiatorEmail || users.find(u => u.name === (record.initiatorName || record.generatedByName))?.email || loggedInUser?.email || '');
     setRequestMergeOptions({
       paymentMade: Boolean(record.mergedAttachments?.paymentMade),
       supplierReceipt: Boolean(record.mergedAttachments?.supplierReceipt),
@@ -4016,6 +4092,12 @@ export default function RequestsPage() {
                         }}
                         users={users}
                         loggedInUser={loggedInUser}
+                        initiatorName={initiatorName}
+                        initiatorEmail={initiatorEmail}
+                        onInitiatorChange={(name, email) => {
+                            setInitiatorName(name);
+                            setInitiatorEmail(email);
+                        }}
                         requesterSignatory={requesterSignatory}
                         requesterSignatoryTitle={requesterSignatoryTitle}
                         onRequesterSignatoryChange={(name, title) => {
@@ -4030,10 +4112,7 @@ export default function RequestsPage() {
                         }}
                         authorizerSignatory={authorizerSignatory}
                         authorizerSignatoryTitle={authorizerSignatoryTitle}
-                        onAuthorizerSignatoryChange={(name, title) => {
-                            setAuthorizerSignatory(name);
-                            setAuthorizerSignatoryTitle(title);
-                        }}
+                        onAuthorizerSignatoryChange={handleAuthorizerSignatoryUpdate}
                         authorizerSignerName={authorizerSignerName}
                         authorizerSignatureUrl={authorizerSignatureUrl}
                         onAuthorizerSignerChange={(name, sigUrl) => {
@@ -4042,10 +4121,7 @@ export default function RequestsPage() {
                         }}
                         receivedBySignatory={receivedBySignatory}
                         receivedBySignatoryTitle={receivedBySignatoryTitle}
-                        onReceivedBySignatoryChange={(name, title) => {
-                            setReceivedBySignatory(name);
-                            setReceivedBySignatoryTitle(title);
-                        }}
+                        onReceivedBySignatoryChange={handleReceivedBySignatoryUpdate}
                         receivedBySignerName={receivedBySignerName}
                         receivedBySignatureUrl={receivedBySignatureUrl}
                         onReceivedBySignerChange={(name, sigUrl) => {
@@ -4261,349 +4337,42 @@ export default function RequestsPage() {
                     </div>
                 </div>
 
-                {/* Document Signatories Card */}
-                <div className="p-3 bg-slate-50/70 dark:bg-slate-900/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <FileSignature className="h-4 w-4 text-blue-600" />
-                            <span className="font-semibold text-xs text-foreground">Document Signatories:</span>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">Select signers or use &ldquo;Sign For&rdquo;</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        {/* 1. Requested By */}
-                        <div className="p-2.5 rounded border bg-background space-y-2">
-                            <div className="flex items-center justify-between">
-                                <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">1. Requested By:</Label>
-                                {requesterSignatory && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setRequesterSignatory('');
-                                            setRequesterSignerName('');
-                                            setRequesterSignatureUrl('');
-                                        }}
-                                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                                    >
-                                        Clear
-                                    </button>
-                                )}
-                            </div>
-                            <div className="space-y-1">
-                                <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                                <Select
-                                    value={requesterSignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setRequesterSignatory('');
-                                            setRequesterSignatoryTitle('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            const name = u ? u.name : val;
-                                            setRequesterSignatory(name);
-                                            setRequesterSignatoryTitle(u?.portfolio || u?.department || 'Requester');
-                                            if (!requesterSignerName) {
-                                                setRequesterSignerName(name);
-                                                setRequesterSignatureUrl(u?.signatureUrl || '');
-                                            }
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Requester..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between">
-                                    <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                                    {requesterSignerName && requesterSignatory && requesterSignerName !== requesterSignatory && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setRequesterSignerName(requesterSignatory);
-                                                const u = users.find(x => x.name === requesterSignatory);
-                                                setRequesterSignatureUrl(u?.signatureUrl || '');
-                                            }}
-                                            className="text-[10px] text-indigo-600 hover:underline"
-                                        >
-                                            Same as Req
-                                        </button>
-                                    )}
-                                </div>
-                                <Select
-                                    value={requesterSignerName || requesterSignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setRequesterSignerName('');
-                                            setRequesterSignatureUrl('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            setRequesterSignerName(u ? u.name : val);
-                                            setRequesterSignatureUrl(u?.signatureUrl || '');
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Signer..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            {requesterSignerName && (
-                                <div className="pt-0.5">
-                                    {requesterSignatory && requesterSignerName.trim().toLowerCase() !== requesterSignatory.trim().toLowerCase() ? (
-                                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                                            Signing <span className="underline">For:</span> {requesterSignatory}
-                                        </span>
-                                    ) : (
-                                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                                            Signing for themself
-                                        </span>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* 2. Approved By */}
-                        <div className="p-2.5 rounded border bg-background space-y-2">
-                            <div className="flex items-center justify-between">
-                                <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">2. Approved By:</Label>
-                                {authorizerSignatory && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setAuthorizerSignatory('');
-                                            setAuthorizerSignerName('');
-                                            setAuthorizerSignatureUrl('');
-                                        }}
-                                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                                    >
-                                        Clear
-                                    </button>
-                                )}
-                            </div>
-                            <div className="space-y-1">
-                                <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                                <Select
-                                    value={authorizerSignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setAuthorizerSignatory('');
-                                            setAuthorizerSignatoryTitle('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            const name = u ? u.name : val;
-                                            setAuthorizerSignatory(name);
-                                            setAuthorizerSignatoryTitle(u?.portfolio || u?.department || 'Authorizer / Approver');
-                                            if (!authorizerSignerName) {
-                                                setAuthorizerSignerName(name);
-                                                setAuthorizerSignatureUrl(u?.signatureUrl || '');
-                                            }
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Authorizer..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between">
-                                    <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                                    {authorizerSignerName && authorizerSignatory && authorizerSignerName !== authorizerSignatory && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setAuthorizerSignerName(authorizerSignatory);
-                                                const u = users.find(x => x.name === authorizerSignatory);
-                                                setAuthorizerSignatureUrl(u?.signatureUrl || '');
-                                            }}
-                                            className="text-[10px] text-indigo-600 hover:underline"
-                                        >
-                                            Same as Auth
-                                        </button>
-                                    )}
-                                </div>
-                                <Select
-                                    value={authorizerSignerName || authorizerSignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setAuthorizerSignerName('');
-                                            setAuthorizerSignatureUrl('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            setAuthorizerSignerName(u ? u.name : val);
-                                            setAuthorizerSignatureUrl(u?.signatureUrl || '');
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Signer..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            {authorizerSignerName && (
-                                <div className="pt-0.5">
-                                    {authorizerSignatory && authorizerSignerName.trim().toLowerCase() !== authorizerSignatory.trim().toLowerCase() ? (
-                                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                                            Signing <span className="underline">For:</span> {authorizerSignatory}
-                                        </span>
-                                    ) : (
-                                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                                            Signing for themself
-                                        </span>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* 3. Received By */}
-                        <div className={`p-2.5 rounded border bg-background space-y-2 ${isRequestMode ? 'opacity-50 pointer-events-none' : ''}`}>
-                            <div className="flex items-center justify-between">
-                                <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                    3. Received By: {isRequestMode && <span className="text-[10px] font-normal text-muted-foreground">(Hidden in Request Mode)</span>}
-                                </Label>
-                                {!isRequestMode && receivedBySignatory && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setReceivedBySignatory('');
-                                            setReceivedBySignerName('');
-                                            setReceivedBySignatureUrl('');
-                                        }}
-                                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
-                                    >
-                                        Clear
-                                    </button>
-                                )}
-                            </div>
-                            <div className="space-y-1">
-                                <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
-                                <Select
-                                    disabled={isRequestMode}
-                                    value={receivedBySignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setReceivedBySignatory('');
-                                            setReceivedBySignatoryTitle('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            const name = u ? u.name : val;
-                                            setReceivedBySignatory(name);
-                                            setReceivedBySignatoryTitle(u?.portfolio || u?.department || 'Received By');
-                                            if (!receivedBySignerName) {
-                                                setReceivedBySignerName(name);
-                                                setReceivedBySignatureUrl(u?.signatureUrl || '');
-                                            }
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Receiver..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between">
-                                    <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
-                                    {receivedBySignerName && receivedBySignatory && receivedBySignerName !== receivedBySignatory && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setReceivedBySignerName(receivedBySignatory);
-                                                const u = users.find(x => x.name === receivedBySignatory);
-                                                setReceivedBySignatureUrl(u?.signatureUrl || '');
-                                            }}
-                                            className="text-[10px] text-indigo-600 hover:underline"
-                                        >
-                                            Same as Rec
-                                        </button>
-                                    )}
-                                </div>
-                                <Select
-                                    disabled={isRequestMode}
-                                    value={receivedBySignerName || receivedBySignatory || 'NONE'}
-                                    onValueChange={(val) => {
-                                        if (val === 'NONE') {
-                                            setReceivedBySignerName('');
-                                            setReceivedBySignatureUrl('');
-                                        } else {
-                                            const u = users.find(x => x.name === val || x.id === val);
-                                            setReceivedBySignerName(u ? u.name : val);
-                                            setReceivedBySignatureUrl(u?.signatureUrl || '');
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger className="h-7 text-xs bg-background">
-                                        <SelectValue placeholder="Select Signer..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
-                                        {users.map(u => (
-                                            <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            {!isRequestMode && receivedBySignerName && (
-                                <div className="pt-0.5">
-                                    {receivedBySignatory && receivedBySignerName.trim().toLowerCase() !== receivedBySignatory.trim().toLowerCase() ? (
-                                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
-                                            Signing <span className="underline">For:</span> {receivedBySignatory}
-                                        </span>
-                                    ) : (
-                                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
-                                            Signing for themself
-                                        </span>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
+                <RequestDocumentSignatoriesCard
+                    users={users}
+                    loggedInUser={loggedInUser}
+                    isRequestMode={isRequestMode}
+                    initiatorName={initiatorName}
+                    initiatorEmail={initiatorEmail}
+                    onInitiatorChange={(name, email) => {
+                        setInitiatorName(name);
+                        setInitiatorEmail(email);
+                    }}
+                    requesterSignatory={requesterSignatory}
+                    requesterSignerName={requesterSignerName}
+                    onRequesterSignatoryChange={(name, title) => {
+                        setRequesterSignatory(name);
+                        setRequesterSignatoryTitle(title);
+                    }}
+                    onRequesterSignerChange={(name, sigUrl) => {
+                        setRequesterSignerName(name);
+                        setRequesterSignatureUrl(sigUrl);
+                    }}
+                    authorizerSignatory={authorizerSignatory}
+                    authorizerSignerName={authorizerSignerName}
+                    onAuthorizerSignatoryChange={handleAuthorizerSignatoryUpdate}
+                    onAuthorizerSignerChange={(name, sigUrl) => {
+                        setAuthorizerSignerName(name);
+                        setAuthorizerSignatureUrl(sigUrl);
+                    }}
+                    receivedBySignatory={receivedBySignatory}
+                    receivedBySignerName={receivedBySignerName}
+                    onReceivedBySignatoryChange={handleReceivedBySignatoryUpdate}
+                    onReceivedBySignerChange={(name, sigUrl) => {
+                        setReceivedBySignerName(name);
+                        setReceivedBySignatureUrl(sigUrl);
+                    }}
+                    canTriggerWorkflowActions={!activeHistoryRecord && canPerformSignatoryWorkflowAction(loggedInUser, currentUserRole)}
+                />
             </div>
 
             <div className="flex-1 min-h-0">
@@ -4622,6 +4391,8 @@ export default function RequestsPage() {
                                 headerStyle={printHeaderStyle}
                                 isRequestMode={isRequestMode}
                                 isVendorMode={isVendorMode}
+                                initiatorName={initiatorName}
+                                initiatorEmail={initiatorEmail}
                                 requesterSignatory={requesterSignatory}
                                 requesterSignatoryTitle={requesterSignatoryTitle}
                                 requesterSignerName={requesterSignerName}

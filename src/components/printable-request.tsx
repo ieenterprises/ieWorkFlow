@@ -22,6 +22,10 @@ type PrintableRequestProps = {
   isRequestMode?: boolean;
   isVendorMode?: boolean;
 
+  // Header Initiator
+  initiatorName?: string;
+  initiatorEmail?: string;
+
   // Signatories
   requesterSignatory?: string;
   requesterSignatoryTitle?: string;
@@ -50,6 +54,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     headerStyle,
     isRequestMode,
     isVendorMode,
+    initiatorName,
+    initiatorEmail,
     requesterSignatory,
     requesterSignatoryTitle,
     requesterSignerName,
@@ -198,7 +204,15 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
     const documentTitle = isRequestMode 
       ? (type === 'Request' ? "Request for Materials" : "Purchase Request") 
-      : (type === 'Request' ? "Request for Materials" : "Purchase Requisition");
+      : (type === 'Request' ? "Request for Materials" : "Purchase Order");
+
+    const resolvedInitiatorName = initiatorName !== undefined ? initiatorName : (loggedInUser?.name || '');
+    const resolvedInitiatorUser = resolvedInitiatorName
+      ? users.find(u => u.name === resolvedInitiatorName || u.id === resolvedInitiatorName)
+      : null;
+    const resolvedInitiatorEmail = initiatorEmail !== undefined
+      ? initiatorEmail
+      : (resolvedInitiatorUser?.email || (resolvedInitiatorName === loggedInUser?.name ? loggedInUser?.email || '' : '') || '');
     
     const requestSubtotal = useMemo(() => {
       if (data.items && data.items.length > 0) {
@@ -241,8 +255,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </div>
             <div className="flex justify-between items-end pt-1">
               <div className="text-xs space-y-0.5 text-gray-600">
-                {loggedInUser?.name && <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser.name}</p>}
-                {loggedInUser?.email && <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser.email}</p>}
+                {resolvedInitiatorName && <p><span className="font-semibold text-gray-700">Initiator:</span> {resolvedInitiatorName}</p>}
+                {resolvedInitiatorEmail && <p><span className="font-semibold text-gray-700">Email:</span> {resolvedInitiatorEmail}</p>}
               </div>
               <div className="text-right">
                 <h2 className="text-2xl font-bold uppercase text-gray-800 tracking-wide">{documentTitle}</h2>
@@ -276,8 +290,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
                   <div className="text-[11px] space-y-0.5 mt-0.5 text-gray-600">
                       {businessProfile?.address && <p>{businessProfile.address}</p>}
-                      <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
-                      <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+                      {resolvedInitiatorName && <p><span className="font-semibold text-gray-700">Initiator:</span> {resolvedInitiatorName}</p>}
+                      {resolvedInitiatorEmail && <p><span className="font-semibold text-gray-700">Email:</span> {resolvedInitiatorEmail}</p>}
                       {businessProfile?.phone && <p><span className="font-semibold text-gray-700">Phone:</span> {businessProfile.phone}</p>}
                   </div>
               </div>
@@ -309,18 +323,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                     <span className="font-medium text-gray-600">Request For:</span>
                     <span className="text-gray-900 font-medium">{requester?.name || 'N/A'}</span>
-                    
-                    {showCreatedBy && (
-                        <>
-                            <span className="font-medium text-gray-600">Created By:</span>
-                            <span className="text-gray-900">{creator?.name || 'N/A'}</span>
-                        </>
-                    )}
 
                     <span className="font-medium text-gray-600">Assigned To:</span>
                     <span className="whitespace-pre-wrap text-gray-900">{fullAssigneeName || 'Unassigned'}</span>
-                     <span className="font-medium text-gray-600">Status:</span>
-                    <span className="text-gray-900 font-semibold">{data.status}</span>
                     {type === 'Requisition' && !isFromStock && data.vendorName && data.vendorName !== '—' && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>
