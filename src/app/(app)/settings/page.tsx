@@ -197,6 +197,7 @@ export default function SettingsPage() {
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [editingRegistrationNumber, setEditingRegistrationNumber] = useState('');
   const [editingTaxIdentificationNumber, setEditingTaxIdentificationNumber] = useState('');
+  const [editingDefaultPoTerms, setEditingDefaultPoTerms] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [headerBannerFile, setHeaderBannerFile] = useState<File | null>(null);
   const [editingHeaderStyle, setEditingHeaderStyle] = useState<'standard' | 'banner'>('standard');
@@ -226,6 +227,7 @@ export default function SettingsPage() {
       setEditingBusinessPhone(businessProfile.phone || '');
       setEditingRegistrationNumber(businessProfile.registrationNumber || '');
       setEditingTaxIdentificationNumber(businessProfile.taxIdentificationNumber || '');
+      setEditingDefaultPoTerms(businessProfile.defaultPoTerms || '');
       setEditingBankAccounts(businessProfile.bankAccounts || []);
       setEditingThemeColors(businessProfile.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e']);
       setEditingHeaderStyle(businessProfile.headerStyle || (businessProfile.headerBannerUrl ? 'banner' : 'standard'));
@@ -348,6 +350,7 @@ export default function SettingsPage() {
         phone: editingBusinessPhone,
         registrationNumber: editingRegistrationNumber.trim() || null,
         taxIdentificationNumber: editingTaxIdentificationNumber.trim() || null,
+        defaultPoTerms: editingDefaultPoTerms.trim() || null,
         logoUrl: logoUrl,
         headerBannerUrl: headerBannerUrl,
         headerStyle: targetHeaderStyle,
@@ -649,6 +652,19 @@ export default function SettingsPage() {
                                 />
                                 <p className="text-xs text-muted-foreground">Appears immediately after the header on Proforma Invoices and Invoices.</p>
                             </div>
+                        </div>
+                        <div className="space-y-2 pt-2">
+                            <Label htmlFor="default-po-terms">Default Purchase Order Terms &amp; Conditions</Label>
+                            <Textarea
+                                id="default-po-terms"
+                                placeholder={"Enter default PO Terms & Conditions (e.g.\n1. Payment terms: 30 days upon delivery & invoice submission.\n2. Vendor must deliver goods with signed waybill matching exact PO items.\n3. Defective items will be rejected at vendor's cost.)"}
+                                rows={4}
+                                value={editingDefaultPoTerms}
+                                onChange={(e) => setEditingDefaultPoTerms(e.target.value)}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                Auto-fills the Terms &amp; Conditions box on every Purchase Order (can still be customized per PO before printing).
+                            </p>
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="business-logo">Business Logo (Option 1)</Label>

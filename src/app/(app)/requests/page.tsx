@@ -33,9 +33,17 @@ import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/mult
 import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
 import {
   canPerformSignatoryWorkflowAction,
+  performRequestReviewAction,
   performRequestApprovalAction,
   performRequestReceiptAction,
 } from "@/lib/request-signatory-actions";
+import {
+  RequestStandardPoPanel,
+  PoStandardDetailsState,
+  EMPTY_PO_STANDARD_DETAILS,
+  buildInitialPoDetails,
+  buildPoDetailsFromHistory,
+} from "@/components/request-standard-po-panel";
 import {
   RequestMergeDocumentsControls,
   RequestMergedPreviewSheets,
@@ -155,7 +163,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequestsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, exchangeRates, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory, businessProfile } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, exchangeRates, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory, businessProfile, updateBusinessProfile } = useSettings();
   
   const currentUserRole = useMemo(() => {
     return (departments || []).find((d: any) => d.name === loggedInUser?.department);
@@ -185,6 +193,13 @@ export default function RequestsPage() {
   const [requesterSignatoryTitle, setRequesterSignatoryTitle] = useState<string>('');
   const [requesterSignerName, setRequesterSignerName] = useState<string>('');
   const [requesterSignatureUrl, setRequesterSignatureUrl] = useState<string>('');
+  const [reviewerSignatory, setReviewerSignatory] = useState<string>('');
+  const [reviewerSignatoryTitle, setReviewerSignatoryTitle] = useState<string>('');
+  const [reviewerSignerName, setReviewerSignerName] = useState<string>('');
+  const [reviewerSignatureUrl, setReviewerSignatureUrl] = useState<string>('');
+  const [poStandardDetails, setPoStandardDetails] = useState<PoStandardDetailsState>(EMPTY_PO_STANDARD_DETAILS);
+  const [isSavingPoDetails, setIsSavingPoDetails] = useState(false);
+  const [isSavingDefaultPoTerms, setIsSavingDefaultPoTerms] = useState(false);
   const [authorizerSignatory, setAuthorizerSignatory] = useState<string>('');
   const [authorizerSignatoryTitle, setAuthorizerSignatoryTitle] = useState<string>('');
   const [authorizerSignerName, setAuthorizerSignerName] = useState<string>('');
@@ -1297,6 +1312,19 @@ export default function RequestsPage() {
     setRequesterSignerName(reqName);
     setRequesterSignatureUrl(reqUser?.signatureUrl || '');
 
+    // Default Reviewer
+    const reviewApproval = (requisition.approvals || []).find(a => (a?.userName || '').includes('(Reviewed)'));
+    const rawReviewName = reviewApproval ? reviewApproval.userName.replace(/\s*\(Reviewed\)\s*$/, '').trim() : '';
+    const reviewerUser = requisition.reviewedById ? users.find(u => u.id === requisition.reviewedById) : null;
+    const revName = requisition.reviewedByName || reviewerUser?.name || rawReviewName || '';
+    const matchedRevUser = users.find(u => u.name === revName || u.id === requisition.reviewedById);
+    setReviewerSignatory(revName);
+    setReviewerSignatoryTitle(matchedRevUser?.portfolio || matchedRevUser?.department || (revName ? 'Reviewer' : ''));
+    setReviewerSignerName(revName);
+    setReviewerSignatureUrl(matchedRevUser?.signatureUrl || '');
+
+    setPoStandardDetails(buildInitialPoDetails(requisition, suppliers, businessProfile?.defaultPoTerms));
+
     // Default Authorizer / Approver
     const verbalApproval = (requisition.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
     const approverUser = requisition.approvedById ? users.find(u => u.id === requisition.approvedById) : null;
@@ -1323,6 +1351,116 @@ export default function RequestsPage() {
     setReceivedBySignatureUrl(matchedRecUser?.signatureUrl || '');
 
     setIsPrintDialogOpen(true);
+  };
+
+  const handleReviewerSignatoryUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setReviewerSignatory(name);
+    setReviewerSignatoryTitle(title);
+    if (!name || !requisitionToPrint || activeHistoryRecord) return;
+    const liveTarget = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    try {
+      const result = await performRequestReviewAction({
+        request: liveTarget,
+        reviewerUser: matchedUser || users.find(u => u.name === name) || null,
+        reviewerName: name,
+        actorUser: loggedInUser,
+        role: currentUserRole,
+      });
+      if (result.performed) {
+        setRequests(prev => prev.map(r => (r.id === result.updatedRequest.id ? result.updatedRequest : r)));
+        setRequisitionToPrint(prev => (prev && prev.id === result.updatedRequest.id ? result.updatedRequest : prev));
+        toast({
+          title: "Review Action Recorded",
+          description: `Request #${liveTarget.purchaseOrderNumber || liveTarget.id.substring(0, 7)} marked For Review by ${name}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Review Action Failed",
+        description: err.message || "Could not record review action.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleRowReviewRequest = async (targetRequest: Request) => {
+    if (!loggedInUser) return;
+    try {
+      const result = await performRequestReviewAction({
+        request: targetRequest,
+        reviewerUser: loggedInUser,
+        reviewerName: loggedInUser.name || 'Reviewer',
+        actorUser: loggedInUser,
+        role: currentUserRole,
+      });
+      if (result.performed) {
+        setRequests(prev => prev.map(r => (r.id === result.updatedRequest.id ? result.updatedRequest : r)));
+        toast({
+          title: "Marked For Review",
+          description: `Request #${targetRequest.purchaseOrderNumber || targetRequest.id.substring(0, 7)} reviewed by ${loggedInUser.name}. Ready for final approval.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Review Failed",
+        description: err.message || "You may not have permission to review requests.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleSavePoDetailsToRequest = async () => {
+    if (!requisitionToPrint || activeHistoryRecord) return;
+    setIsSavingPoDetails(true);
+    const liveTarget = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    try {
+      const updates: Partial<Request> = {
+        shipToName: poStandardDetails.shipToName.trim() || null,
+        shipToAddress: poStandardDetails.shipToAddress.trim() || null,
+        quoteRefNumber: poStandardDetails.quoteRefNumber.trim() || null,
+        validityPeriod: poStandardDetails.validityPeriod.trim() || null,
+        vendorContactPerson: poStandardDetails.vendorContactPerson.trim() || null,
+        vendorPhone: poStandardDetails.vendorPhone.trim() || null,
+        vendorEmail: poStandardDetails.vendorEmail.trim() || null,
+        vendorCode: poStandardDetails.vendorCode.trim() || null,
+        termsAndConditions: poStandardDetails.termsAndConditions.trim() || null,
+      };
+      await updateDoc(doc(db, 'requests', liveTarget.id), updates);
+      const updatedReq: Request = { ...liveTarget, ...updates };
+      syncUpdatedRequestLocal(updatedReq);
+      setRequisitionToPrint(updatedReq);
+      toast({
+        title: "PO Details Saved",
+        description: "Ship To, supplier contact, quote ref, and terms saved to this request.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Save Failed",
+        description: err.message || "Could not save PO details.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingPoDetails(false);
+    }
+  };
+
+  const handleSaveDefaultPoTerms = async (terms: string) => {
+    setIsSavingDefaultPoTerms(true);
+    try {
+      await updateBusinessProfile({ defaultPoTerms: terms.trim() || null });
+      toast({
+        title: "Company Default PO Terms Updated",
+        description: "All new Purchase Orders will automatically pre-fill with these terms.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Update Failed",
+        description: err.message || "Could not save default PO terms to Settings.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingDefaultPoTerms(false);
+    }
   };
 
   const handleAuthorizerSignatoryUpdate = async (name: string, title: string, matchedUser?: User | null) => {
@@ -1415,6 +1553,18 @@ export default function RequestsPage() {
       requestedById: targetRequest.requestedById,
       assignedToIds: targetRequest.assignedToIds,
       approvals: targetRequest.approvals,
+      reviewedById: targetRequest.reviewedById || null,
+      reviewedByName: targetRequest.reviewedByName || null,
+      reviewedAt: targetRequest.reviewedAt || null,
+      vendorContactPerson: poStandardDetails.vendorContactPerson || targetRequest.vendorContactPerson || null,
+      vendorPhone: poStandardDetails.vendorPhone || targetRequest.vendorPhone || null,
+      vendorEmail: poStandardDetails.vendorEmail || targetRequest.vendorEmail || null,
+      vendorCode: poStandardDetails.vendorCode || targetRequest.vendorCode || null,
+      shipToName: poStandardDetails.shipToName || targetRequest.shipToName || null,
+      shipToAddress: poStandardDetails.shipToAddress || targetRequest.shipToAddress || null,
+      quoteRefNumber: poStandardDetails.quoteRefNumber || targetRequest.quoteRefNumber || null,
+      validityPeriod: poStandardDetails.validityPeriod || targetRequest.validityPeriod || null,
+      termsAndConditions: poStandardDetails.termsAndConditions || targetRequest.termsAndConditions || null,
     };
 
     const newRecord: GeneratedDocumentRecord<RequestItem> = {
@@ -1448,6 +1598,10 @@ export default function RequestsPage() {
       requesterSignatoryTitle: requesterSignatoryTitle || null,
       requesterSignerName: requesterSignerName || null,
       requesterSignatureUrl: requesterSignatureUrl || null,
+      reviewerSignatory: reviewerSignatory || null,
+      reviewerSignatoryTitle: reviewerSignatoryTitle || null,
+      reviewerSignerName: reviewerSignerName || null,
+      reviewerSignatureUrl: reviewerSignatureUrl || null,
       authorizerSignatory: authorizerSignatory || null,
       authorizerSignatoryTitle: authorizerSignatoryTitle || null,
       authorizerSignerName: authorizerSignerName || null,
@@ -1456,6 +1610,11 @@ export default function RequestsPage() {
       receivedBySignatoryTitle: receivedBySignatoryTitle || null,
       receivedBySignerName: receivedBySignerName || null,
       receivedBySignatureUrl: receivedBySignatureUrl || null,
+      poShipToName: poStandardDetails.shipToName || null,
+      poShipToAddress: poStandardDetails.shipToAddress || null,
+      poQuoteRef: poStandardDetails.quoteRefNumber || null,
+      poValidity: poStandardDetails.validityPeriod || null,
+      poTermsAndConditions: poStandardDetails.termsAndConditions || null,
     };
 
     const existingHistory = targetRequest.generatedHistory || [];
@@ -1565,6 +1724,13 @@ export default function RequestsPage() {
     setRequesterSignatoryTitle(record.requesterSignatoryTitle || '');
     setRequesterSignerName(record.requesterSignerName || record.requesterSignatory || '');
     setRequesterSignatureUrl(record.requesterSignatureUrl || '');
+
+    setReviewerSignatory(record.reviewerSignatory || '');
+    setReviewerSignatoryTitle(record.reviewerSignatoryTitle || '');
+    setReviewerSignerName(record.reviewerSignerName || record.reviewerSignatory || '');
+    setReviewerSignatureUrl(record.reviewerSignatureUrl || '');
+
+    setPoStandardDetails(buildPoDetailsFromHistory(record, req, suppliers, businessProfile?.defaultPoTerms));
 
     setAuthorizerSignatory(record.authorizerSignatory || record.authorizedSignatory || '');
     setAuthorizerSignatoryTitle(record.authorizerSignatoryTitle || record.authorizedSignatoryTitle || '');
@@ -2806,6 +2972,7 @@ export default function RequestsPage() {
     onGenerateRestock: handleGenerateRestockFromRequest,
     onUnmergeRequest: handleUnmergeRequest,
     onReconcilePayment: (req: Request) => setReconcileModalReq(req),
+    onReviewRequest: handleRowReviewRequest,
   }), [currency, exchangeRates, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest, handleUnmergeRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
@@ -2854,13 +3021,15 @@ export default function RequestsPage() {
     const email = formData.get("email") as string;
     const phone = formData.get("phone") as string;
     const address = formData.get("address") as string;
+    const contactPerson = (formData.get("contactPerson") as string) || '';
+    const vendorCode = (formData.get("vendorCode") as string) || '';
   
     if (!name) {
       toast({ title: "Name is required", variant: "destructive" });
       return;
     }
     try {
-      await addSupplier({ name, email, phone, address });
+      await addSupplier({ name, email, phone, address, contactPerson: contactPerson.trim() || null, vendorCode: vendorCode.trim() || null });
       
       toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
       
@@ -4110,6 +4279,15 @@ export default function RequestsPage() {
                             setRequesterSignerName(name);
                             setRequesterSignatureUrl(sigUrl);
                         }}
+                        reviewerSignatory={reviewerSignatory}
+                        reviewerSignatoryTitle={reviewerSignatoryTitle}
+                        onReviewerSignatoryChange={handleReviewerSignatoryUpdate}
+                        reviewerSignerName={reviewerSignerName}
+                        reviewerSignatureUrl={reviewerSignatureUrl}
+                        onReviewerSignerChange={(name, sigUrl) => {
+                            setReviewerSignerName(name);
+                            setReviewerSignatureUrl(sigUrl);
+                        }}
                         authorizerSignatory={authorizerSignatory}
                         authorizerSignatoryTitle={authorizerSignatoryTitle}
                         onAuthorizerSignatoryChange={handleAuthorizerSignatoryUpdate}
@@ -4337,6 +4515,17 @@ export default function RequestsPage() {
                     </div>
                 </div>
 
+                <RequestStandardPoPanel
+                    details={poStandardDetails}
+                    onChange={setPoStandardDetails}
+                    defaultCompanyTerms={businessProfile?.defaultPoTerms}
+                    onSaveToRequest={!activeHistoryRecord ? handleSavePoDetailsToRequest : undefined}
+                    onSaveAsDefaultTerms={handleSaveDefaultPoTerms}
+                    isSavingPoDetails={isSavingPoDetails}
+                    isSavingDefaultTerms={isSavingDefaultPoTerms}
+                    isRequestMode={isRequestMode}
+                />
+
                 <RequestDocumentSignatoriesCard
                     users={users}
                     loggedInUser={loggedInUser}
@@ -4356,6 +4545,13 @@ export default function RequestsPage() {
                     onRequesterSignerChange={(name, sigUrl) => {
                         setRequesterSignerName(name);
                         setRequesterSignatureUrl(sigUrl);
+                    }}
+                    reviewerSignatory={reviewerSignatory}
+                    reviewerSignerName={reviewerSignerName}
+                    onReviewerSignatoryChange={handleReviewerSignatoryUpdate}
+                    onReviewerSignerChange={(name, sigUrl) => {
+                        setReviewerSignerName(name);
+                        setReviewerSignatureUrl(sigUrl);
                     }}
                     authorizerSignatory={authorizerSignatory}
                     authorizerSignerName={authorizerSignerName}
@@ -4397,6 +4593,11 @@ export default function RequestsPage() {
                                 requesterSignatoryTitle={requesterSignatoryTitle}
                                 requesterSignerName={requesterSignerName}
                                 requesterSignatureUrl={requesterSignatureUrl}
+                                reviewerSignatory={reviewerSignatory}
+                                reviewerSignatoryTitle={reviewerSignatoryTitle}
+                                reviewerSignerName={reviewerSignerName}
+                                reviewerSignatureUrl={reviewerSignatureUrl}
+                                reviewerDate={requisitionToPrint.reviewedAt || undefined}
                                 authorizerSignatory={authorizerSignatory}
                                 authorizerSignatoryTitle={authorizerSignatoryTitle}
                                 authorizerSignerName={authorizerSignerName}
@@ -4405,6 +4606,15 @@ export default function RequestsPage() {
                                 receivedBySignatoryTitle={receivedBySignatoryTitle}
                                 receivedBySignerName={receivedBySignerName}
                                 receivedBySignatureUrl={receivedBySignatureUrl}
+                                shipToName={poStandardDetails.shipToName}
+                                shipToAddress={poStandardDetails.shipToAddress}
+                                quoteRefNumber={poStandardDetails.quoteRefNumber}
+                                validityPeriod={poStandardDetails.validityPeriod}
+                                vendorContactPerson={poStandardDetails.vendorContactPerson}
+                                vendorPhone={poStandardDetails.vendorPhone}
+                                vendorEmail={poStandardDetails.vendorEmail}
+                                vendorCode={poStandardDetails.vendorCode}
+                                termsAndConditions={poStandardDetails.termsAndConditions}
                             />
                             <RequestMergedPreviewSheets
                                 isOpen={isPrintDialogOpen}
@@ -5007,6 +5217,16 @@ export default function RequestsPage() {
                 <div className="space-y-2">
                     <Label htmlFor="new-vendor-phone">Phone</Label>
                     <Input id="new-vendor-phone" name="phone" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-contact">Contact Person</Label>
+                        <Input id="new-vendor-contact" name="contactPerson" placeholder="e.g. John Doe" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-code">Vendor No. / Code</Label>
+                        <Input id="new-vendor-code" name="vendorCode" placeholder="e.g. VND-001" />
+                    </div>
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="new-vendor-address">Address</Label>

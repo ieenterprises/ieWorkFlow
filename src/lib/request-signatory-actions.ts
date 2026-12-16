@@ -22,6 +22,67 @@ export function canPerformSignatoryWorkflowAction(
   );
 }
 
+export async function performRequestReviewAction(params: {
+  request: Request;
+  reviewerUser?: User | null;
+  reviewerName: string;
+  reviewNote?: string;
+  actorUser?: User | null;
+  role?: Department | null;
+}): Promise<{ performed: boolean; updatedRequest: Request }> {
+  const { request, reviewerUser, reviewerName, reviewNote, actorUser, role } = params;
+  if (!request?.id || !canPerformSignatoryWorkflowAction(actorUser, role)) {
+    return { performed: false, updatedRequest: request };
+  }
+
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const nextReviewerId = reviewerUser?.id || request.reviewedById || "";
+  const label = `${reviewerName} (Reviewed)`;
+
+  const lastApproval = existingApprovals[existingApprovals.length - 1];
+  const isAlreadySameLatest =
+    Boolean(lastApproval) &&
+    (lastApproval.userName || "").toLowerCase().includes("(reviewed)") &&
+    ((nextReviewerId && lastApproval.userId === nextReviewerId) ||
+      (lastApproval.userName || "").toLowerCase().startsWith(reviewerName.trim().toLowerCase()));
+
+  const nextApprovals = isAlreadySameLatest && request.status !== "Pending"
+    ? existingApprovals
+    : [
+        ...existingApprovals,
+        {
+          userId: reviewerUser?.id || actorUser?.id || "",
+          userName: label,
+          date: nowIso,
+          ...(reviewNote?.trim() ? { note: reviewNote.trim() } : {}),
+        },
+      ];
+
+  const nextStatus: Request["status"] =
+    !request.status || request.status === "Pending" ? "For Review" : request.status;
+
+  const updatePayload = sanitizeFirestoreData({
+    reviewedById: nextReviewerId,
+    reviewedByName: reviewerName,
+    reviewedAt: request.reviewedAt || nowIso,
+    ...(reviewNote?.trim() ? { reviewNote: reviewNote.trim() } : {}),
+    approvals: nextApprovals,
+    status: nextStatus,
+    isDeskItem: true,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+
+  return {
+    performed: true,
+    updatedRequest: {
+      ...request,
+      ...updatePayload,
+    } as Request,
+  };
+}
+
 export async function performRequestApprovalAction(params: {
   request: Request;
   approverUser?: User | null;
@@ -51,7 +112,7 @@ export async function performRequestApprovalAction(params: {
     ((nextApproverId && lastApproval.userId === nextApproverId) ||
       (lastApproval.userName || "").toLowerCase().startsWith(approverName.trim().toLowerCase()));
 
-  const nextApprovals = isAlreadySameLatest && request.status !== "Pending"
+  const nextApprovals = isAlreadySameLatest && request.status !== "Pending" && request.status !== "For Review"
     ? existingApprovals
     : [
         ...existingApprovals,
@@ -63,7 +124,9 @@ export async function performRequestApprovalAction(params: {
       ];
 
   const nextStatus: Request["status"] =
-    !request.status || request.status === "Pending" ? "Approved" : request.status;
+    !request.status || request.status === "Pending" || request.status === "For Review"
+      ? "Approved"
+      : request.status;
 
   const updatePayload = sanitizeFirestoreData({
     approvedById: nextApproverId,

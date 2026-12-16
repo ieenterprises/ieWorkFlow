@@ -26,11 +26,28 @@ type PrintableRequestProps = {
   initiatorName?: string;
   initiatorEmail?: string;
 
+  // Standard PO Details & Terms Overrides
+  shipToName?: string;
+  shipToAddress?: string;
+  quoteRefNumber?: string;
+  validityPeriod?: string;
+  vendorContactPerson?: string;
+  vendorPhone?: string;
+  vendorEmail?: string;
+  vendorCode?: string;
+  termsAndConditions?: string;
+
   // Signatories
   requesterSignatory?: string;
   requesterSignatoryTitle?: string;
   requesterSignerName?: string;
   requesterSignatureUrl?: string;
+
+  reviewerSignatory?: string;
+  reviewerSignatoryTitle?: string;
+  reviewerSignerName?: string;
+  reviewerSignatureUrl?: string;
+  reviewerDate?: string;
 
   authorizerSignatory?: string;
   authorizerSignatoryTitle?: string;
@@ -56,10 +73,24 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     isVendorMode,
     initiatorName,
     initiatorEmail,
+    shipToName,
+    shipToAddress,
+    quoteRefNumber,
+    validityPeriod,
+    vendorContactPerson,
+    vendorPhone,
+    vendorEmail,
+    vendorCode,
+    termsAndConditions,
     requesterSignatory,
     requesterSignatoryTitle,
     requesterSignerName,
     requesterSignatureUrl,
+    reviewerSignatory,
+    reviewerSignatoryTitle,
+    reviewerSignerName,
+    reviewerSignatureUrl,
+    reviewerDate,
     authorizerSignatory,
     authorizerSignatoryTitle,
     authorizerSignerName,
@@ -69,7 +100,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     receivedBySignerName,
     receivedBySignatureUrl,
   }, ref) => {
-    const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
+    const { users, jobOrders, suppliers = [], currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
 
     const activeCurrency = displayCurrency || data.currency || currency || 'NGN';
@@ -149,7 +180,26 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       effectiveRequesterSignerName.trim().toLowerCase() !== effectiveRequesterSignatory.trim().toLowerCase()
     );
 
-    // 2. Authorizer Signatory Resolution
+    // 2. Reviewer Signatory Resolution
+    const reviewerUser = data.reviewedById ? users.find(u => u.id === data.reviewedById) : null;
+    const defaultReviewerName = data.reviewedByName || reviewerUser?.name || '';
+    const effectiveReviewerSignatory = reviewerSignatory !== undefined ? reviewerSignatory : defaultReviewerName;
+    const effectiveReviewerSignatoryTitle = reviewerSignatoryTitle !== undefined
+      ? reviewerSignatoryTitle
+      : (reviewerUser?.portfolio || reviewerUser?.department || (effectiveReviewerSignatory ? 'Reviewer' : ''));
+    const effectiveReviewerSignerName = reviewerSignerName !== undefined
+      ? reviewerSignerName
+      : effectiveReviewerSignatory;
+    const effectiveReviewerSignatureUrl = reviewerSignatureUrl !== undefined
+      ? reviewerSignatureUrl
+      : (users.find(u => u.name === effectiveReviewerSignerName || u.id === effectiveReviewerSignerName)?.signatureUrl || '');
+    const isReviewerSigningFor = Boolean(
+      effectiveReviewerSignatory &&
+      effectiveReviewerSignerName &&
+      effectiveReviewerSignerName.trim().toLowerCase() !== effectiveReviewerSignatory.trim().toLowerCase()
+    );
+
+    // 3. Authorizer Signatory Resolution
     const defaultAuthorizerName = approvedByName !== 'N/A' ? approvedByName : '';
     const effectiveAuthorizerSignatory = stripVerbalRequestTag(authorizerSignatory !== undefined ? authorizerSignatory : defaultAuthorizerName);
     const effectiveAuthorizerSignatoryTitle = authorizerSignatoryTitle !== undefined
@@ -216,6 +266,57 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const resolvedInitiatorEmail = initiatorEmail !== undefined
       ? initiatorEmail
       : (resolvedInitiatorUser?.email || (resolvedInitiatorName === loggedInUser?.name ? loggedInUser?.email || '' : '') || '');
+
+    const matchedSupplier = useMemo(() => {
+      if (!suppliers || suppliers.length === 0) return null;
+      if (data.vendorId) {
+        const byId = suppliers.find(s => s.id === data.vendorId);
+        if (byId) return byId;
+      }
+      if (data.vendorName && data.vendorName !== '—') {
+        const norm = data.vendorName.trim().toLowerCase();
+        return suppliers.find(s => (s.name || '').trim().toLowerCase() === norm) || null;
+      }
+      return null;
+    }, [suppliers, data.vendorId, data.vendorName]);
+
+    const resolvedSupplierName = (data.vendorName && data.vendorName !== '—')
+      ? data.vendorName
+      : (matchedSupplier?.name || '');
+    const resolvedSupplierAddress = data.vendorAddress || matchedSupplier?.address || '';
+    const resolvedSupplierContact = vendorContactPerson !== undefined
+      ? vendorContactPerson
+      : (data.vendorContactPerson ?? matchedSupplier?.contactPerson ?? '');
+    const resolvedSupplierEmail = vendorEmail !== undefined
+      ? vendorEmail
+      : (data.vendorEmail ?? matchedSupplier?.email ?? '');
+    const resolvedSupplierPhone = vendorPhone !== undefined
+      ? vendorPhone
+      : (data.vendorPhone ?? matchedSupplier?.phone ?? '');
+    const resolvedSupplierCode = vendorCode !== undefined
+      ? vendorCode
+      : (data.vendorCode ?? matchedSupplier?.vendorCode ?? '');
+
+    const resolvedShipToName = shipToName !== undefined
+      ? shipToName
+      : (data.shipToName ?? businessProfile?.name ?? '');
+    const resolvedShipToAddress = shipToAddress !== undefined
+      ? shipToAddress
+      : (data.shipToAddress ?? businessProfile?.address ?? '');
+    const resolvedQuoteRef = quoteRefNumber !== undefined
+      ? quoteRefNumber
+      : (data.quoteRefNumber ?? '');
+    const resolvedValidity = validityPeriod !== undefined
+      ? validityPeriod
+      : (data.validityPeriod ?? '');
+    const resolvedTerms = (
+      termsAndConditions !== undefined
+        ? termsAndConditions
+        : (data.termsAndConditions ?? businessProfile?.defaultPoTerms ?? '')
+    ).trim();
+
+    const showSupplierBuyerBox = !isRequestMode && type === 'Requisition' && !isFromStock;
+    const showUomColumn = !isRequestMode && (Boolean(isVendorMode) || (data.items || []).some(it => Boolean(it.uom && String(it.uom).trim())));
     
     const requestSubtotal = useMemo(() => {
       if (data.items && data.items.length > 0) {
@@ -320,7 +421,114 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </div>
         )}
 
-        <section className="my-3 grid grid-cols-2 gap-6 text-xs">
+        {showSupplierBuyerBox && (
+          <section className="my-2 border border-black text-xs">
+            <div className="grid grid-cols-2 divide-x divide-black">
+              <div className="p-2.5 space-y-1">
+                <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
+                  Supplier / Vendor Details
+                </h3>
+                <div className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+                  <span className="font-semibold text-gray-600">Supplier:</span>
+                  <span className="font-bold text-gray-900">{resolvedSupplierName || 'N/A'}</span>
+                  {resolvedSupplierAddress && (
+                    <>
+                      <span className="font-semibold text-gray-600">Address:</span>
+                      <span className="text-gray-800">{resolvedSupplierAddress}</span>
+                    </>
+                  )}
+                  {resolvedSupplierContact && (
+                    <>
+                      <span className="font-semibold text-gray-600">Contact:</span>
+                      <span className="text-gray-900 font-medium">{resolvedSupplierContact}</span>
+                    </>
+                  )}
+                  {resolvedSupplierEmail && (
+                    <>
+                      <span className="font-semibold text-gray-600">Email:</span>
+                      <span className="text-gray-800">{resolvedSupplierEmail}</span>
+                    </>
+                  )}
+                  {resolvedSupplierPhone && (
+                    <>
+                      <span className="font-semibold text-gray-600">Telephone:</span>
+                      <span className="text-gray-800">{resolvedSupplierPhone}</span>
+                    </>
+                  )}
+                  {resolvedSupplierCode && (
+                    <>
+                      <span className="font-semibold text-gray-600">Vendor No.:</span>
+                      <span className="font-mono text-gray-900">{resolvedSupplierCode}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-2.5 space-y-1">
+                <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
+                  Buyer &amp; Ship To
+                </h3>
+                <div className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+                  <span className="font-semibold text-gray-600">Buyer:</span>
+                  <span className="font-bold text-gray-900">{businessProfile?.name || 'N/A'}</span>
+                  {businessProfile?.address && (
+                    <>
+                      <span className="font-semibold text-gray-600">Address:</span>
+                      <span className="text-gray-800">{businessProfile.address}</span>
+                    </>
+                  )}
+                  {(data.buyerContactName || resolvedInitiatorName) && (
+                    <>
+                      <span className="font-semibold text-gray-600">Contact:</span>
+                      <span className="text-gray-900 font-medium">{data.buyerContactName || resolvedInitiatorName}</span>
+                    </>
+                  )}
+                  {(resolvedInitiatorEmail || businessProfile?.email) && (
+                    <>
+                      <span className="font-semibold text-gray-600">Email:</span>
+                      <span className="text-gray-800">{resolvedInitiatorEmail || businessProfile?.email}</span>
+                    </>
+                  )}
+                  {businessProfile?.phone && (
+                    <>
+                      <span className="font-semibold text-gray-600">Telephone:</span>
+                      <span className="text-gray-800">{businessProfile.phone}</span>
+                    </>
+                  )}
+                  {(resolvedShipToName || resolvedShipToAddress) && (
+                    <>
+                      <span className="font-semibold text-gray-800 pt-0.5 border-t border-gray-200 mt-0.5">Ship To:</span>
+                      <div className="pt-0.5 border-t border-gray-200 mt-0.5 text-gray-900">
+                        {resolvedShipToName && <p className="font-semibold">{resolvedShipToName}</p>}
+                        {resolvedShipToAddress && resolvedShipToAddress !== resolvedShipToName && (
+                          <p className="text-gray-700">{resolvedShipToAddress}</p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            {(resolvedQuoteRef || resolvedValidity) && (
+              <div className="border-t border-black px-2.5 py-1 bg-gray-50 flex flex-wrap items-center gap-x-6 gap-y-0.5 text-[11px]">
+                {resolvedQuoteRef && (
+                  <span>
+                    <strong className="text-gray-700">Quote / Contract Ref:</strong>{' '}
+                    <span className="font-mono font-semibold text-black">{resolvedQuoteRef}</span>
+                  </span>
+                )}
+                {resolvedValidity && (
+                  <span>
+                    <strong className="text-gray-700">Validity:</strong>{' '}
+                    <span className="font-semibold text-black">{resolvedValidity}</span>
+                  </span>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className="my-2.5 grid grid-cols-2 gap-6 text-xs">
             <div>
                 <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Details:</h3>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
@@ -329,12 +537,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
                     <span className="font-medium text-gray-600">Assigned To:</span>
                     <span className="whitespace-pre-wrap text-gray-900">{fullAssigneeName || 'Unassigned'}</span>
-                    {type === 'Requisition' && !isFromStock && data.vendorName && data.vendorName !== '—' && (
+                    {!showSupplierBuyerBox && type === 'Requisition' && !isFromStock && resolvedSupplierName && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>
                             <div className="flex flex-col">
-                                <span className="text-gray-900 font-medium">{data.vendorName}</span>
-                                {data.vendorAddress && <span className="text-[11px] text-gray-500">{data.vendorAddress}</span>}
+                                <span className="text-gray-900 font-medium">{resolvedSupplierName}</span>
+                                {resolvedSupplierAddress && <span className="text-[11px] text-gray-500">{resolvedSupplierAddress}</span>}
                             </div>
                         </>
                     )}
@@ -403,6 +611,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     {!isVendorMode && (
                       <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Stocked In</TableHead>
                     )}
+                    {showUomColumn && (
+                      <TableHead className="text-center w-16 border-r border-black text-black py-1.5 px-2 text-xs font-bold">UoM</TableHead>
+                    )}
                     <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
                     </TableHead>
@@ -414,12 +625,18 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                   <>
                     <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Requested</TableHead>
                     <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Issued</TableHead>
+                    {showUomColumn && (
+                      <TableHead className="text-center w-16 border-r border-black text-black py-1.5 px-2 text-xs font-bold">UoM</TableHead>
+                    )}
                     <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Issue Mode</TableHead>
                     <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Cost</TableHead>
                   </>
                 ) : (
                   <>
                     <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Quantity</TableHead>
+                    {showUomColumn && (
+                      <TableHead className="text-center w-16 border-r border-black text-black py-1.5 px-2 text-xs font-bold">UoM</TableHead>
+                    )}
                     <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
                     </TableHead>
@@ -483,6 +700,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                             {isStockedIn ? qtyStockedIn : "0 (Pending)"}
                           </TableCell>
                         )}
+                        {showUomColumn && (
+                          <TableCell className="text-center border-r border-black py-1.5 px-2 text-xs font-mono">
+                            {item.uom || 'EA'}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
@@ -496,6 +718,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                         <TableCell className="text-center border-r border-black font-semibold text-blue-800 py-1.5 px-2 text-xs">
                           {isIssued ? qtyIssued : "0 (Pending)"}
                         </TableCell>
+                        {showUomColumn && (
+                          <TableCell className="text-center border-r border-black py-1.5 px-2 text-xs font-mono">
+                            {item.uom || 'EA'}
+                          </TableCell>
+                        )}
                         <TableCell className="text-center border-r border-black py-1.5 px-2 text-xs">
                           <div className="flex items-center justify-center gap-1 flex-wrap">
                             <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-900 border border-blue-300">
@@ -513,6 +740,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     ) : (
                       <>
                         <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                        {showUomColumn && (
+                          <TableCell className="text-center border-r border-black py-1.5 px-2 text-xs font-mono">
+                            {item.uom || 'EA'}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
@@ -599,6 +831,17 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Total: {getCurrencySymbol(origCurrency)}{formatNumber(data.totalCost)})
                 </div>
               )}
+
+              {resolvedTerms && (
+                <div className="mt-3 border border-black text-xs break-inside-avoid">
+                  <div className="bg-gray-800 text-white px-2.5 py-1 font-bold text-[11px] uppercase tracking-wider">
+                    Terms and Conditions / Specific Instructions
+                  </div>
+                  <div className="p-2.5 text-[11px] text-gray-800 whitespace-pre-line leading-relaxed bg-white">
+                    {resolvedTerms}
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="flex justify-end mt-2.5">
@@ -611,7 +854,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         </section>
 
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
-            <div className={cn("grid gap-6", isRequestMode ? "grid-cols-2 max-w-md mx-auto" : "grid-cols-3")}>
+            <div className={cn("grid gap-4", isRequestMode ? "grid-cols-3" : "grid-cols-4")}>
                  {/* 1. REQUESTED BY */}
                  <div className="text-center">
                     <div className="h-16 flex items-end justify-center pb-1">
@@ -623,7 +866,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                                 <img
                                     src={effectiveRequesterSignatureUrl}
                                     alt="Requester Signature"
-                                    className="h-14 max-h-14 max-w-[180px] object-contain"
+                                    className="h-14 max-h-14 max-w-[150px] object-contain"
                                 />
                             </div>
                         ) : (
@@ -645,12 +888,49 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     {effectiveRequesterSignatoryTitle && (
                         <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveRequesterSignatoryTitle}</p>
                     )}
-                    {showCreatedBy && (
-                        <p className="text-[10px] text-gray-500 mt-0.5">(Entered by {creator?.name})</p>
+                </div>
+
+                {/* 2. REVIEWED BY */}
+                <div className="text-center">
+                    <div className="h-16 flex items-end justify-center pb-1">
+                        {effectiveReviewerSignatureUrl ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                                {isReviewerSigningFor && (
+                                    <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
+                                )}
+                                <img
+                                    src={effectiveReviewerSignatureUrl}
+                                    alt="Reviewer Signature"
+                                    className="h-14 max-h-14 max-w-[150px] object-contain"
+                                />
+                            </div>
+                        ) : (
+                            effectiveReviewerSignatory ? (
+                                <div className="flex items-center justify-center gap-1.5">
+                                    {isReviewerSigningFor && (
+                                        <span className="font-serif italic font-bold text-sm text-gray-800">For:</span>
+                                    )}
+                                    <span className="font-serif italic font-semibold text-sm text-gray-800 tracking-wide">
+                                        {isReviewerSigningFor ? effectiveReviewerSignerName : ''}
+                                    </span>
+                                </div>
+                            ) : null
+                        )}
+                    </div>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="font-semibold text-xs text-black">{effectiveReviewerSignatory || '____________________'}</p>
+                    <p className="text-[11px] text-gray-600 font-medium uppercase tracking-wide">Reviewed By</p>
+                    {effectiveReviewerSignatoryTitle && (
+                        <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveReviewerSignatoryTitle}</p>
+                    )}
+                    {(reviewerDate || data.reviewedAt) && (
+                        <p className="text-[9.5px] text-gray-500 font-mono mt-0.5">
+                            {(() => { try { return format(new Date((reviewerDate || data.reviewedAt)!), "dd/MM/yyyy"); } catch { return ''; } })()}
+                        </p>
                     )}
                 </div>
                 
-                {/* 2. APPROVED BY */}
+                {/* 3. APPROVED BY */}
                 <div className="text-center">
                     <div className="h-16 flex items-end justify-center pb-1">
                         {effectiveAuthorizerSignatureUrl ? (

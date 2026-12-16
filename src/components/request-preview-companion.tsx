@@ -74,7 +74,15 @@ export interface RequestPreviewCompanionProps {
   requesterSignatureUrl: string;
   onRequesterSignerChange: (name: string, signatureUrl: string) => void;
 
-  // Signatories: 3. Authorizer / Approver
+  // Signatories: 3. Reviewer
+  reviewerSignatory?: string;
+  reviewerSignatoryTitle?: string;
+  onReviewerSignatoryChange?: (name: string, title: string, matchedUser?: User | null) => void;
+  reviewerSignerName?: string;
+  reviewerSignatureUrl?: string;
+  onReviewerSignerChange?: (name: string, signatureUrl: string) => void;
+
+  // Signatories: 4. Authorizer / Approver
   authorizerSignatory: string;
   authorizerSignatoryTitle: string;
   onAuthorizerSignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
@@ -82,7 +90,7 @@ export interface RequestPreviewCompanionProps {
   authorizerSignatureUrl: string;
   onAuthorizerSignerChange: (name: string, signatureUrl: string) => void;
 
-  // Signatories: 4. Received By
+  // Signatories: 5. Received By
   receivedBySignatory: string;
   receivedBySignatoryTitle: string;
   onReceivedBySignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
@@ -152,6 +160,12 @@ export function RequestPreviewCompanion({
   requesterSignerName,
   requesterSignatureUrl,
   onRequesterSignerChange,
+  reviewerSignatory = '',
+  reviewerSignatoryTitle,
+  onReviewerSignatoryChange,
+  reviewerSignerName = '',
+  reviewerSignatureUrl = '',
+  onReviewerSignerChange,
   authorizerSignatory,
   authorizerSignatoryTitle,
   onAuthorizerSignatoryChange,
@@ -278,6 +292,12 @@ export function RequestPreviewCompanion({
     requesterSignatory &&
     requesterSignerName &&
     requesterSignerName.trim().toLowerCase() !== requesterSignatory.trim().toLowerCase()
+  );
+
+  const isReviewerSigningFor = Boolean(
+    reviewerSignatory &&
+    reviewerSignerName &&
+    reviewerSignerName.trim().toLowerCase() !== reviewerSignatory.trim().toLowerCase()
   );
 
   const isAuthorizerSigningFor = Boolean(
@@ -676,12 +696,12 @@ export function RequestPreviewCompanion({
                 <span>Document Signatories & &ldquo;Sign For&rdquo; Controls</span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Assign the Initiator, Requested By, Approved By, and Received By signatories. You can sign directly or sign on behalf of another user (<span className="font-serif italic font-semibold">For:</span>).
+                Assign the Initiator, Requested By, Reviewed By, Approved By, and Received By signatories. You can sign directly or sign on behalf of another user (<span className="font-serif italic font-semibold">For:</span>).
               </p>
             </div>
 
             <div className="p-3 rounded-lg bg-background border space-y-4">
-              <div className={`grid grid-cols-1 md:grid-cols-2 ${onInitiatorChange ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
+              <div className={`grid grid-cols-1 md:grid-cols-2 ${onInitiatorChange ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4'} gap-3`}>
                 {onInitiatorChange && (
                   <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
                     <div className="flex items-center justify-between">
@@ -852,11 +872,133 @@ export function RequestPreviewCompanion({
                   </div>
                 </div>
 
-                {/* 3. APPROVED BY */}
+                {/* 3. REVIEWED BY */}
                 <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      {onInitiatorChange ? '3. Approved By' : '2. Approved By'}
+                      {onInitiatorChange ? '3. Reviewed By' : '2. Reviewed By'}
+                    </span>
+                    {reviewerSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onReviewerSignatoryChange?.('', '', null);
+                          onReviewerSignerChange?.('', '');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Signatory (Name on form) */}
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Signatory Name (On Form):</Label>
+                    <Select
+                      value={reviewerSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          onReviewerSignatoryChange?.('', '', null);
+                        } else {
+                          const matched = users.find(u => u.name === val || u.id === val);
+                          const name = matched ? matched.name : val;
+                          const title = matched?.portfolio || matched?.department || 'Reviewer';
+                          onReviewerSignatoryChange?.(name, title, matched || null);
+                          if (!reviewerSignerName) {
+                            onReviewerSignerChange?.(name, matched?.signatureUrl || '');
+                          }
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Reviewer" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.portfolio ? `(${u.portfolio})` : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Signed By / Signature Affixed */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[11px] text-muted-foreground">Signed By (Signature):</Label>
+                      {reviewerSignerName && reviewerSignatory && reviewerSignerName !== reviewerSignatory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matched = users.find(u => u.name === reviewerSignatory);
+                            onReviewerSignerChange?.(reviewerSignatory, matched?.signatureUrl || '');
+                          }}
+                          className="text-[10px] text-indigo-600 hover:underline"
+                        >
+                          Self
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      value={reviewerSignerName || reviewerSignatory || 'NONE'}
+                      onValueChange={(val) => {
+                        if (val === 'NONE') {
+                          onReviewerSignerChange?.('', '');
+                        } else {
+                          const matched = users.find(u => u.name === val || u.id === val);
+                          onReviewerSignerChange?.(matched ? matched.name : val, matched?.signatureUrl || '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-xs bg-background">
+                        <SelectValue placeholder="Select Signer" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE" className="text-xs text-muted-foreground">— None (Blank Signature) —</SelectItem>
+                        {users.map(u => (
+                          <SelectItem key={u.id} value={u.name} className="text-xs">
+                            {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Status Indicator & Preview */}
+                  <div className="pt-1">
+                    {reviewerSignerName ? (
+                      isReviewerSigningFor ? (
+                        <div className="flex items-center gap-1.5 p-1 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-[10.5px]">
+                          <span className="font-serif italic font-bold text-amber-900 dark:text-amber-200">For:</span>
+                          <span className="text-amber-800 dark:text-amber-300 font-semibold truncate">
+                            {reviewerSignerName} signing for {reviewerSignatory}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-[10.5px] text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3" />
+                          <span>Signing directly for themself</span>
+                        </div>
+                      )
+                    ) : null}
+
+                    {reviewerSignatureUrl && (
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="text-[10px] text-muted-foreground">Signature Preview:</span>
+                        <img src={reviewerSignatureUrl} alt="Signature" className="h-8 max-w-[120px] object-contain border rounded px-1.5 py-0.5 bg-white shadow-xs" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4. APPROVED BY */}
+                <div className="p-2.5 rounded-lg border bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {onInitiatorChange ? '4. Approved By' : '3. Approved By'}
                     </span>
                     {authorizerSignatory && (
                       <button
@@ -974,11 +1116,11 @@ export function RequestPreviewCompanion({
                   </div>
                 </div>
 
-                {/* 4. RECEIVED BY */}
+                {/* 5. RECEIVED BY */}
                 <div className={`p-2.5 rounded-lg border space-y-2 ${isRequestMode ? 'bg-muted/40 opacity-70' : 'bg-muted/20'}`}>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      {onInitiatorChange ? '4. Received By' : '3. Received By'}
+                      {onInitiatorChange ? '5. Received By' : '4. Received By'}
                     </span>
                     {!isRequestMode && receivedBySignatory && (
                       <button

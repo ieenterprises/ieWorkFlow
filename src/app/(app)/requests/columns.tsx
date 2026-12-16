@@ -49,6 +49,7 @@ type GetColumnsProps = {
     onGenerateRestock?: (request: Request) => void;
     onUnmergeRequest?: (request: Request) => void;
     onReconcilePayment?: (request: Request) => void;
+    onReviewRequest?: (request: Request) => void;
 }
 
 export const getColumns = ({
@@ -65,6 +66,7 @@ export const getColumns = ({
     onGenerateRestock,
     onUnmergeRequest,
     onReconcilePayment,
+    onReviewRequest,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -382,20 +384,36 @@ export const getColumns = ({
             accessorKey: "status",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
-                const { status, currentAssigneeNames = [] } = row.original;
+                const { status, currentAssigneeNames = [], reviewedByName } = row.original;
                 const isPendingOrReview = status === 'Pending' || status === 'For Review';
                 if (isPendingOrReview) {
                     return (
-                        <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-semibold text-xs shadow-xs animate-pulse flex items-center gap-1.5 w-fit">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                            {status}{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
-                        </Badge>
+                        <div className="flex flex-col gap-1">
+                            <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-semibold text-xs shadow-xs animate-pulse flex items-center gap-1.5 w-fit">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                                {status}{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
+                            </Badge>
+                            {reviewedByName && (
+                                <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
+                                    Reviewed by {reviewedByName}
+                                </span>
+                            )}
+                        </div>
                     );
                 }
                 let variant: "outline" | "secondary" | "default" = "outline";
                 if (status === 'Approved') variant = 'default';
                 else if (status === 'Completed') variant = 'secondary';
-                return <Badge variant={variant}>{status}</Badge>;
+                return (
+                    <div className="flex flex-col gap-1">
+                        <Badge variant={variant} className="w-fit">{status}</Badge>
+                        {reviewedByName && (
+                            <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
+                                Reviewed by {reviewedByName}
+                            </span>
+                        )}
+                    </div>
+                );
             },
              filterFn: (row, id, value) => {
               return value.includes(row.getValue(id))
@@ -616,6 +634,11 @@ export const getColumns = ({
                                 <DropdownMenuItem onClick={() => onPreviewRequest(requisition)}>
                                     <Eye className="mr-2 h-4 w-4" /> Preview
                                 </DropdownMenuItem>
+                                {onReviewRequest && requisition.status === 'Pending' && !requisition.reviewedByName && (
+                                    <DropdownMenuItem onClick={() => onReviewRequest(requisition)}>
+                                        <Check className="mr-2 h-4 w-4 text-indigo-600" /> Mark Reviewed
+                                    </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                     <Printer className="mr-2 h-4 w-4" /> Print
                                 </DropdownMenuItem>

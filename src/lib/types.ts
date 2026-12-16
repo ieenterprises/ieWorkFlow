@@ -133,6 +133,7 @@ export type Business = {
     themeColors?: string[]; // Array of 4 hex colors: Business Name, Table Header BG, Quote Total BG, Invoice Total BG
     registrationNumber?: string | null; // e.g. RC-38989
     taxIdentificationNumber?: string | null; // e.g. TIN-119398843894
+    defaultPoTerms?: string | null;
     apiKey?: string | null; // Single API Key for REST API and MCP/CLI
     apiKeyCreatedAt?: string;
 }
@@ -376,6 +377,10 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     requesterSignatoryTitle?: string | null;
     requesterSignerName?: string | null;
     requesterSignatureUrl?: string | null;
+    reviewerSignatory?: string | null;
+    reviewerSignatoryTitle?: string | null;
+    reviewerSignerName?: string | null;
+    reviewerSignatureUrl?: string | null;
     authorizerSignatory?: string | null;
     authorizerSignatoryTitle?: string | null;
     authorizerSignerName?: string | null;
@@ -400,6 +405,11 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     showSwiftCode?: boolean | null;
     showCorrespondingBank?: boolean | null;
     paymentTerms?: string | null;
+    poShipToName?: string | null;
+    poShipToAddress?: string | null;
+    poQuoteRef?: string | null;
+    poValidity?: string | null;
+    poTermsAndConditions?: string | null;
     hideInvoicePaymentStatus?: boolean | null;
     isVendorMode?: boolean | null;
     hideRentalTotal?: boolean | null;
@@ -758,6 +768,7 @@ export type InventoryItem = {
     id: string;
     name: string;
     quantity: number;
+    uom?: string | null;
     price: number;
     businessId: string;
     inventoryCategoryId: string;
@@ -780,6 +791,7 @@ export type RequestItem = {
     id: string;
     name: string;
     quantity: number;
+    uom?: string | null;
     price: number;
     inventoryItemId: string | null;
     utilizedQuantity?: number;
@@ -829,6 +841,10 @@ export type Request = {
     requesterName?: string;
     createdBy?: string; // ID of the user who actually created the request
     assignedToIds?: string[];
+    reviewedById?: string | null;
+    reviewedByName?: string | null;
+    reviewedAt?: string | null;
+    reviewNote?: string | null;
     approvedById?: string;
     receivedByName?: string;
     receivedById?: string;
@@ -838,6 +854,16 @@ export type Request = {
     vendorName?: string;
     vendorId?: string;
     vendorAddress?: string | null;
+    vendorContactPerson?: string | null;
+    vendorEmail?: string | null;
+    vendorPhone?: string | null;
+    vendorCode?: string | null;
+    buyerContactName?: string | null;
+    shipToName?: string | null;
+    shipToAddress?: string | null;
+    quoteRefNumber?: string | null;
+    validityPeriod?: string | null;
+    termsAndConditions?: string | null;
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
@@ -1092,6 +1118,8 @@ export type Supplier = {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  contactPerson?: string | null;
+  vendorCode?: string | null;
   businessId: string;
   created_at: string;
 };

@@ -31,9 +31,16 @@ import {
 import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
 import {
   canPerformSignatoryWorkflowAction,
+  performRequestReviewAction,
   performRequestApprovalAction,
   performRequestReceiptAction,
 } from "@/lib/request-signatory-actions";
+import {
+  RequestStandardPoPanel,
+  PoStandardDetailsState,
+  EMPTY_PO_STANDARD_DETAILS,
+  buildInitialPoDetails,
+} from "@/components/request-standard-po-panel";
 import { syncRequestItemsWithInventory } from "@/lib/inventory-reversal-utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -221,6 +228,7 @@ export function AccountantWorkflowDesk() {
     currency,
     exchangeRates,
     businessProfile,
+    updateBusinessProfile,
     loggedInUser,
     addJobOrder,
     updateJobOrder,
@@ -348,6 +356,13 @@ export function AccountantWorkflowDesk() {
   const [voucherRequesterSignatoryTitle, setVoucherRequesterSignatoryTitle] = useState<string>('');
   const [voucherRequesterSignerName, setVoucherRequesterSignerName] = useState<string>('');
   const [voucherRequesterSignatureUrl, setVoucherRequesterSignatureUrl] = useState<string>('');
+  const [voucherReviewerSignatory, setVoucherReviewerSignatory] = useState<string>('');
+  const [voucherReviewerSignatoryTitle, setVoucherReviewerSignatoryTitle] = useState<string>('');
+  const [voucherReviewerSignerName, setVoucherReviewerSignerName] = useState<string>('');
+  const [voucherReviewerSignatureUrl, setVoucherReviewerSignatureUrl] = useState<string>('');
+  const [voucherPoDetails, setVoucherPoDetails] = useState<PoStandardDetailsState>(EMPTY_PO_STANDARD_DETAILS);
+  const [isSavingVoucherPoDetails, setIsSavingVoucherPoDetails] = useState(false);
+  const [isSavingVoucherDefaultTerms, setIsSavingVoucherDefaultTerms] = useState(false);
   const [voucherAuthorizerSignatory, setVoucherAuthorizerSignatory] = useState<string>('');
   const [voucherAuthorizerSignatoryTitle, setVoucherAuthorizerSignatoryTitle] = useState<string>('');
   const [voucherAuthorizerSignerName, setVoucherAuthorizerSignerName] = useState<string>('');
@@ -3259,6 +3274,19 @@ export function AccountantWorkflowDesk() {
     setVoucherRequesterSignerName(reqName);
     setVoucherRequesterSignatureUrl(reqUser?.signatureUrl || '');
 
+    // Reviewer
+    const reviewApproval = (exp.approvals || []).find(a => (a?.userName || '').includes('(Reviewed)'));
+    const rawReviewName = reviewApproval ? reviewApproval.userName.replace(/\s*\(Reviewed\)\s*$/, '').trim() : '';
+    const reviewerUser = exp.reviewedById ? users.find(u => u.id === exp.reviewedById) : null;
+    const revName = exp.reviewedByName || reviewerUser?.name || rawReviewName || '';
+    const matchedRevUser = users.find(u => u.name === revName || u.id === exp.reviewedById);
+    setVoucherReviewerSignatory(revName);
+    setVoucherReviewerSignatoryTitle(matchedRevUser?.portfolio || matchedRevUser?.department || (revName ? 'Reviewer' : ''));
+    setVoucherReviewerSignerName(revName);
+    setVoucherReviewerSignatureUrl(matchedRevUser?.signatureUrl || '');
+
+    setVoucherPoDetails(buildInitialPoDetails(exp, suppliers, businessProfile?.defaultPoTerms));
+
     // Authorizer
     const verbalApproval = (exp.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
     const approverUser = exp.approvedById ? users.find(u => u.id === exp.approvedById) : null;
@@ -3285,6 +3313,108 @@ export function AccountantWorkflowDesk() {
     setVoucherReceivedBySignatureUrl(matchedRecUser?.signatureUrl || '');
 
     setIsPrintVoucherModalOpen(true);
+  };
+
+  const handleDeskReviewExpense = async (exp: Request) => {
+    if (!loggedInUser) return;
+    try {
+      const result = await performRequestReviewAction({
+        request: exp,
+        reviewerUser: loggedInUser,
+        reviewerName: loggedInUser.name || 'Reviewer',
+        actorUser: loggedInUser,
+      });
+      if (result.performed) {
+        toast({
+          title: "Marked For Review",
+          description: `Request #${exp.purchaseOrderNumber || exp.id.substring(0, 7)} reviewed by ${loggedInUser.name}. Ready for final approval.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Review Action Failed",
+        description: err.message || "Could not mark request for review.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleVoucherReviewerUpdate = async (name: string, title: string, matchedUser?: User | null) => {
+    setVoucherReviewerSignatory(name);
+    setVoucherReviewerSignatoryTitle(title);
+    if (!name || !selectedExpense) return;
+    try {
+      const result = await performRequestReviewAction({
+        request: selectedExpense,
+        reviewerUser: matchedUser || users.find((u) => u.name === name) || null,
+        reviewerName: name,
+        actorUser: loggedInUser,
+      });
+      if (result.performed) {
+        setSelectedExpense(result.updatedRequest);
+        toast({
+          title: "Review Action Recorded",
+          description: `Request #${selectedExpense.purchaseOrderNumber || selectedExpense.id.substring(0, 7)} marked For Review by ${name}.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Review Action Failed",
+        description: err.message || "Could not record review action.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleVoucherSavePoDetails = async () => {
+    if (!selectedExpense) return;
+    setIsSavingVoucherPoDetails(true);
+    try {
+      const updates: Partial<Request> = {
+        shipToName: voucherPoDetails.shipToName.trim() || null,
+        shipToAddress: voucherPoDetails.shipToAddress.trim() || null,
+        quoteRefNumber: voucherPoDetails.quoteRefNumber.trim() || null,
+        validityPeriod: voucherPoDetails.validityPeriod.trim() || null,
+        vendorContactPerson: voucherPoDetails.vendorContactPerson.trim() || null,
+        vendorPhone: voucherPoDetails.vendorPhone.trim() || null,
+        vendorEmail: voucherPoDetails.vendorEmail.trim() || null,
+        vendorCode: voucherPoDetails.vendorCode.trim() || null,
+        termsAndConditions: voucherPoDetails.termsAndConditions.trim() || null,
+      };
+      await updateDoc(doc(db, 'requests', selectedExpense.id), updates);
+      setSelectedExpense(prev => (prev ? { ...prev, ...updates } : prev));
+      toast({
+        title: "PO Details Saved",
+        description: "Ship To, supplier contact, quote ref, and terms saved to this request.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Save Failed",
+        description: err.message || "Could not save PO details.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingVoucherPoDetails(false);
+    }
+  };
+
+  const handleVoucherSaveDefaultPoTerms = async (terms: string) => {
+    setIsSavingVoucherDefaultTerms(true);
+    try {
+      await updateBusinessProfile({ defaultPoTerms: terms.trim() || null });
+      toast({
+        title: "Company Default PO Terms Updated",
+        description: "All new Purchase Orders will automatically pre-fill with these terms.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Update Failed",
+        description: err.message || "Could not save default PO terms to Settings.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingVoucherDefaultTerms(false);
+    }
   };
 
   const handleVoucherAuthorizerUpdate = async (name: string, title: string, matchedUser?: User | null) => {
@@ -5234,9 +5364,16 @@ export function AccountantWorkflowDesk() {
 
                               if (exp.status === "Pending" || exp.status === "For Review") {
                                 return (
-                                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
-                                    <Clock className="h-3 w-3" /> Phase 1: Pending Approval
-                                  </Badge>
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
+                                      <Clock className="h-3 w-3" /> {exp.status === "For Review" ? "Phase 1: For Review" : "Phase 1: Pending Approval"}
+                                    </Badge>
+                                    {exp.reviewedByName && (
+                                      <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
+                                        Reviewed by {exp.reviewedByName}
+                                      </span>
+                                    )}
+                                  </div>
                                 );
                               }
 
@@ -5346,19 +5483,33 @@ export function AccountantWorkflowDesk() {
                                   Boolean(exp.isPurchaseForStock);
                                 const hasPayments = (exp.payments && exp.payments.length > 0) || exp.isDisbursed;
 
-                                // Phase 1: Pending Approval
+                                // Phase 1: Pending Review / Approval
                                 if (exp.status === "Pending" || exp.status === "For Review") {
                                   return (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-8 text-xs border-amber-500 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950 font-medium"
-                                      onClick={() => handleOpenAdminApproval(exp)}
-                                      title="Record Admin/Management Approval"
-                                    >
-                                      <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
-                                      Approve
-                                    </Button>
+                                    <div className="flex items-center gap-1.5">
+                                      {exp.status === "Pending" && !exp.reviewedByName && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-8 text-xs border-indigo-500 text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950 font-medium"
+                                          onClick={() => handleDeskReviewExpense(exp)}
+                                          title="Mark Request as Reviewed (moves to For Review)"
+                                        >
+                                          <Check className="h-3.5 w-3.5 mr-1 text-indigo-600" />
+                                          Review
+                                        </Button>
+                                      )}
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 text-xs border-amber-500 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950 font-medium"
+                                        onClick={() => handleOpenAdminApproval(exp)}
+                                        title="Record Admin/Management Approval"
+                                      >
+                                        <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                                        Approve
+                                      </Button>
+                                    </div>
                                   );
                                 }
 
@@ -9869,6 +10020,15 @@ export function AccountantWorkflowDesk() {
                   setVoucherRequesterSignerName(name);
                   setVoucherRequesterSignatureUrl(sigUrl);
                 }}
+                reviewerSignatory={voucherReviewerSignatory}
+                reviewerSignatoryTitle={voucherReviewerSignatoryTitle}
+                onReviewerSignatoryChange={handleVoucherReviewerUpdate}
+                reviewerSignerName={voucherReviewerSignerName}
+                reviewerSignatureUrl={voucherReviewerSignatureUrl}
+                onReviewerSignerChange={(name, sigUrl) => {
+                  setVoucherReviewerSignerName(name);
+                  setVoucherReviewerSignatureUrl(sigUrl);
+                }}
                 authorizerSignatory={voucherAuthorizerSignatory}
                 authorizerSignatoryTitle={voucherAuthorizerSignatoryTitle}
                 onAuthorizerSignatoryChange={handleVoucherAuthorizerUpdate}
@@ -10026,6 +10186,17 @@ export function AccountantWorkflowDesk() {
               </div>
             </div>
 
+            <RequestStandardPoPanel
+              details={voucherPoDetails}
+              onChange={setVoucherPoDetails}
+              defaultCompanyTerms={businessProfile?.defaultPoTerms}
+              onSaveToRequest={handleVoucherSavePoDetails}
+              onSaveAsDefaultTerms={handleVoucherSaveDefaultPoTerms}
+              isSavingPoDetails={isSavingVoucherPoDetails}
+              isSavingDefaultTerms={isSavingVoucherDefaultTerms}
+              isRequestMode={isVoucherRequestMode}
+            />
+
             <RequestDocumentSignatoriesCard
               users={users}
               loggedInUser={loggedInUser}
@@ -10045,6 +10216,13 @@ export function AccountantWorkflowDesk() {
               onRequesterSignerChange={(name, sigUrl) => {
                 setVoucherRequesterSignerName(name);
                 setVoucherRequesterSignatureUrl(sigUrl);
+              }}
+              reviewerSignatory={voucherReviewerSignatory}
+              reviewerSignerName={voucherReviewerSignerName}
+              onReviewerSignatoryChange={handleVoucherReviewerUpdate}
+              onReviewerSignerChange={(name, sigUrl) => {
+                setVoucherReviewerSignerName(name);
+                setVoucherReviewerSignatureUrl(sigUrl);
               }}
               authorizerSignatory={voucherAuthorizerSignatory}
               authorizerSignerName={voucherAuthorizerSignerName}
@@ -10084,6 +10262,11 @@ export function AccountantWorkflowDesk() {
                     requesterSignatoryTitle={voucherRequesterSignatoryTitle}
                     requesterSignerName={voucherRequesterSignerName}
                     requesterSignatureUrl={voucherRequesterSignatureUrl}
+                    reviewerSignatory={voucherReviewerSignatory}
+                    reviewerSignatoryTitle={voucherReviewerSignatoryTitle}
+                    reviewerSignerName={voucherReviewerSignerName}
+                    reviewerSignatureUrl={voucherReviewerSignatureUrl}
+                    reviewerDate={selectedExpense.reviewedAt || undefined}
                     authorizerSignatory={voucherAuthorizerSignatory}
                     authorizerSignatoryTitle={voucherAuthorizerSignatoryTitle}
                     authorizerSignerName={voucherAuthorizerSignerName}
@@ -10092,6 +10275,15 @@ export function AccountantWorkflowDesk() {
                     receivedBySignatoryTitle={voucherReceivedBySignatoryTitle}
                     receivedBySignerName={voucherReceivedBySignerName}
                     receivedBySignatureUrl={voucherReceivedBySignatureUrl}
+                    shipToName={voucherPoDetails.shipToName}
+                    shipToAddress={voucherPoDetails.shipToAddress}
+                    quoteRefNumber={voucherPoDetails.quoteRefNumber}
+                    validityPeriod={voucherPoDetails.validityPeriod}
+                    vendorContactPerson={voucherPoDetails.vendorContactPerson}
+                    vendorPhone={voucherPoDetails.vendorPhone}
+                    vendorEmail={voucherPoDetails.vendorEmail}
+                    vendorCode={voucherPoDetails.vendorCode}
+                    termsAndConditions={voucherPoDetails.termsAndConditions}
                   />
                 )}
               </div>

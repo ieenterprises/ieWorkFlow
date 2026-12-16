@@ -22,13 +22,19 @@ export interface RequestDocumentSignatoriesCardProps {
   onRequesterSignatoryChange: (name: string, title: string) => void;
   onRequesterSignerChange: (name: string, signatureUrl: string) => void;
 
-  // 3. Approved By
+  // 3. Reviewed By
+  reviewerSignatory: string;
+  reviewerSignerName: string;
+  onReviewerSignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
+  onReviewerSignerChange: (name: string, signatureUrl: string) => void;
+
+  // 4. Approved By
   authorizerSignatory: string;
   authorizerSignerName: string;
   onAuthorizerSignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
   onAuthorizerSignerChange: (name: string, signatureUrl: string) => void;
 
-  // 4. Received By
+  // 5. Received By
   receivedBySignatory: string;
   receivedBySignerName: string;
   onReceivedBySignatoryChange: (name: string, title: string, matchedUser?: User | null) => void;
@@ -48,6 +54,10 @@ export function RequestDocumentSignatoriesCard({
   requesterSignerName,
   onRequesterSignatoryChange,
   onRequesterSignerChange,
+  reviewerSignatory,
+  reviewerSignerName,
+  onReviewerSignatoryChange,
+  onReviewerSignerChange,
   authorizerSignatory,
   authorizerSignerName,
   onAuthorizerSignatoryChange,
@@ -76,12 +86,12 @@ export function RequestDocumentSignatoriesCard({
         </div>
         <span className="text-[11px] text-muted-foreground">
           {canTriggerWorkflowActions
-            ? 'Select signers or use "Sign For" • Updating Approved By / Received By performs Approval & Receipt actions'
+            ? 'Select signers or use "Sign For" • Updating Reviewed By / Approved By / Received By performs workflow actions'
             : 'Select signers or use "Sign For"'}
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
         {/* 1. Initiator (Before Requested By) */}
         <div className="p-2.5 rounded border bg-background space-y-2">
           <div className="flex items-center justify-between">
@@ -251,11 +261,124 @@ export function RequestDocumentSignatoriesCard({
           )}
         </div>
 
-        {/* 3. Approved By (Triggers Approval Action) */}
+        {/* 3. Reviewed By (Triggers Review Action -> For Review) */}
         <div className="p-2.5 rounded border bg-background space-y-2">
           <div className="flex items-center justify-between">
             <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              3. Approved By:
+              3. Reviewed By:
+            </Label>
+            {reviewerSignatory && (
+              <button
+                type="button"
+                onClick={() => {
+                  onReviewerSignatoryChange("", "", null);
+                  onReviewerSignerChange("", "");
+                }}
+                className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="space-y-1">
+            <Label className="text-[10px] text-muted-foreground">Signatory (Name on form):</Label>
+            <Select
+              value={reviewerSignatory || "NONE"}
+              onValueChange={(val) => {
+                if (val === "NONE") {
+                  onReviewerSignatoryChange("", "", null);
+                } else {
+                  const u = users.find((x) => x.name === val || x.id === val);
+                  const name = u ? u.name : val;
+                  onReviewerSignatoryChange(
+                    name,
+                    u?.portfolio || u?.department || "Reviewer",
+                    u || null
+                  );
+                  if (!reviewerSignerName) {
+                    onReviewerSignerChange(name, u?.signatureUrl || "");
+                  }
+                }
+              }}
+            >
+              <SelectTrigger className="h-7 text-xs bg-background">
+                <SelectValue placeholder="Select Reviewer..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                  — None (Blank) —
+                </SelectItem>
+                {users.map((u) => (
+                  <SelectItem key={u.id} value={u.name} className="text-xs">
+                    {u.name} {u.portfolio ? `(${u.portfolio})` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <Label className="text-[10px] text-muted-foreground">Signed By (Signature):</Label>
+              {reviewerSignerName && reviewerSignatory && reviewerSignerName !== reviewerSignatory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const u = users.find((x) => x.name === reviewerSignatory);
+                    onReviewerSignerChange(reviewerSignatory, u?.signatureUrl || "");
+                  }}
+                  className="text-[10px] text-indigo-600 hover:underline"
+                >
+                  Same as Rev
+                </button>
+              )}
+            </div>
+            <Select
+              value={reviewerSignerName || reviewerSignatory || "NONE"}
+              onValueChange={(val) => {
+                if (val === "NONE") {
+                  onReviewerSignerChange("", "");
+                } else {
+                  const u = users.find((x) => x.name === val || x.id === val);
+                  onReviewerSignerChange(u ? u.name : val, u?.signatureUrl || "");
+                }
+              }}
+            >
+              <SelectTrigger className="h-7 text-xs bg-background">
+                <SelectValue placeholder="Select Signer..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                  — None (Blank Signature) —
+                </SelectItem>
+                {users.map((u) => (
+                  <SelectItem key={u.id} value={u.name} className="text-xs">
+                    {u.name} {u.signatureUrl ? "✓ (Signature on file)" : "(No signature)"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {reviewerSignerName && (
+            <div className="pt-0.5">
+              {reviewerSignatory &&
+              reviewerSignerName.trim().toLowerCase() !== reviewerSignatory.trim().toLowerCase() ? (
+                <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block truncate">
+                  Signing <span className="underline">For:</span> {reviewerSignatory}
+                </span>
+              ) : (
+                <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium block truncate">
+                  Signing for themself
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 4. Approved By (Triggers Approval Action) */}
+        <div className="p-2.5 rounded border bg-background space-y-2">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              4. Approved By:
             </Label>
             {authorizerSignatory && (
               <button
@@ -364,7 +487,7 @@ export function RequestDocumentSignatoriesCard({
           )}
         </div>
 
-        {/* 4. Received By (Triggers Receipt / Issuance Action) */}
+        {/* 5. Received By (Triggers Receipt / Issuance Action) */}
         <div
           className={`p-2.5 rounded border bg-background space-y-2 ${
             isRequestMode ? "opacity-50 pointer-events-none" : ""
@@ -372,7 +495,7 @@ export function RequestDocumentSignatoriesCard({
         >
           <div className="flex items-center justify-between">
             <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              4. Received By:{" "}
+              5. Received By:{" "}
               {isRequestMode && (
                 <span className="text-[10px] font-normal text-muted-foreground">(Hidden in Request Mode)</span>
               )}
