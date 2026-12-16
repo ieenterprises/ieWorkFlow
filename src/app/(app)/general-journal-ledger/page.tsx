@@ -641,12 +641,20 @@ export default function GeneralJournalLedgerPage() {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const name = formData.get("name") as string;
+    const contactPerson = (formData.get("contactPerson") as string) || '';
     const email = formData.get("email") as string;
     const phone = formData.get("phone") as string;
+    const address = (formData.get("address") as string) || '';
   
     if (!name) { toast({ title: "Name is required", variant: "destructive" }); return; }
     try {
-      await addSupplier({ name, email, phone });
+      await addSupplier({
+        name,
+        email,
+        phone,
+        address: address.trim() || null,
+        contactPerson: contactPerson.trim() || null,
+      });
       toast({ title: "Supplier Created", description: `"${name}" has been added.` });
       setIsNewVendorDialogOpen(false);
       setVendorPopoverOpen(false);
@@ -1247,12 +1255,20 @@ export default function GeneralJournalLedgerPage() {
                     <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
                 </div>
                 <div className="space-y-2">
+                    <Label htmlFor="new-vendor-contact">Contact Person</Label>
+                    <Input id="new-vendor-contact" name="contactPerson" placeholder="Supplier contact person..." />
+                </div>
+                <div className="space-y-2">
                     <Label htmlFor="new-vendor-email">Email</Label>
                     <Input id="new-vendor-email" name="email" type="email" />
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="new-vendor-phone">Phone</Label>
                     <Input id="new-vendor-phone" name="phone" />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-address">Address</Label>
+                    <Textarea id="new-vendor-address" name="address" placeholder="Vendor physical address..." />
                 </div>
                 </div>
                 <DialogFooter>

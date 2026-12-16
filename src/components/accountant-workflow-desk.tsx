@@ -438,6 +438,8 @@ export function AccountantWorkflowDesk() {
   // Supplier Quick Creation
   const [isNewSupplierDialogOpen, setIsNewSupplierDialogOpen] = useState(false);
   const [newSupplierName, setNewSupplierName] = useState("");
+  const [newSupplierContactPerson, setNewSupplierContactPerson] = useState("");
+  const [newSupplierCode, setNewSupplierCode] = useState("");
   const [newSupplierEmail, setNewSupplierEmail] = useState("");
   const [newSupplierPhone, setNewSupplierPhone] = useState("");
   const [newSupplierAddress, setNewSupplierAddress] = useState("");
@@ -1598,6 +1600,8 @@ export function AccountantWorkflowDesk() {
       const suppId = `supp_${Date.now()}`;
       await addSupplier({
         name: newSupplierName.trim(),
+        contactPerson: newSupplierContactPerson.trim() || null,
+        vendorCode: newSupplierCode.trim() || null,
         email: newSupplierEmail.trim() || null,
         phone: newSupplierPhone.trim() || null,
         address: newSupplierAddress.trim() || null,
@@ -1608,6 +1612,8 @@ export function AccountantWorkflowDesk() {
       setIsNewSupplierDialogOpen(false);
       setVendorPopoverOpen(false);
       setNewSupplierName("");
+      setNewSupplierContactPerson("");
+      setNewSupplierCode("");
       setNewSupplierEmail("");
       setNewSupplierPhone("");
       setNewSupplierAddress("");
@@ -11200,6 +11206,26 @@ export function AccountantWorkflowDesk() {
                   placeholder="Vendor / store / artisan name..."
                   required
                 />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="desk-supplier-contact">Contact Person</Label>
+                  <Input
+                    id="desk-supplier-contact"
+                    value={newSupplierContactPerson}
+                    onChange={(e) => setNewSupplierContactPerson(e.target.value)}
+                    placeholder="Supplier contact name..."
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="desk-supplier-code">Vendor No. / ID</Label>
+                  <Input
+                    id="desk-supplier-code"
+                    value={newSupplierCode}
+                    onChange={(e) => setNewSupplierCode(e.target.value)}
+                    placeholder="e.g. VND-00142"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="desk-supplier-email">Email</Label>

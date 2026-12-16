@@ -176,6 +176,19 @@ export const getSupplierColumns = (
   {
     accessorKey: "name",
     header: "Name",
+    cell: ({ row }) => (
+      <div className="flex flex-col">
+        <span className="font-medium">{row.original.name}</span>
+        {row.original.vendorCode && (
+          <span className="text-[11px] text-muted-foreground font-mono">{row.original.vendorCode}</span>
+        )}
+      </div>
+    ),
+  },
+  {
+    accessorKey: "contactPerson",
+    header: "Contact Person",
+    cell: ({ row }) => row.original.contactPerson || <span className="text-muted-foreground text-xs">—</span>,
   },
   {
     accessorKey: "email",

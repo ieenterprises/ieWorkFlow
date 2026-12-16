@@ -31,7 +31,7 @@ const EMPTY_CUSTOMER: Partial<Customer> = {
   defaultBankAccountId: "",
   defaultBankAccountIds: [],
 };
-const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "", address: "" };
+const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "", address: "", contactPerson: "", vendorCode: "" };
 
 export default function ClientBasePage() {
   const { 
@@ -153,6 +153,8 @@ export default function ClientBasePage() {
         email: editingSupplier.email, 
         phone: editingSupplier.phone,
         address: editingSupplier.address,
+        contactPerson: editingSupplier.contactPerson?.trim() || null,
+        vendorCode: editingSupplier.vendorCode?.trim() || null,
     };
 
     try {
@@ -454,6 +456,16 @@ export default function ClientBasePage() {
               <div className="space-y-2">
                   <Label htmlFor="supplier-name">Name</Label>
                   <Input id="supplier-name" value={editingSupplier.name || ""} onChange={(e) => setEditingSupplier(p => ({...p, name: e.target.value}))} required />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                    <Label htmlFor="supplier-contact-person">Contact Person</Label>
+                    <Input id="supplier-contact-person" placeholder="e.g. John Doe" value={editingSupplier.contactPerson || ""} onChange={(e) => setEditingSupplier(p => ({...p, contactPerson: e.target.value}))} />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="supplier-vendor-code">Vendor No. / ID</Label>
+                    <Input id="supplier-vendor-code" placeholder="e.g. VND-00142" value={editingSupplier.vendorCode || ""} onChange={(e) => setEditingSupplier(p => ({...p, vendorCode: e.target.value}))} />
+                </div>
               </div>
               <div className="space-y-2">
                   <Label htmlFor="supplier-email">Email</Label>
