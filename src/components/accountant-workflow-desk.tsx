@@ -3371,6 +3371,9 @@ export function AccountantWorkflowDesk() {
     setIsSavingVoucherPoDetails(true);
     try {
       const updates: Partial<Request> = {
+        vendorId: voucherPoDetails.vendorId.trim() || '',
+        vendorName: voucherPoDetails.vendorName.trim() || '',
+        vendorAddress: voucherPoDetails.vendorAddress.trim() || null,
         shipToName: voucherPoDetails.shipToName.trim() || null,
         shipToAddress: voucherPoDetails.shipToAddress.trim() || null,
         quoteRefNumber: voucherPoDetails.quoteRefNumber.trim() || null,
@@ -3380,8 +3383,9 @@ export function AccountantWorkflowDesk() {
         vendorEmail: voucherPoDetails.vendorEmail.trim() || null,
         vendorCode: voucherPoDetails.vendorCode.trim() || null,
         termsAndConditions: voucherPoDetails.termsAndConditions.trim() || null,
+        poDisplayMode: voucherPoDetails.displayMode || 'supplier_and_terms',
       };
-      await updateDoc(doc(db, 'requests', selectedExpense.id), updates);
+      await updateDoc(doc(db, 'requests', selectedExpense.id), sanitizeFirestoreData(updates));
       setSelectedExpense(prev => (prev ? { ...prev, ...updates } : prev));
       toast({
         title: "PO Details Saved",
@@ -10189,6 +10193,8 @@ export function AccountantWorkflowDesk() {
             <RequestStandardPoPanel
               details={voucherPoDetails}
               onChange={setVoucherPoDetails}
+              suppliers={suppliers}
+              businessProfile={businessProfile}
               defaultCompanyTerms={businessProfile?.defaultPoTerms}
               onSaveToRequest={handleVoucherSavePoDetails}
               onSaveAsDefaultTerms={handleVoucherSaveDefaultPoTerms}
@@ -10275,6 +10281,8 @@ export function AccountantWorkflowDesk() {
                     receivedBySignatoryTitle={voucherReceivedBySignatoryTitle}
                     receivedBySignerName={voucherReceivedBySignerName}
                     receivedBySignatureUrl={voucherReceivedBySignatureUrl}
+                    vendorName={voucherPoDetails.vendorName}
+                    vendorAddress={voucherPoDetails.vendorAddress}
                     shipToName={voucherPoDetails.shipToName}
                     shipToAddress={voucherPoDetails.shipToAddress}
                     quoteRefNumber={voucherPoDetails.quoteRefNumber}
@@ -10284,6 +10292,7 @@ export function AccountantWorkflowDesk() {
                     vendorEmail={voucherPoDetails.vendorEmail}
                     vendorCode={voucherPoDetails.vendorCode}
                     termsAndConditions={voucherPoDetails.termsAndConditions}
+                    poDisplayMode={voucherPoDetails.displayMode}
                   />
                 )}
               </div>

@@ -1415,6 +1415,9 @@ export default function RequestsPage() {
     const liveTarget = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
     try {
       const updates: Partial<Request> = {
+        vendorId: poStandardDetails.vendorId.trim() || '',
+        vendorName: poStandardDetails.vendorName.trim() || '',
+        vendorAddress: poStandardDetails.vendorAddress.trim() || null,
         shipToName: poStandardDetails.shipToName.trim() || null,
         shipToAddress: poStandardDetails.shipToAddress.trim() || null,
         quoteRefNumber: poStandardDetails.quoteRefNumber.trim() || null,
@@ -1424,8 +1427,9 @@ export default function RequestsPage() {
         vendorEmail: poStandardDetails.vendorEmail.trim() || null,
         vendorCode: poStandardDetails.vendorCode.trim() || null,
         termsAndConditions: poStandardDetails.termsAndConditions.trim() || null,
+        poDisplayMode: poStandardDetails.displayMode || 'supplier_and_terms',
       };
-      await updateDoc(doc(db, 'requests', liveTarget.id), updates);
+      await updateDoc(doc(db, 'requests', liveTarget.id), sanitizeFirestoreData(updates));
       const updatedReq: Request = { ...liveTarget, ...updates };
       syncUpdatedRequestLocal(updatedReq);
       setRequisitionToPrint(updatedReq);
@@ -1556,6 +1560,9 @@ export default function RequestsPage() {
       reviewedById: targetRequest.reviewedById || null,
       reviewedByName: targetRequest.reviewedByName || null,
       reviewedAt: targetRequest.reviewedAt || null,
+      vendorId: poStandardDetails.vendorId || targetRequest.vendorId || undefined,
+      vendorName: poStandardDetails.vendorName || targetRequest.vendorName || undefined,
+      vendorAddress: poStandardDetails.vendorAddress || targetRequest.vendorAddress || null,
       vendorContactPerson: poStandardDetails.vendorContactPerson || targetRequest.vendorContactPerson || null,
       vendorPhone: poStandardDetails.vendorPhone || targetRequest.vendorPhone || null,
       vendorEmail: poStandardDetails.vendorEmail || targetRequest.vendorEmail || null,
@@ -1565,6 +1572,7 @@ export default function RequestsPage() {
       quoteRefNumber: poStandardDetails.quoteRefNumber || targetRequest.quoteRefNumber || null,
       validityPeriod: poStandardDetails.validityPeriod || targetRequest.validityPeriod || null,
       termsAndConditions: poStandardDetails.termsAndConditions || targetRequest.termsAndConditions || null,
+      poDisplayMode: poStandardDetails.displayMode || targetRequest.poDisplayMode || 'supplier_and_terms',
     };
 
     const newRecord: GeneratedDocumentRecord<RequestItem> = {
@@ -1615,6 +1623,7 @@ export default function RequestsPage() {
       poQuoteRef: poStandardDetails.quoteRefNumber || null,
       poValidity: poStandardDetails.validityPeriod || null,
       poTermsAndConditions: poStandardDetails.termsAndConditions || null,
+      poDisplayMode: poStandardDetails.displayMode || 'supplier_and_terms',
     };
 
     const existingHistory = targetRequest.generatedHistory || [];
@@ -4518,6 +4527,8 @@ export default function RequestsPage() {
                 <RequestStandardPoPanel
                     details={poStandardDetails}
                     onChange={setPoStandardDetails}
+                    suppliers={suppliers}
+                    businessProfile={businessProfile}
                     defaultCompanyTerms={businessProfile?.defaultPoTerms}
                     onSaveToRequest={!activeHistoryRecord ? handleSavePoDetailsToRequest : undefined}
                     onSaveAsDefaultTerms={handleSaveDefaultPoTerms}
@@ -4606,6 +4617,8 @@ export default function RequestsPage() {
                                 receivedBySignatoryTitle={receivedBySignatoryTitle}
                                 receivedBySignerName={receivedBySignerName}
                                 receivedBySignatureUrl={receivedBySignatureUrl}
+                                vendorName={poStandardDetails.vendorName}
+                                vendorAddress={poStandardDetails.vendorAddress}
                                 shipToName={poStandardDetails.shipToName}
                                 shipToAddress={poStandardDetails.shipToAddress}
                                 quoteRefNumber={poStandardDetails.quoteRefNumber}
@@ -4615,6 +4628,7 @@ export default function RequestsPage() {
                                 vendorEmail={poStandardDetails.vendorEmail}
                                 vendorCode={poStandardDetails.vendorCode}
                                 termsAndConditions={poStandardDetails.termsAndConditions}
+                                poDisplayMode={poStandardDetails.displayMode}
                             />
                             <RequestMergedPreviewSheets
                                 isOpen={isPrintDialogOpen}

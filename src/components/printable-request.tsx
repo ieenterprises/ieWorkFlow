@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { Request } from "@/lib/types";
+import type { PoDisplayMode, Request } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -27,6 +27,8 @@ type PrintableRequestProps = {
   initiatorEmail?: string;
 
   // Standard PO Details & Terms Overrides
+  vendorName?: string;
+  vendorAddress?: string;
   shipToName?: string;
   shipToAddress?: string;
   quoteRefNumber?: string;
@@ -36,6 +38,7 @@ type PrintableRequestProps = {
   vendorEmail?: string;
   vendorCode?: string;
   termsAndConditions?: string;
+  poDisplayMode?: PoDisplayMode;
 
   // Signatories
   requesterSignatory?: string;
@@ -73,6 +76,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     isVendorMode,
     initiatorName,
     initiatorEmail,
+    vendorName,
+    vendorAddress,
     shipToName,
     shipToAddress,
     quoteRefNumber,
@@ -82,6 +87,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     vendorEmail,
     vendorCode,
     termsAndConditions,
+    poDisplayMode,
     requesterSignatory,
     requesterSignatoryTitle,
     requesterSignerName,
@@ -280,10 +286,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       return null;
     }, [suppliers, data.vendorId, data.vendorName]);
 
-    const resolvedSupplierName = (data.vendorName && data.vendorName !== '—')
-      ? data.vendorName
-      : (matchedSupplier?.name || '');
-    const resolvedSupplierAddress = data.vendorAddress || matchedSupplier?.address || '';
+    const resolvedSupplierName = vendorName !== undefined
+      ? vendorName.trim()
+      : ((data.vendorName && data.vendorName !== '—') ? data.vendorName : (matchedSupplier?.name || ''));
+    const resolvedSupplierAddress = vendorAddress !== undefined
+      ? vendorAddress.trim()
+      : (data.vendorAddress || matchedSupplier?.address || '');
     const resolvedSupplierContact = vendorContactPerson !== undefined
       ? vendorContactPerson
       : (data.vendorContactPerson ?? matchedSupplier?.contactPerson ?? '');
@@ -297,12 +305,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       ? vendorCode
       : (data.vendorCode ?? matchedSupplier?.vendorCode ?? '');
 
-    const resolvedShipToName = shipToName !== undefined
-      ? shipToName
-      : (data.shipToName ?? businessProfile?.name ?? '');
-    const resolvedShipToAddress = shipToAddress !== undefined
-      ? shipToAddress
-      : (data.shipToAddress ?? businessProfile?.address ?? '');
+    const effectiveShipToNameOverride = shipToName !== undefined ? shipToName.trim() : (data.shipToName || '').trim();
+    const effectiveShipToAddressOverride = shipToAddress !== undefined ? shipToAddress.trim() : (data.shipToAddress || '').trim();
+    const resolvedBuyerName = effectiveShipToNameOverride || businessProfile?.name || '';
+    const resolvedBuyerAddress = effectiveShipToAddressOverride || businessProfile?.address || '';
     const resolvedQuoteRef = quoteRefNumber !== undefined
       ? quoteRefNumber
       : (data.quoteRefNumber ?? '');
@@ -315,7 +321,23 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         : (data.termsAndConditions ?? businessProfile?.defaultPoTerms ?? '')
     ).trim();
 
-    const showSupplierBuyerBox = !isRequestMode && type === 'Requisition' && !isFromStock;
+    const activePoDisplayMode: PoDisplayMode = poDisplayMode || data.poDisplayMode || 'supplier_and_terms';
+    const canShowPoMetaBoxes = !isRequestMode && type === 'Requisition' && !isFromStock;
+    const showSupplierBox = canShowPoMetaBoxes && (
+      activePoDisplayMode === 'supplier_only' ||
+      activePoDisplayMode === 'supplier_and_buyer' ||
+      activePoDisplayMode === 'supplier_and_terms' ||
+      activePoDisplayMode === 'all'
+    );
+    const showBuyerBox = canShowPoMetaBoxes && (
+      activePoDisplayMode === 'supplier_and_buyer' ||
+      activePoDisplayMode === 'all'
+    );
+    const showTermsBox = !isRequestMode && Boolean(resolvedTerms) && (
+      activePoDisplayMode === 'terms_only' ||
+      activePoDisplayMode === 'supplier_and_terms' ||
+      activePoDisplayMode === 'all'
+    );
     const showUomColumn = !isRequestMode && (Boolean(isVendorMode) || (data.items || []).some(it => Boolean(it.uom && String(it.uom).trim())));
     
     const requestSubtotal = useMemo(() => {
@@ -421,93 +443,132 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </div>
         )}
 
-        {showSupplierBuyerBox && (
+        {(showSupplierBox || showBuyerBox) && (
           <section className="my-2 border border-black text-xs">
-            <div className="grid grid-cols-2 divide-x divide-black">
-              <div className="p-2.5 space-y-1">
-                <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
-                  Supplier / Vendor Details
-                </h3>
-                <div className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[11px]">
-                  <span className="font-semibold text-gray-600">Supplier:</span>
-                  <span className="font-bold text-gray-900">{resolvedSupplierName || 'N/A'}</span>
-                  {resolvedSupplierAddress && (
-                    <>
-                      <span className="font-semibold text-gray-600">Address:</span>
-                      <span className="text-gray-800">{resolvedSupplierAddress}</span>
-                    </>
-                  )}
-                  {resolvedSupplierContact && (
-                    <>
-                      <span className="font-semibold text-gray-600">Contact:</span>
-                      <span className="text-gray-900 font-medium">{resolvedSupplierContact}</span>
-                    </>
-                  )}
-                  {resolvedSupplierEmail && (
-                    <>
-                      <span className="font-semibold text-gray-600">Email:</span>
-                      <span className="text-gray-800">{resolvedSupplierEmail}</span>
-                    </>
-                  )}
-                  {resolvedSupplierPhone && (
-                    <>
-                      <span className="font-semibold text-gray-600">Telephone:</span>
-                      <span className="text-gray-800">{resolvedSupplierPhone}</span>
-                    </>
-                  )}
-                  {resolvedSupplierCode && (
-                    <>
-                      <span className="font-semibold text-gray-600">Vendor No.:</span>
-                      <span className="font-mono text-gray-900">{resolvedSupplierCode}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-2.5 space-y-1">
-                <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
-                  Buyer &amp; Ship To
-                </h3>
-                <div className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[11px]">
-                  <span className="font-semibold text-gray-600">Buyer:</span>
-                  <span className="font-bold text-gray-900">{businessProfile?.name || 'N/A'}</span>
-                  {businessProfile?.address && (
-                    <>
-                      <span className="font-semibold text-gray-600">Address:</span>
-                      <span className="text-gray-800">{businessProfile.address}</span>
-                    </>
-                  )}
-                  {(data.buyerContactName || resolvedInitiatorName) && (
-                    <>
-                      <span className="font-semibold text-gray-600">Contact:</span>
-                      <span className="text-gray-900 font-medium">{data.buyerContactName || resolvedInitiatorName}</span>
-                    </>
-                  )}
-                  {(resolvedInitiatorEmail || businessProfile?.email) && (
-                    <>
-                      <span className="font-semibold text-gray-600">Email:</span>
-                      <span className="text-gray-800">{resolvedInitiatorEmail || businessProfile?.email}</span>
-                    </>
-                  )}
-                  {businessProfile?.phone && (
-                    <>
-                      <span className="font-semibold text-gray-600">Telephone:</span>
-                      <span className="text-gray-800">{businessProfile.phone}</span>
-                    </>
-                  )}
-                  {(resolvedShipToName || resolvedShipToAddress) && (
-                    <>
-                      <span className="font-semibold text-gray-800 pt-0.5 border-t border-gray-200 mt-0.5">Ship To:</span>
-                      <div className="pt-0.5 border-t border-gray-200 mt-0.5 text-gray-900">
-                        {resolvedShipToName && <p className="font-semibold">{resolvedShipToName}</p>}
-                        {resolvedShipToAddress && resolvedShipToAddress !== resolvedShipToName && (
-                          <p className="text-gray-700">{resolvedShipToAddress}</p>
+            <div className={cn("grid", showSupplierBox && showBuyerBox ? "grid-cols-2 divide-x divide-black" : "grid-cols-1")}>
+              {showSupplierBox && (
+                <div className="p-2.5 space-y-1">
+                  <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
+                    Supplier / Vendor Details
+                  </h3>
+                  <div className={cn(
+                    "gap-x-4 gap-y-0.5 text-[11px]",
+                    showBuyerBox ? "grid grid-cols-[88px_1fr]" : "grid grid-cols-2"
+                  )}>
+                    {showBuyerBox ? (
+                      <>
+                        <span className="font-semibold text-gray-600">Supplier:</span>
+                        <span className="font-bold text-gray-900">{resolvedSupplierName || 'N/A'}</span>
+                        {resolvedSupplierAddress && (
+                          <>
+                            <span className="font-semibold text-gray-600">Address:</span>
+                            <span className="text-gray-800">{resolvedSupplierAddress}</span>
+                          </>
                         )}
-                      </div>
-                    </>
-                  )}
+                        {resolvedSupplierContact && (
+                          <>
+                            <span className="font-semibold text-gray-600">Contact:</span>
+                            <span className="text-gray-900 font-medium">{resolvedSupplierContact}</span>
+                          </>
+                        )}
+                        {resolvedSupplierEmail && (
+                          <>
+                            <span className="font-semibold text-gray-600">Email:</span>
+                            <span className="text-gray-800">{resolvedSupplierEmail}</span>
+                          </>
+                        )}
+                        {resolvedSupplierPhone && (
+                          <>
+                            <span className="font-semibold text-gray-600">Telephone:</span>
+                            <span className="text-gray-800">{resolvedSupplierPhone}</span>
+                          </>
+                        )}
+                        {resolvedSupplierCode && (
+                          <>
+                            <span className="font-semibold text-gray-600">Vendor No.:</span>
+                            <span className="font-mono text-gray-900">{resolvedSupplierCode}</span>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-[82px_1fr] gap-x-2 gap-y-0.5">
+                          <span className="font-semibold text-gray-600">Supplier:</span>
+                          <span className="font-bold text-gray-900">{resolvedSupplierName || 'N/A'}</span>
+                          {resolvedSupplierAddress && (
+                            <>
+                              <span className="font-semibold text-gray-600">Address:</span>
+                              <span className="text-gray-800">{resolvedSupplierAddress}</span>
+                            </>
+                          )}
+                          {resolvedSupplierCode && (
+                            <>
+                              <span className="font-semibold text-gray-600">Vendor No.:</span>
+                              <span className="font-mono text-gray-900">{resolvedSupplierCode}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-[82px_1fr] gap-x-2 gap-y-0.5">
+                          {resolvedSupplierContact && (
+                            <>
+                              <span className="font-semibold text-gray-600">Contact:</span>
+                              <span className="text-gray-900 font-medium">{resolvedSupplierContact}</span>
+                            </>
+                          )}
+                          {resolvedSupplierEmail && (
+                            <>
+                              <span className="font-semibold text-gray-600">Email:</span>
+                              <span className="text-gray-800">{resolvedSupplierEmail}</span>
+                            </>
+                          )}
+                          {resolvedSupplierPhone && (
+                            <>
+                              <span className="font-semibold text-gray-600">Telephone:</span>
+                              <span className="text-gray-800">{resolvedSupplierPhone}</span>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {showBuyerBox && (
+                <div className="p-2.5 space-y-1">
+                  <h3 className="font-bold text-[11px] uppercase tracking-wider text-gray-800 border-b border-gray-300 pb-0.5">
+                    Buyer &amp; Ship To
+                  </h3>
+                  <div className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+                    <span className="font-semibold text-gray-600">Buyer:</span>
+                    <span className="font-bold text-gray-900">{resolvedBuyerName || 'N/A'}</span>
+                    {resolvedBuyerAddress && (
+                      <>
+                        <span className="font-semibold text-gray-600">Address:</span>
+                        <span className="text-gray-800">{resolvedBuyerAddress}</span>
+                      </>
+                    )}
+                    {(data.buyerContactName || resolvedInitiatorName) && (
+                      <>
+                        <span className="font-semibold text-gray-600">Contact:</span>
+                        <span className="text-gray-900 font-medium">{data.buyerContactName || resolvedInitiatorName}</span>
+                      </>
+                    )}
+                    {(resolvedInitiatorEmail || businessProfile?.email) && (
+                      <>
+                        <span className="font-semibold text-gray-600">Email:</span>
+                        <span className="text-gray-800">{resolvedInitiatorEmail || businessProfile?.email}</span>
+                      </>
+                    )}
+                    {businessProfile?.phone && (
+                      <>
+                        <span className="font-semibold text-gray-600">Telephone:</span>
+                        <span className="text-gray-800">{businessProfile.phone}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
             {(resolvedQuoteRef || resolvedValidity) && (
               <div className="border-t border-black px-2.5 py-1 bg-gray-50 flex flex-wrap items-center gap-x-6 gap-y-0.5 text-[11px]">
@@ -537,7 +598,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
                     <span className="font-medium text-gray-600">Assigned To:</span>
                     <span className="whitespace-pre-wrap text-gray-900">{fullAssigneeName || 'Unassigned'}</span>
-                    {!showSupplierBuyerBox && type === 'Requisition' && !isFromStock && resolvedSupplierName && (
+                    {!showSupplierBox && type === 'Requisition' && !isFromStock && resolvedSupplierName && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>
                             <div className="flex flex-col">
@@ -832,7 +893,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </div>
               )}
 
-              {resolvedTerms && (
+              {showTermsBox && (
                 <div className="mt-3 border border-black text-xs break-inside-avoid">
                   <div className="bg-gray-800 text-white px-2.5 py-1 font-bold text-[11px] uppercase tracking-wider">
                     Terms and Conditions / Specific Instructions

@@ -410,6 +410,7 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     poQuoteRef?: string | null;
     poValidity?: string | null;
     poTermsAndConditions?: string | null;
+    poDisplayMode?: PoDisplayMode | null;
     hideInvoicePaymentStatus?: boolean | null;
     isVendorMode?: boolean | null;
     hideRentalTotal?: boolean | null;
@@ -832,6 +833,14 @@ export type SaleDetails = {
     saleDocuments?: DocumentReference[];
 };
 
+export type PoDisplayMode =
+    | 'supplier_and_terms'
+    | 'supplier_only'
+    | 'supplier_and_buyer'
+    | 'terms_only'
+    | 'all'
+    | 'none';
+
 export type Request = {
     id: string;
     purchaseOrderNumber?: string;
@@ -864,6 +873,7 @@ export type Request = {
     quoteRefNumber?: string | null;
     validityPeriod?: string | null;
     termsAndConditions?: string | null;
+    poDisplayMode?: PoDisplayMode | null;
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
