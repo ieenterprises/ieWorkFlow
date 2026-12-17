@@ -4,11 +4,11 @@
 services:
   - type: web
     name: ieworkflow-app
-    runtime: image
-    image:
-      url: ghcr.io/ieenterprises/ieworkflow:main
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: starter
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/health
     disk:
       name: ieworkflow-data
       mountPath: /app/data
