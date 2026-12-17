@@ -15,12 +15,16 @@ import {
   RequisitionReviewActionModal,
   ReviewModalActionMode,
 } from '@/components/requisition-review-action-modal';
+import { DashboardNewRequestModal } from '@/components/dashboard-new-request-modal';
 import {
   getRequisitionWorkflowTab,
+  moveRequestToReview,
+  forwardRequestAfterReview,
   submitReviewedForApproval,
   returnRequestForReReview,
   cancelRequestAtReview,
 } from '@/lib/request-signatory-actions';
+import { getCurrencySymbol } from '@/lib/currency';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -133,6 +137,12 @@ export default function DashboardPage() {
     
     const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
     const [reviewingRequest, setReviewingRequest] = useState<DashboardRequestRow | null>(null);
+    const [reviewModalComment, setReviewModalComment] = useState<string>('');
+    const [isNextEmployeeDialogOpen, setIsNextEmployeeDialogOpen] = useState(false);
+    const [pendingReviewSubmission, setPendingReviewSubmission] = useState<{ request: Request; comment: string } | null>(null);
+    const [nextSequenceUserId, setNextSequenceUserId] = useState<string>('');
+    const [nextSequenceAction, setNextSequenceAction] = useState<'next_review' | 'for_approval'>('next_review');
+    const [isNewRequestModalOpen, setIsNewRequestModalOpen] = useState(false);
     const [dashboardReviewModal, setDashboardReviewModal] = useState<{ request: Request; mode: ReviewModalActionMode } | null>(null);
     const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
     const [reassigningTo, setReassigningTo] = useState<string | null>(null);
@@ -215,12 +225,11 @@ export default function DashboardPage() {
         if (!loggedInUser) return [];
         return requests
             .filter(req => {
-                // If requestedById is specified, this request belongs to that specific user (even if created on their behalf)
-                if (req.requestedById) {
-                    return req.requestedById === loggedInUser.id;
-                }
-                // Fallback for legacy requests without requestedById: match createdBy
-                return req.createdBy === loggedInUser.id;
+                // Include requests made for the user, legacy requests created by them, or newly created requests awaiting Move for Review
+                if (req.requestedById === loggedInUser.id) return true;
+                if (!req.requestedById && req.createdBy === loggedInUser.id) return true;
+                if (req.createdBy === loggedInUser.id && getRequisitionWorkflowTab(req) === 'request') return true;
+                return false;
             })
             .map(req => {
                 let approverName = 'N/A';
@@ -274,6 +283,7 @@ export default function DashboardPage() {
 
     const handleOpenReviewDialog = (request: DashboardRequestRow) => {
         setReviewingRequest(request);
+        setReviewModalComment('');
         setIsReviewDialogOpen(true);
     };
 
@@ -290,7 +300,7 @@ export default function DashboardPage() {
 
                 const newApproval = {
                     userId: loggedInUser.id,
-                    userName: loggedInUser.name,
+                    userName: `${loggedInUser.name} (Approved)`,
                     date: new Date().toISOString(),
                 };
                 const updatedApprovals = [...(req.approvals || []), newApproval];
@@ -304,6 +314,7 @@ export default function DashboardPage() {
                     updateData.status = 'Approved';
                     updateData.workflowStage = 'approved';
                     updateData.approvedById = loggedInUser.id; // final approver
+                    updateData.assignedToIds = [];
                 } else {
                     updateData.assignedToIds = req.approvalHierarchy[nextLevel].userIds;
                 }
@@ -404,7 +415,18 @@ export default function DashboardPage() {
         const targetReq = dashboardReviewModal.request;
         const targetUser = selectedUserId ? users.find((u) => u.id === selectedUserId) : undefined;
         try {
-            if (mode === "move_to_approval" && targetUser) {
+            if (mode === "move_to_review" && targetUser) {
+                await moveRequestToReview({
+                    request: targetReq,
+                    reviewerUser: targetUser,
+                    actorUser: loggedInUser,
+                    note,
+                });
+                toast({
+                    title: "Moved for Review",
+                    description: `Request sent to ${targetUser.name}'s Assigned Requests for Review & Approval.`,
+                });
+            } else if (mode === "move_to_approval" && targetUser) {
                 await submitReviewedForApproval({
                     request: targetReq,
                     approverUser: targetUser,
@@ -446,6 +468,50 @@ export default function DashboardPage() {
                 description: err.message || "Could not update request workflow.",
                 variant: "destructive",
             });
+        }
+    };
+
+    const handleSubmitReviewAndChooseNext = () => {
+        if (!reviewingRequest || reviewingRequest.isAssetReport) return;
+        const reqItem = reviewingRequest as Request;
+        setPendingReviewSubmission({
+            request: reqItem,
+            comment: reviewModalComment.trim(),
+        });
+        setNextSequenceUserId('');
+        setNextSequenceAction('next_review');
+        setIsReviewDialogOpen(false);
+        setIsNextEmployeeDialogOpen(true);
+    };
+
+    const handleConfirmNextSequenceEmployee = async () => {
+        if (!pendingReviewSubmission || !nextSequenceUserId || !loggedInUser) return;
+        const nextUser = users.find((u) => u.id === nextSequenceUserId);
+        if (!nextUser) return;
+        setIsSubmitting(true);
+        try {
+            await forwardRequestAfterReview({
+                request: pendingReviewSubmission.request,
+                nextUser,
+                nextAction: nextSequenceAction,
+                actorUser: loggedInUser,
+                reviewComment: pendingReviewSubmission.comment,
+            });
+            toast({
+                title: nextSequenceAction === "for_approval" ? "Sent for Final Approval" : "Moved to Next Reviewer",
+                description: `Request moved to ${nextUser.name}'s Assigned Requests for Review & Approval.`,
+            });
+            setIsNextEmployeeDialogOpen(false);
+            setPendingReviewSubmission(null);
+            setReviewModalComment('');
+        } catch (err: any) {
+            toast({
+                title: "Failed to Move Request",
+                description: err.message || "Could not forward request.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -871,8 +937,8 @@ export default function DashboardPage() {
         }
     };
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleOpenReviewDialog, handleAcknowledgeReport, handleOpenResponseDialog), [loggedInUser]);
-    const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleOpenReviewDialog, handleAcknowledgeReport, handleOpenResponseDialog, handleApprove, currency), [loggedInUser, currency]);
+    const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails, (req) => setDashboardReviewModal({ request: req, mode: "move_to_review" })), [loggedInUser]);
 
 
     if (!loggedInUser) {
@@ -997,11 +1063,17 @@ export default function DashboardPage() {
             <Separator />
 
             <Card>
-                 <CardHeader>
-                    <CardTitle>My Requests Status</CardTitle>
-                    <CardDescription>
-                        Track the status of items you have requested.
-                    </CardDescription>
+                 <CardHeader className="flex flex-row items-center justify-between gap-4">
+                    <div>
+                        <CardTitle>My Request</CardTitle>
+                        <CardDescription>
+                            Create requests, move new requests for review, and track approval status.
+                        </CardDescription>
+                    </div>
+                    <Button size="sm" onClick={() => setIsNewRequestModalOpen(true)} className="shrink-0">
+                        <PlusCircle className="mr-1.5 h-4 w-4" />
+                        New Request
+                    </Button>
                 </CardHeader>
                 <CardContent>
                      <DataTable
@@ -1011,8 +1083,11 @@ export default function DashboardPage() {
                         <DataTableToolbar
                             filterColumn="jobOrder"
                             statuses={[
+                                { value: "Pending", label: "Pending" },
+                                { value: "For Review", label: "For Review" },
                                 { value: "Approved", label: "Approved" },
                                 { value: "Completed", label: "Completed" },
+                                { value: "Rejected", label: "Cancelled" },
                             ]}
                         />
                      </DataTable>
@@ -1137,20 +1212,25 @@ export default function DashboardPage() {
                                 </>
                             ) : (
                                 <>
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
                                         {(() => {
                                             const reqItem = reviewingRequest as Request;
                                             const stage = getRequisitionWorkflowTab(reqItem);
+                                            const requesterPerson = users.find((u) => u.id === reqItem.requestedById);
                                             return (
                                                 <>
-                                                    <Badge variant="outline" className="text-xs">
-                                                        Stage: {stage === 'review' ? 'In Review' : stage === 'pending_approval' ? 'Pending Approval' : 'Request'}
-                                                    </Badge>
-                                                    {reqItem.reviewedByName && (
-                                                        <span className="text-xs text-indigo-700 font-medium">
-                                                            Reviewed by {reqItem.reviewedByName}
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="font-mono font-semibold text-xs text-foreground">
+                                                            #{reqItem.purchaseOrderNumber || reqItem.id.substring(0, 8)}
                                                         </span>
-                                                    )}
+                                                        <Badge variant="outline" className="text-xs">
+                                                            {stage === 'review' ? 'In Review' : stage === 'pending_approval' ? 'Pending Approval' : 'Request'}
+                                                        </Badge>
+                                                    </div>
+                                                    <span className="text-xs text-muted-foreground">
+                                                        Request For: <strong className="text-foreground">{requesterPerson?.name || 'N/A'}</strong>
+                                                        {reqItem.vendorName && reqItem.vendorName !== '—' ? ` • Vendor: ${reqItem.vendorName}` : ''}
+                                                    </span>
                                                 </>
                                             );
                                         })()}
@@ -1169,13 +1249,98 @@ export default function DashboardPage() {
                                     <div>
                                         <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Price</TableHead></TableRow></TableHeader>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Item</TableHead>
+                                                    <TableHead className="text-right">Qty</TableHead>
+                                                    <TableHead className="text-center">UoM</TableHead>
+                                                    <TableHead className="text-right">Price</TableHead>
+                                                    <TableHead className="text-right">Total</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
                                             <TableBody>
-                                                {(((reviewingRequest as Request).items || [])).map(item => (
-                                                    <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price ?? 0).toFixed(2)}</TableCell></TableRow>
-                                                ))}
+                                                {(((reviewingRequest as Request).items || [])).map(item => {
+                                                    const sym = getCurrencySymbol((reviewingRequest as Request).currency || currency);
+                                                    const qty = Number(item.quantity) || 0;
+                                                    const price = Number(item.price) || 0;
+                                                    return (
+                                                        <TableRow key={item.id}>
+                                                            <TableCell>{item.name}</TableCell>
+                                                            <TableCell className="text-right">{qty}</TableCell>
+                                                            <TableCell className="text-center font-mono text-xs">{item.uom || 'EA'}</TableCell>
+                                                            <TableCell className="text-right">{sym}{price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                            <TableCell className="text-right font-semibold">{sym}{(qty * price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })}
                                             </TableBody>
+                                            <TableFooter>
+                                                <TableRow>
+                                                    <TableCell colSpan={4} className="text-right font-bold">Total Cost</TableCell>
+                                                    <TableCell className="text-right font-bold">
+                                                        {getCurrencySymbol((reviewingRequest as Request).currency || currency)}
+                                                        {((reviewingRequest as Request).totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    </TableCell>
+                                                </TableRow>
+                                            </TableFooter>
                                         </Table>
+                                    </div>
+                                    {((reviewingRequest as Request).approvals || []).length > 0 && (
+                                        <>
+                                            <Separator />
+                                            <div className="space-y-1.5">
+                                                <h4 className="font-semibold text-sm">Review &amp; Movement Notes</h4>
+                                                <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                                                    {((reviewingRequest as Request).approvals || []).map((ap, idx) => (
+                                                        <div key={idx} className="rounded border bg-muted/30 p-2 text-xs">
+                                                            <div className="flex justify-between gap-2 font-medium text-foreground">
+                                                                <span>{ap.userName}</span>
+                                                                <span className="text-[10px] text-muted-foreground">
+                                                                    {ap.date ? (() => { try { return format(new Date(ap.date), 'MMM d, h:mm a'); } catch { return ''; } })() : ''}
+                                                                </span>
+                                                            </div>
+                                                            {ap.note && <p className="text-muted-foreground mt-0.5 italic">&ldquo;{ap.note}&rdquo;</p>}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                    {((reviewingRequest as Request).requestDocuments || []).length > 0 && (
+                                        <>
+                                            <Separator />
+                                            <div className="space-y-1.5">
+                                                <h4 className="font-semibold text-sm">Attached Documents</h4>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {((reviewingRequest as Request).requestDocuments || []).map((docRef, idx) => (
+                                                        <Button
+                                                            key={idx}
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-7 text-xs gap-1"
+                                                            onClick={() => handlePreviewDocument(docRef)}
+                                                        >
+                                                            <Paperclip className="h-3 w-3" />
+                                                            <span className="truncate max-w-[180px]">{docRef.path.split('/').pop()}</span>
+                                                        </Button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                    <Separator />
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="dashboard-review-comment" className="text-sm font-semibold">
+                                            Your Review / Comment
+                                        </Label>
+                                        <Textarea
+                                            id="dashboard-review-comment"
+                                            rows={3}
+                                            value={reviewModalComment}
+                                            onChange={(e) => setReviewModalComment(e.target.value)}
+                                            placeholder="Enter your review notes or observations before forwarding to the next person..."
+                                        />
                                     </div>
                                 </>
                             )}
@@ -1194,15 +1359,6 @@ export default function DashboardPage() {
                                     >
                                         <XCircle className="mr-2 h-4 w-4" /> Cancel Request
                                     </Button>
-                                    {stage === 'review' && (
-                                        <Button
-                                            className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                                            disabled={isSubmitting}
-                                            onClick={() => setDashboardReviewModal({ request: reqItem, mode: "move_to_approval" })}
-                                        >
-                                            <UserCheck className="mr-2 h-4 w-4" /> Move for Approval
-                                        </Button>
-                                    )}
                                     {stage === 'pending_approval' && (
                                         <Button
                                             variant="outline"
@@ -1213,14 +1369,13 @@ export default function DashboardPage() {
                                             <RotateCcw className="mr-2 h-4 w-4 text-amber-600" /> Send Back to Review
                                         </Button>
                                     )}
-                                    <Button variant="outline" onClick={() => setIsReassignDialogOpen(true)} disabled={isSubmitting}>
-                                        <UserPlus className="mr-2 h-4 w-4" /> Move/Re-assign
+                                    <Button
+                                        className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                                        disabled={isSubmitting}
+                                        onClick={handleSubmitReviewAndChooseNext}
+                                    >
+                                        <Send className="mr-2 h-4 w-4" /> Submit Review
                                     </Button>
-                                    {stage !== 'review' && (
-                                        <Button onClick={() => handleApprove(reviewingRequest)} disabled={isSubmitting}>
-                                            {isSubmitting ? <Loader2 className="animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />} Approve
-                                        </Button>
-                                    )}
                                 </>
                             );
                         })() : (
@@ -1293,6 +1448,91 @@ export default function DashboardPage() {
                 users={users}
                 loggedInUser={loggedInUser}
                 onConfirm={handleConfirmDashboardReviewAction}
+            />
+
+            <Dialog
+                open={isNextEmployeeDialogOpen}
+                onOpenChange={(open) => {
+                    if (!open && !isSubmitting) {
+                        setIsNextEmployeeDialogOpen(false);
+                        setPendingReviewSubmission(null);
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-[460px]">
+                    <DialogHeader>
+                        <DialogTitle>Select Next Person in Sequence</DialogTitle>
+                        <DialogDescription>
+                            Choose who this reviewed request should move to next (for another review or final approval).
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        {pendingReviewSubmission?.comment && (
+                            <div className="rounded border bg-muted/40 p-2.5 text-xs">
+                                <span className="font-semibold text-foreground block mb-0.5">Your Review Comment:</span>
+                                <p className="text-muted-foreground italic">&ldquo;{pendingReviewSubmission.comment}&rdquo;</p>
+                            </div>
+                        )}
+                        <div className="space-y-1.5">
+                            <Label>Move To (Employee) *</Label>
+                            <Select value={nextSequenceUserId} onValueChange={setNextSequenceUserId}>
+                                <SelectTrigger>
+                                    <SelectValue placeholder="Select an employee..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {users
+                                        .filter((u) => u.id !== loggedInUser?.id)
+                                        .map((u) => (
+                                            <SelectItem key={u.id} value={u.id}>
+                                                {u.name} {u.department ? `(${u.department})` : ''}
+                                            </SelectItem>
+                                        ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label>Next Step Stage</Label>
+                            <Select
+                                value={nextSequenceAction}
+                                onValueChange={(v) => setNextSequenceAction(v as 'next_review' | 'for_approval')}
+                            >
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="next_review">Next Review (Continue Review Sequence)</SelectItem>
+                                    <SelectItem value="for_approval">Final Approval Stage (Pending Approval)</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setIsNextEmployeeDialogOpen(false);
+                                setIsReviewDialogOpen(true);
+                            }}
+                            disabled={isSubmitting}
+                        >
+                            Back to Review
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleConfirmNextSequenceEmployee}
+                            disabled={!nextSequenceUserId || isSubmitting}
+                        >
+                            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            Send to Selected Employee
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <DashboardNewRequestModal
+                isOpen={isNewRequestModalOpen}
+                onClose={() => setIsNewRequestModalOpen(false)}
             />
 
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>

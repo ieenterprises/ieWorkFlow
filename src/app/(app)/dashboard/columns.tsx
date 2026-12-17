@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, AssetReport } from "@/lib/types"
+import { getRequisitionWorkflowTab } from "@/lib/request-signatory-actions"
+import { getCurrencySymbol } from "@/lib/currency"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -90,7 +92,9 @@ export type DashboardRequestRow = (Request | AssetReport) & {
 export const getAssignedRequestsColumns = (
     handleOpenReviewDialog: (request: DashboardRequestRow) => void,
     onAcknowledgeReport: (reportId: string, isRequest: boolean) => void,
-    onRespondToReport: (report: AssetReport) => void
+    onRespondToReport: (report: AssetReport) => void,
+    onApproveRequest?: (request: DashboardRequestRow) => void,
+    defaultCurrency: string = "NGN"
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -153,7 +157,9 @@ export const getAssignedRequestsColumns = (
         header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
         cell: ({ row }) => {
             if (row.original.isAssetReport) return 'N/A';
-            return `$${(row.original as Request).totalCost.toFixed(2)}`;
+            const req = row.original as Request;
+            const sym = getCurrencySymbol(req.currency || defaultCurrency);
+            return `${sym}${(req.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         },
         accessorFn: row => row.isAssetReport ? null : (row as Request).totalCost,
     },
@@ -161,12 +167,37 @@ export const getAssignedRequestsColumns = (
         accessorKey: "status",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
         cell: ({ row }) => {
-            const status = row.original.status;
-            let variant: "outline" | "secondary" = "outline";
-            if (status === 'For Review' || status === 'Submitted' || status === 'Pending') {
-                variant = "secondary";
+            const item = row.original;
+            if (item.isAssetReport) {
+                return <Badge variant="secondary">{item.status}</Badge>;
             }
-            return <Badge variant={variant}>{status}</Badge>
+            const req = item as Request;
+            const stage = getRequisitionWorkflowTab(req);
+            if (stage === 'review') {
+                return (
+                    <div className="flex flex-col gap-0.5">
+                        <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300 w-fit text-xs">
+                            In Review
+                        </Badge>
+                        {req.returnedForReviewReason && (
+                            <span className="text-[10px] text-amber-700 font-medium">Returned for Re-Review</span>
+                        )}
+                    </div>
+                );
+            }
+            if (stage === 'pending_approval') {
+                return (
+                    <div className="flex flex-col gap-0.5">
+                        <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 w-fit text-xs">
+                            Pending Approval
+                        </Badge>
+                        {req.reviewedByName && (
+                            <span className="text-[10px] text-indigo-700 font-medium">Reviewed by {req.reviewedByName}</span>
+                        )}
+                    </div>
+                );
+            }
+            return <Badge variant="secondary">{req.status}</Badge>;
         },
         filterFn: (row, id, value) => {
           return value.includes(row.getValue(id))
@@ -202,16 +233,28 @@ export const getAssignedRequestsColumns = (
             
             // This is for regular requests
             return (
-                 <Button size="sm" variant="outline" onClick={() => handleOpenReviewDialog(request)}>
-                    <Edit className="mr-2 h-4 w-4" /> Review
-                </Button>
+                <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => handleOpenReviewDialog(request)}>
+                        <Edit className="mr-1.5 h-3.5 w-3.5" /> Review
+                    </Button>
+                    {onApproveRequest && (
+                        <Button
+                            size="sm"
+                            className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => onApproveRequest(request)}
+                        >
+                            <CheckCircle className="mr-1.5 h-3.5 w-3.5" /> Approve
+                        </Button>
+                    )}
+                </div>
             )
         },
     },
 ];
 
 export const getDashboardColumns = (
-    onOpenRequestDetails: (request: Request) => void
+    onOpenRequestDetails: (request: Request) => void,
+    onMoveForReview?: (request: Request) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -248,9 +291,34 @@ export const getDashboardColumns = (
         accessorKey: "status",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
         cell: ({ row }) => {
-            const status = row.original.status;
-            const variant = status === 'Approved' ? 'default' : 'secondary';
-            return <Badge variant={variant}>{status}</Badge>
+            const req = row.original as Request;
+            const stage = getRequisitionWorkflowTab(req);
+            if (stage === 'cancelled') {
+                return <Badge variant="destructive">Cancelled</Badge>;
+            }
+            if (stage === 'request') {
+                return (
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
+                        Draft / Move for Review
+                    </Badge>
+                );
+            }
+            if (stage === 'review') {
+                return (
+                    <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
+                        In Review
+                    </Badge>
+                );
+            }
+            if (stage === 'pending_approval') {
+                return (
+                    <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-300 text-xs">
+                        Pending Approval
+                    </Badge>
+                );
+            }
+            const variant = req.status === 'Approved' ? 'default' : 'secondary';
+            return <Badge variant={variant}>{req.status}</Badge>;
         },
         filterFn: (row, id, value) => {
           return value.includes(row.getValue(id))
@@ -289,6 +357,35 @@ export const getDashboardColumns = (
                 );
             }
             return <span className="text-xs text-muted-foreground">—</span>;
+        },
+    },
+    {
+        id: "actions",
+        header: "Actions",
+        cell: ({ row }) => {
+            const request = row.original as Request;
+            const stage = getRequisitionWorkflowTab(request);
+            return (
+                <div className="flex items-center gap-1.5">
+                    {stage === 'request' && onMoveForReview && (
+                        <Button
+                            size="sm"
+                            className="h-8 text-xs bg-sky-600 hover:bg-sky-700 text-white"
+                            onClick={() => onMoveForReview(request)}
+                        >
+                            <Send className="mr-1.5 h-3.5 w-3.5" /> Move for Review
+                        </Button>
+                    )}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => onOpenRequestDetails(request)}
+                    >
+                        <Eye className="mr-1.5 h-3.5 w-3.5" /> Details
+                    </Button>
+                </div>
+            );
         },
     },
 ]

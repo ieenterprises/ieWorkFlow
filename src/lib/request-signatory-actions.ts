@@ -248,6 +248,50 @@ export async function submitReviewedForApproval(params: {
   return { ...request, ...updatePayload } as Request;
 }
 
+export async function forwardRequestAfterReview(params: {
+  request: Request;
+  nextUser: User;
+  nextAction: "next_review" | "for_approval";
+  actorUser?: User | null;
+  reviewComment?: string;
+}): Promise<Request> {
+  const { request, nextUser, nextAction, actorUser, reviewComment } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const actorName = actorUser?.name || "Reviewer";
+  const cleanComment = (reviewComment || "").trim();
+  const actionLabel =
+    nextAction === "for_approval"
+      ? `${actorName} (Reviewed → Sent to ${nextUser.name} for Approval)`
+      : `${actorName} (Reviewed → Moved to ${nextUser.name} for Next Review)`;
+
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: actionLabel,
+      date: nowIso,
+      ...(cleanComment ? { note: cleanComment } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    status: "For Review" as const,
+    workflowStage: nextAction === "for_approval" ? ("pending_approval" as const) : ("review" as const),
+    reviewedById: actorUser?.id || request.reviewedById || "",
+    reviewedByName: actorName,
+    reviewedAt: nowIso,
+    ...(cleanComment ? { reviewNote: cleanComment } : {}),
+    assignedToIds: [nextUser.id],
+    approvals: nextApprovals,
+    returnedForReviewReason: null,
+    isDeskItem: true,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+  return { ...request, ...updatePayload } as Request;
+}
+
 export async function returnRequestForReReview(params: {
   request: Request;
   reviewerUser: User;
