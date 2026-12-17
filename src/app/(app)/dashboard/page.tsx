@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus, Loader2, RotateCcw, XCircle } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus, Loader2, RotateCcw, XCircle, Info, ShieldCheck } from 'lucide-react';
 import {
   RequisitionReviewActionModal,
   ReviewModalActionMode,
@@ -138,6 +138,7 @@ export default function DashboardPage() {
     const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
     const [reviewingRequest, setReviewingRequest] = useState<DashboardRequestRow | null>(null);
     const [reviewModalComment, setReviewModalComment] = useState<string>('');
+    const [reviewConfirmAction, setReviewConfirmAction] = useState<'approve' | 'review' | null>(null);
     const [isNextEmployeeDialogOpen, setIsNextEmployeeDialogOpen] = useState(false);
     const [pendingReviewSubmission, setPendingReviewSubmission] = useState<{ request: Request; comment: string } | null>(null);
     const [nextSequenceUserId, setNextSequenceUserId] = useState<string>('');
@@ -283,10 +284,11 @@ export default function DashboardPage() {
     const handleOpenReviewDialog = (request: DashboardRequestRow) => {
         setReviewingRequest(request);
         setReviewModalComment('');
+        setReviewConfirmAction(null);
         setIsReviewDialogOpen(true);
     };
 
-    const handleApprove = async (request: DashboardRequestRow) => {
+    const handleApprove = async (request: DashboardRequestRow, approvalNote?: string) => {
         if (!loggedInUser) return;
         setIsSubmitting(true);
         try {
@@ -296,11 +298,13 @@ export default function DashboardPage() {
                 const req = request as Request;
                 const currentLevel = req.currentApprovalLevel ?? 0;
                 const nextLevel = currentLevel + 1;
+                const cleanNote = (approvalNote || '').trim();
 
                 const newApproval = {
                     userId: loggedInUser.id,
                     userName: `${loggedInUser.name} (Approved)`,
                     date: new Date().toISOString(),
+                    ...(cleanNote ? { note: cleanNote } : {}),
                 };
                 const updatedApprovals = [...(req.approvals || []), newApproval];
                 
@@ -326,6 +330,7 @@ export default function DashboardPage() {
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
         } finally {
             setIsSubmitting(false);
+            setReviewConfirmAction(null);
             setIsReviewDialogOpen(false);
         }
     };
@@ -1183,7 +1188,7 @@ export default function DashboardPage() {
             </Dialog>
             
             {/* Request Review Dialog */}
-            <Dialog open={isReviewDialogOpen} onOpenChange={setIsReviewDialogOpen}>
+            <Dialog open={isReviewDialogOpen} onOpenChange={(open) => { setIsReviewDialogOpen(open); if (!open) setReviewConfirmAction(null); }}>
                  <DialogContent className="max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>Review Request</DialogTitle>
@@ -1210,6 +1215,15 @@ export default function DashboardPage() {
                                 </>
                             ) : (
                                 <>
+                                    <div className="rounded-lg border border-blue-200 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-800 p-3 text-xs text-blue-950 dark:text-blue-200 space-y-1">
+                                        <div className="flex items-center gap-1.5 font-semibold text-blue-900 dark:text-blue-100">
+                                            <Info className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                                            <span>Approval vs. Review (Acknowledgement)</span>
+                                        </div>
+                                        <p className="leading-relaxed">
+                                            Select <strong>Approve</strong> only if you are the <strong>Final Authorizer</strong> granting final authorization to conclude this request. Select <strong>Submit Review</strong> if you are only contributing feedback and <strong>acknowledging awareness</strong> of this request before moving it to the next person in sequence.
+                                        </p>
+                                    </div>
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         {(() => {
                                             const reqItem = reviewingRequest as Request;
@@ -1351,6 +1365,13 @@ export default function DashboardPage() {
                             return (
                                 <>
                                     <Button
+                                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                        disabled={isSubmitting}
+                                        onClick={() => setReviewConfirmAction('approve')}
+                                    >
+                                        <CheckCircle className="mr-2 h-4 w-4" /> Approve
+                                    </Button>
+                                    <Button
                                         variant="destructive"
                                         disabled={isSubmitting}
                                         onClick={() => setDashboardReviewModal({ request: reqItem, mode: "cancel_request" })}
@@ -1370,7 +1391,7 @@ export default function DashboardPage() {
                                     <Button
                                         className="bg-indigo-600 hover:bg-indigo-700 text-white"
                                         disabled={isSubmitting}
-                                        onClick={handleSubmitReviewAndChooseNext}
+                                        onClick={() => setReviewConfirmAction('review')}
                                     >
                                         <Send className="mr-2 h-4 w-4" /> Submit Review
                                     </Button>
@@ -1447,6 +1468,87 @@ export default function DashboardPage() {
                 loggedInUser={loggedInUser}
                 onConfirm={handleConfirmDashboardReviewAction}
             />
+
+            <Dialog
+                open={Boolean(reviewConfirmAction)}
+                onOpenChange={(open) => {
+                    if (!open && !isSubmitting) {
+                        setReviewConfirmAction(null);
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-[480px]">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            {reviewConfirmAction === 'approve' ? (
+                                <>
+                                    <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                                    Confirm Final Authorization (Approve)
+                                </>
+                            ) : (
+                                <>
+                                    <Info className="h-5 w-5 text-indigo-600" />
+                                    Confirm Review &amp; Acknowledgement
+                                </>
+                            )}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {reviewConfirmAction === 'approve'
+                                ? "Approval is strictly for the Final Authorizer and completes the approval process."
+                                : "Submitting a review records your contribution and acknowledges awareness before forwarding."
+                            }
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3 py-2 text-xs">
+                        <div className="rounded-lg border border-blue-200 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-800 p-3 text-blue-950 dark:text-blue-200 leading-relaxed">
+                            <strong>Reminder:</strong> Choosing <strong>Approve</strong> means you are the <strong>Final Authorizer</strong> granting final authorization on this request (ending the sequence). Choosing <strong>Submit Review</strong> only contributes feedback and <strong>acknowledges awareness</strong> of the request.
+                        </div>
+                        <p className="text-sm font-medium text-foreground">
+                            {reviewConfirmAction === 'approve'
+                                ? "Are you confirming that you are the Final Authorizer for this request and wish to grant final approval?"
+                                : "Are you confirming that you are acknowledging awareness of this request and wish to proceed to select the next employee?"
+                            }
+                        </p>
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isSubmitting}
+                            onClick={() => setReviewConfirmAction(null)}
+                        >
+                            Go Back
+                        </Button>
+                        {reviewConfirmAction === 'approve' ? (
+                            <Button
+                                type="button"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    if (reviewingRequest) {
+                                        void handleApprove(reviewingRequest, reviewModalComment);
+                                    }
+                                }}
+                            >
+                                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                Yes, Confirm Final Approval
+                            </Button>
+                        ) : (
+                            <Button
+                                type="button"
+                                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setReviewConfirmAction(null);
+                                    handleSubmitReviewAndChooseNext();
+                                }}
+                            >
+                                Yes, Acknowledge &amp; Continue
+                            </Button>
+                        )}
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <Dialog
                 open={isNextEmployeeDialogOpen}

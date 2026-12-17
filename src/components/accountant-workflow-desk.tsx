@@ -29,6 +29,7 @@ import {
   User,
 } from "@/lib/types";
 import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
+import { SerialReviewTrailCell } from "@/components/serial-review-trail-cell";
 import {
   canPerformSignatoryWorkflowAction,
   performRequestReviewAction,
@@ -5051,7 +5052,7 @@ export function AccountantWorkflowDesk() {
                       <TableHead className="min-w-[160px]">Request For</TableHead>
                       <TableHead className="min-w-[280px]">Description</TableHead>
                       <TableHead className="min-w-[140px]">Amount</TableHead>
-                      <TableHead className="min-w-[170px]">Assigned To</TableHead>
+                      <TableHead className="min-w-[170px]">Reviewed By</TableHead>
                       <TableHead className="min-w-[150px]">Approved By</TableHead>
                       <TableHead className="min-w-[140px]">Status</TableHead>
                       <TableHead className="text-right min-w-[240px]">Actions</TableHead>
@@ -5256,70 +5257,9 @@ export function AccountantWorkflowDesk() {
                             )}
                           </TableCell>
 
-                          {/* Assigned To Column with Movement Flow */}
+                          {/* Reviewed By Column (Serial Order) */}
                           <TableCell className="whitespace-nowrap">
-                            {(() => {
-                              const assignedNames = (exp.assignedToIds || [])
-                                .map((id: string) => users.find((u) => u.id === id)?.name)
-                                .filter(Boolean) as string[];
-                              const approverUser = exp.approvedById ? users.find((u) => u.id === exp.approvedById) : null;
-                              let approverCleanName = approverUser?.name || null;
-                              if (!approverCleanName && exp.approvals && exp.approvals.length > 0) {
-                                const raw = exp.approvals[exp.approvals.length - 1].userName || "";
-                                approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
-                              }
-                              const isApprovedOrDone = exp.status === 'Approved' || exp.status === 'Completed' || Boolean(exp.isTreated) || Boolean(exp.approvals && exp.approvals.length > 0);
-
-                              const steps: { name: string; isFinalApprover: boolean }[] = [];
-                              assignedNames.forEach((name) => {
-                                steps.push({ name, isFinalApprover: false });
-                              });
-
-                              if (isApprovedOrDone && approverCleanName) {
-                                const existingIdx = steps.findIndex((s) => s.name.toLowerCase() === approverCleanName!.toLowerCase());
-                                if (existingIdx !== -1) {
-                                  steps[existingIdx].isFinalApprover = true;
-                                } else {
-                                  steps.push({ name: approverCleanName, isFinalApprover: true });
-                                }
-                              } else if (!isApprovedOrDone && approverCleanName && assignedNames.length === 0) {
-                                steps.push({ name: approverCleanName, isFinalApprover: false });
-                              }
-
-                              if (steps.length === 0) {
-                                return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
-                              }
-
-                              return (
-                                <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
-                                  {steps.map((step, idx) => {
-                                    const firstName = step.name.trim().split(/\s+/)[0] || step.name;
-                                    return (
-                                      <div key={idx} className="flex items-center gap-1">
-                                        {idx > 0 && (
-                                          <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
-                                            <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                                          </span>
-                                        )}
-                                        <Badge
-                                          variant={step.isFinalApprover ? "default" : "outline"}
-                                          className={cn(
-                                            "text-[11px] font-normal py-0 px-1.5 h-5",
-                                            step.isFinalApprover
-                                              ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
-                                              : "bg-muted/40 border-muted-foreground/30 text-foreground"
-                                          )}
-                                          title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
-                                        >
-                                          {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
-                                          {firstName}
-                                        </Badge>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              );
-                            })()}
+                            <SerialReviewTrailCell request={exp} users={users} />
                           </TableCell>
 
                           {/* Approved By Column */}
@@ -5849,7 +5789,7 @@ export function AccountantWorkflowDesk() {
                         <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
                         <TableHead className="min-w-[280px]">Description / Purpose</TableHead>
                         <TableHead className="min-w-[150px]">Requested By</TableHead>
-                        <TableHead className="min-w-[170px]">Assigned To</TableHead>
+                        <TableHead className="min-w-[170px]">Reviewed By</TableHead>
                         <TableHead className="min-w-[150px]">Approved By</TableHead>
                         <TableHead className="min-w-[110px]">Pending</TableHead>
                         <TableHead className="min-w-[130px]">Amount</TableHead>
@@ -5892,68 +5832,7 @@ export function AccountantWorkflowDesk() {
                               {req.requesterName || "Nobody"}
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
-                              {(() => {
-                                const assignedNames = ((req as any).assignedToIds || [])
-                                  .map((id: string) => users.find((u) => u.id === id)?.name)
-                                  .filter(Boolean) as string[];
-                                const approverUser = req.approvedById ? users.find((u) => u.id === req.approvedById) : null;
-                                let approverCleanName = approverUser?.name || null;
-                                if (!approverCleanName && (req as any).approvals && (req as any).approvals.length > 0) {
-                                  const raw = (req as any).approvals[(req as any).approvals.length - 1].userName || "";
-                                  approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
-                                }
-                                const isApprovedOrDone = req.status === 'Approved' || req.status === 'Completed' || Boolean((req as any).approvals && (req as any).approvals.length > 0);
-
-                                const steps: { name: string; isFinalApprover: boolean }[] = [];
-                                assignedNames.forEach((name) => {
-                                  steps.push({ name, isFinalApprover: false });
-                                });
-
-                                if (isApprovedOrDone && approverCleanName) {
-                                  const existingIdx = steps.findIndex((s) => s.name.toLowerCase() === approverCleanName!.toLowerCase());
-                                  if (existingIdx !== -1) {
-                                    steps[existingIdx].isFinalApprover = true;
-                                  } else {
-                                    steps.push({ name: approverCleanName, isFinalApprover: true });
-                                  }
-                                } else if (!isApprovedOrDone && approverCleanName && assignedNames.length === 0) {
-                                  steps.push({ name: approverCleanName, isFinalApprover: false });
-                                }
-
-                                if (steps.length === 0) {
-                                  return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
-                                }
-
-                                return (
-                                  <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
-                                    {steps.map((step, idx) => {
-                                      const firstName = step.name.trim().split(/\s+/)[0] || step.name;
-                                      return (
-                                        <div key={idx} className="flex items-center gap-1">
-                                          {idx > 0 && (
-                                            <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
-                                              <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                                            </span>
-                                          )}
-                                          <Badge
-                                            variant={step.isFinalApprover ? "default" : "outline"}
-                                            className={cn(
-                                              "text-[11px] font-normal py-0 px-1.5 h-5",
-                                              step.isFinalApprover
-                                                ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
-                                                : "bg-muted/40 border-muted-foreground/30 text-foreground"
-                                            )}
-                                            title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
-                                          >
-                                            {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
-                                            {firstName}
-                                          </Badge>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                );
-                              })()}
+                              <SerialReviewTrailCell request={req} users={users} />
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
                               {(() => {

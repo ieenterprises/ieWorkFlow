@@ -52,6 +52,8 @@ import {
   performRequestReviewAction,
   performRequestApprovalAction,
   performRequestReceiptAction,
+  buildSerialReviewTrail,
+  formatSerialReviewTrailSummary,
 } from "@/lib/request-signatory-actions";
 import {
   RequestStandardPoPanel,
@@ -416,9 +418,10 @@ export default function RequisitionsPage() {
           movementSteps.push({ name: approverCleanName, isFinalApprover: false });
         }
 
-        const fullAssigneeName = movementSteps.length > 0
-          ? movementSteps.map(s => s.isFinalApprover ? `${s.name} (Approved)` : s.name).join(' -> ')
-          : 'Unassigned';
+        const reviewTrail = buildSerialReviewTrail(req, users);
+        const fullAssigneeName = reviewTrail.length > 0
+          ? formatSerialReviewTrailSummary(reviewTrail)
+          : '—';
         
         const approvedByName = approverCleanName || (isApprovedOrDone ? 'Approved' : 'Pending');
         const createdByName = req.createdBy ? (users.find(u => u.id === req.createdBy)?.name || 'N/A') : (users.find(u => u.id === req.requestedById)?.name || 'N/A');
@@ -434,6 +437,7 @@ export default function RequisitionsPage() {
           approvedByName,
           currentAssigneeNames: assignedNames,
           movementSteps,
+          reviewTrail,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -2934,7 +2938,7 @@ export default function RequisitionsPage() {
         "Payment Status": req.paymentStatus || "Unpaid",
         "Status": req.status || "Pending",
         "Created By": users.find(u => u.id === (req as any).createdBy)?.name || "N/A",
-        "Assigned To": (req.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(", ") || "Unassigned",
+        "Reviewed By": formatSerialReviewTrailSummary(buildSerialReviewTrail(req, users)) || "—",
         "Approved By": users.find(u => u.id === req.approvedById)?.name || "Pending",
       }));
       const csvSummaryText = Papa.unparse(csvSummaryRows);

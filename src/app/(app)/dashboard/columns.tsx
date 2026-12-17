@@ -231,21 +231,12 @@ export const getAssignedRequestsColumns = (
                  return null;
             }
             
-            // This is for regular requests
+            // This is for regular requests: single Review button (Approval lives inside the Review modal)
             return (
                 <div className="flex items-center gap-1.5">
                     <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => handleOpenReviewDialog(request)}>
                         <Edit className="mr-1.5 h-3.5 w-3.5" /> Review
                     </Button>
-                    {onApproveRequest && (
-                        <Button
-                            size="sm"
-                            className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                            onClick={() => onApproveRequest(request)}
-                        >
-                            <CheckCircle className="mr-1.5 h-3.5 w-3.5" /> Approve
-                        </Button>
-                    )}
                 </div>
             )
         },

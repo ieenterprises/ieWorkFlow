@@ -595,3 +595,96 @@ export async function performRequestReceiptAction(params: {
     modeLabel: "Receipt Confirmed & Completed",
   };
 }
+
+export interface SerialReviewStep {
+  name: string;
+  status: "reviewed" | "returned" | "pending";
+  statusLabel: string;
+  date?: string;
+  note?: string;
+}
+
+/**
+ * Builds the chronological serial list of reviewers and current pending reviewer/approver
+ * (first person at the top, followed sequentially by each subsequent reviewer/holder).
+ */
+export function buildSerialReviewTrail(
+  req: Partial<Request> | null | undefined,
+  users: User[] = []
+): SerialReviewStep[] {
+  if (!req) return [];
+  const trail: SerialReviewStep[] = [];
+  const approvals = Array.isArray(req.approvals) ? req.approvals : [];
+
+  for (const ap of approvals) {
+    const rawName = (ap.userName || "").trim();
+    if (!rawName) continue;
+    const matchedUser = ap.userId ? users.find((u) => u.id === ap.userId) : undefined;
+    const lowerRaw = rawName.toLowerCase();
+
+    if (lowerRaw.includes("(reviewed")) {
+      const cleanName =
+        rawName.replace(/\s*\(reviewed[\s\S]*$/i, "").trim() || matchedUser?.name || rawName;
+      trail.push({
+        name: cleanName,
+        status: "reviewed",
+        statusLabel: "Reviewed",
+        date: ap.date,
+        note: (ap as any).note,
+      });
+    } else if (lowerRaw.includes("(returned")) {
+      const cleanName =
+        rawName.replace(/\s*\(returned[\s\S]*$/i, "").trim() || matchedUser?.name || rawName;
+      trail.push({
+        name: cleanName,
+        status: "returned",
+        statusLabel: "Returned",
+        date: ap.date,
+        note: (ap as any).note,
+      });
+    }
+  }
+
+  if (trail.length === 0 && req.reviewedByName && req.reviewedByName.trim()) {
+    trail.push({
+      name: req.reviewedByName.trim(),
+      status: "reviewed",
+      statusLabel: "Reviewed",
+      date: req.reviewedAt ?? undefined,
+      note: req.reviewNote ?? undefined,
+    });
+  }
+
+  const isTerminal =
+    req.status === "Approved" ||
+    req.status === "Completed" ||
+    req.status === "Rejected" ||
+    (req.status as string) === "Cancelled" ||
+    req.workflowStage === "approved" ||
+    req.workflowStage === "cancelled";
+
+  if (!isTerminal && Array.isArray(req.assignedToIds) && req.assignedToIds.length > 0) {
+    const pendingLabel =
+      req.workflowStage === "pending_approval"
+        ? "Pending"
+        : req.workflowStage === "review" || req.status === "For Review"
+        ? "In Review"
+        : "Pending";
+
+    for (const id of req.assignedToIds) {
+      const holder = users.find((u) => u.id === id);
+      if (!holder?.name) continue;
+      trail.push({
+        name: holder.name,
+        status: "pending",
+        statusLabel: pendingLabel,
+      });
+    }
+  }
+
+  return trail;
+}
+
+export function formatSerialReviewTrailSummary(steps: SerialReviewStep[]): string {
+  return steps.map((s, idx) => `${idx + 1}. ${s.name} (${s.statusLabel})`).join(" | ");
+}

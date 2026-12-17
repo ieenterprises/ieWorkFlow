@@ -22,7 +22,8 @@ import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
 import { PaymentStatusBadge } from "@/components/job-status-badge"
 import { RequestHoverInsight } from "@/components/request-hover-insight"
-import { getRequisitionWorkflowTab } from "@/lib/request-signatory-actions"
+import { getRequisitionWorkflowTab, type SerialReviewStep } from "@/lib/request-signatory-actions"
+import { SerialReviewTrailCell } from "@/components/serial-review-trail-cell"
 import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency"
 
 
@@ -35,6 +36,7 @@ export type RequisitionRow = Request & {
   amountPaid: number;
   currentAssigneeNames?: string[];
   movementSteps?: { name: string; isFinalApprover: boolean }[];
+  reviewTrail?: SerialReviewStep[];
 }
 
 type GetColumnsProps = {
@@ -297,43 +299,11 @@ export const getColumns = ({
         },
         {
             accessorKey: "assigneeName",
-            header: "Assigned To",
+            header: "Reviewed By",
             meta: { className: "hidden lg:table-cell" },
-            cell: ({ row }) => {
-                const steps = (row.original as any).movementSteps as { name: string; isFinalApprover: boolean }[] | undefined;
-                if (!steps || steps.length === 0) {
-                    return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
-                }
-                return (
-                    <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
-                        {steps.map((step, idx) => {
-                            const firstName = step.name.trim().split(/\s+/)[0] || step.name;
-                            return (
-                                <div key={idx} className="flex items-center gap-1">
-                                    {idx > 0 && (
-                                        <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
-                                            <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                                        </span>
-                                    )}
-                                    <Badge
-                                        variant={step.isFinalApprover ? "default" : "outline"}
-                                        className={cn(
-                                            "text-[11px] font-normal py-0 px-1.5 h-5",
-                                            step.isFinalApprover
-                                                ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
-                                                : "bg-muted/40 border-muted-foreground/30 text-foreground"
-                                        )}
-                                        title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
-                                    >
-                                        {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
-                                        {firstName}
-                                    </Badge>
-                                </div>
-                            );
-                        })}
-                    </div>
-                );
-            }
+            cell: ({ row }) => (
+                <SerialReviewTrailCell steps={row.original.reviewTrail} />
+            )
         },
          {
             accessorKey: "approvedByName",
