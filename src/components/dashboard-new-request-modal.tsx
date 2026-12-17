@@ -21,8 +21,6 @@ import {
 import { cn } from "@/lib/utils";
 import type {
   DocumentReference,
-  Payment,
-  PaymentStatus,
   Request,
   RequestItem,
 } from "@/lib/types";
@@ -69,7 +67,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import {
-  CalendarCheck,
   Check,
   CheckCircle,
   ChevronsUpDown,
@@ -79,7 +76,6 @@ import {
   FileSpreadsheet,
   Import,
   Paperclip,
-  Percent,
   PlusCircle,
   RefreshCw,
   Store,
@@ -121,7 +117,6 @@ export function DashboardNewRequestModal({
     loggedInUser,
     currency,
     jobOrders,
-    paymentTypes,
     suppliers,
     addSupplier,
     departments = [],
@@ -144,7 +139,6 @@ export function DashboardNewRequestModal({
 
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
   const [isDirectAmount, setIsDirectAmount] = useState(false);
-  const [syncPaymentWithReqDate, setSyncPaymentWithReqDate] = useState(true);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -207,7 +201,6 @@ export function DashboardNewRequestModal({
     setApprovalMode("PENDING_APPROVAL");
     setApprovedById("");
     setEditingRequisition(initialRequisition);
-    setSyncPaymentWithReqDate(true);
     setIsDirectAmount(false);
   }, [isOpen, loggedInUser?.id, currency, generateNewPurchaseNumber]);
 
@@ -225,73 +218,6 @@ export function DashboardNewRequestModal({
     const hasManualItem = editingRequisition.items.some((i) => !i.inventoryItemId);
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
-
-  const calculateRequisitionGrossSubtotal = (req: Partial<Request> | null) => {
-    if (!req) return 0;
-    if (isDirectAmount) {
-      return (req.totalCost || 0) + (req.discount || 0);
-    }
-    return (req.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
-  };
-
-  const handleRequisitionDiscountPercentageChange = (pctValue: string) => {
-    if (!editingRequisition) return;
-    if (pctValue === "") {
-      setEditingRequisition((prev) => (prev ? { ...prev, discountPercentage: undefined } : null));
-      return;
-    }
-    const pct = parseFloat(pctValue);
-    const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
-    const amt = !isNaN(pct) && subtotal > 0 ? Math.round(((subtotal * pct) / 100) * 100) / 100 : undefined;
-
-    setEditingRequisition((prev) =>
-      prev
-        ? {
-            ...prev,
-            discountPercentage: !isNaN(pct) ? pct : undefined,
-            discount: amt !== undefined ? amt : undefined,
-            totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
-          }
-        : null
-    );
-  };
-
-  const handleRequisitionDiscountAmountChange = (amtValue: string) => {
-    if (!editingRequisition) return;
-    if (amtValue === "") {
-      const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
-      setEditingRequisition((prev) =>
-        prev
-          ? {
-              ...prev,
-              discount: undefined,
-              discountPercentage: undefined,
-              totalCost: subtotal,
-            }
-          : null
-      );
-      return;
-    }
-    const amt = parseFloat(amtValue);
-    const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
-    const accuratePct =
-      !isNaN(amt) && subtotal > 0 ? parseFloat(((amt / subtotal) * 100).toFixed(2)) : undefined;
-
-    setEditingRequisition((prev) =>
-      prev
-        ? {
-            ...prev,
-            discount: !isNaN(amt) ? amt : undefined,
-            discountPercentage: accuratePct,
-            totalCost: !isNaN(amt) ? Math.max(0, subtotal - amt) : subtotal,
-          }
-        : null
-    );
-  };
-
-  const handleRemoveRequisitionDiscountPercentage = () => {
-    setEditingRequisition((prev) => (prev ? { ...prev, discountPercentage: undefined } : null));
-  };
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
@@ -600,122 +526,6 @@ export function DashboardNewRequestModal({
     }
   };
 
-  const getEditingRequisitionNetTotal = (req: Partial<Request> | null): number => {
-    if (!req) return 0;
-    const gross = calculateRequisitionGrossSubtotal(req);
-    const discountAmt = req.discount || (req.discountPercentage ? (gross * req.discountPercentage) / 100 : 0);
-    const net = Math.max(0, gross - discountAmt);
-    return net > 0 ? net : req.totalCost || 0;
-  };
-
-  const handleRequestPaymentStatusChange = (newStatus: PaymentStatus) => {
-    if (!editingRequisition) return;
-    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
-    const defaultMethod = paymentTypes[0]?.name || "Cash";
-
-    if (newStatus === "Fully Paid") {
-      const fullPayment: Payment = {
-        id: uid(),
-        date: editingRequisition.date || new Date().toISOString(),
-        amount: netTotal,
-        method: defaultMethod,
-      };
-      setEditingRequisition((prev) => ({
-        ...prev!,
-        paymentStatus: "Fully Paid",
-        payments: [fullPayment],
-      }));
-    } else if (newStatus === "Partially Paid") {
-      const existingPayments = editingRequisition.payments || [];
-      const existingTotal = existingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      if (existingPayments.length === 0 || existingTotal === 0 || (netTotal > 0 && existingTotal >= netTotal)) {
-        const partialPayment: Payment = {
-          id: uid(),
-          date: editingRequisition.date || new Date().toISOString(),
-          amount: 0,
-          method: defaultMethod,
-        };
-        setEditingRequisition((prev) => ({
-          ...prev!,
-          paymentStatus: "Partially Paid",
-          payments: [partialPayment],
-        }));
-      } else {
-        setEditingRequisition((prev) => ({
-          ...prev!,
-          paymentStatus: "Partially Paid",
-        }));
-      }
-    } else {
-      setEditingRequisition((prev) => ({
-        ...prev!,
-        paymentStatus: "Unpaid",
-        payments: [],
-      }));
-    }
-  };
-
-  const handleAddPayment = () => {
-    if (!editingRequisition) return;
-    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
-    const defaultMethod = paymentTypes[0]?.name || "Cash";
-    const newPayment: Payment = {
-      id: uid(),
-      date: editingRequisition.date || new Date().toISOString(),
-      amount: 0,
-      method: defaultMethod,
-    };
-    const newPayments = [...(editingRequisition.payments || []), newPayment];
-    const sum = newPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-    const derivedStatus: PaymentStatus =
-      netTotal > 0 && sum >= netTotal ? "Fully Paid" : "Partially Paid";
-    setEditingRequisition((prev) => ({
-      ...prev!,
-      paymentStatus: derivedStatus,
-      payments: newPayments,
-    }));
-  };
-
-  const handlePaymentChange = (paymentId: string, field: "amount" | "date" | "method", value: string | number) => {
-    if (!editingRequisition) return;
-    const updatedPayments = (editingRequisition.payments || []).map((p) =>
-      p.id === paymentId ? { ...p, [field]: value } : p
-    );
-    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
-    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-    let derivedStatus: PaymentStatus = editingRequisition.paymentStatus || "Unpaid";
-    if (netTotal > 0 && totalPaid >= netTotal) {
-      derivedStatus = "Fully Paid";
-    } else if (totalPaid > 0 || updatedPayments.length > 0) {
-      derivedStatus = "Partially Paid";
-    } else {
-      derivedStatus = "Unpaid";
-    }
-    setEditingRequisition((prev) => ({
-      ...prev!,
-      paymentStatus: derivedStatus,
-      payments: updatedPayments,
-    }));
-  };
-
-  const handleRemovePayment = (paymentId: string) => {
-    if (!editingRequisition) return;
-    const updatedPayments = (editingRequisition.payments || []).filter((p) => p.id !== paymentId);
-    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
-    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-    let derivedStatus: PaymentStatus = "Unpaid";
-    if (netTotal > 0 && totalPaid >= netTotal) {
-      derivedStatus = "Fully Paid";
-    } else if (totalPaid > 0 || updatedPayments.length > 0) {
-      derivedStatus = "Partially Paid";
-    }
-    setEditingRequisition((prev) => ({
-      ...prev!,
-      paymentStatus: derivedStatus,
-      payments: updatedPayments,
-    }));
-  };
-
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find((s) => s.id === vendorId);
     if (vendor) {
@@ -927,12 +737,7 @@ export function DashboardNewRequestModal({
         return;
       }
       const calculatedItemsTotal = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
-      const discountAmt =
-        editingRequisition.discount ||
-        (editingRequisition.discountPercentage
-          ? (calculatedItemsTotal * editingRequisition.discountPercentage) / 100
-          : 0);
-      finalTotalCost = Math.max(0, calculatedItemsTotal - discountAmt);
+      finalTotalCost = Math.max(0, calculatedItemsTotal);
 
       if (isForStock && loggedInUser?.businessId) {
         const uncategorizedCat = inventoryCategories.find(
@@ -969,17 +774,6 @@ export function DashboardNewRequestModal({
           }
         }
       }
-    }
-
-    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || "Unpaid";
-    if (finalTotalCost > 0 && totalPaid >= finalTotalCost) {
-      paymentStatus = "Fully Paid";
-    } else if (totalPaid > 0) {
-      paymentStatus = "Partially Paid";
-    } else {
-      paymentStatus = editingRequisition.paymentStatus || "Unpaid";
     }
 
     const createdById = loggedInUser.id;
@@ -1054,17 +848,16 @@ export function DashboardNewRequestModal({
       status: preservedStatus,
       workflowStage: isAlreadyApproved ? "approved" : "request",
       approvals: preservedApprovals,
-      paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
-      payments: isFromStock ? [] : editingRequisition.payments || [],
+      paymentStatus: isFromStock ? ("—" as any) : "Unpaid",
+      payments: [],
       currency: editingRequisition.currency || currency || "NGN",
       exchangeRate:
         editingRequisition.exchangeRate ||
         (exchangeRates && editingRequisition.currency ? exchangeRates[editingRequisition.currency] : undefined),
       items: finalItems,
       totalCost: isFromStock ? 0 : finalTotalCost,
-      discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
-      discountPercentage:
-        editingRequisition.discountPercentage !== undefined ? editingRequisition.discountPercentage : null,
+      discount: null,
+      discountPercentage: null,
       requestDocuments: editingRequisition.requestDocuments || [],
       paymentMadeDocuments: editingRequisition.paymentMadeDocuments || [],
       supplierReceiptDocuments: editingRequisition.supplierReceiptDocuments || [],
@@ -1238,150 +1031,11 @@ export function DashboardNewRequestModal({
                           : new Date();
                         existingDate.setFullYear(y, m - 1, d);
                         const newIso = existingDate.toISOString();
-                        setEditingRequisition((prev) => {
-                          if (!prev) return null;
-                          let updatedPayments = prev.payments;
-                          if (syncPaymentWithReqDate && prev.payments && prev.payments.length > 0) {
-                            updatedPayments = prev.payments.map((p) => ({
-                              ...p,
-                              date: newIso,
-                            }));
-                          }
-                          return {
-                            ...prev,
-                            date: newIso,
-                            payments: updatedPayments,
-                          };
-                        });
+                        setEditingRequisition((prev) =>
+                          prev ? { ...prev, date: newIso } : null
+                        );
                       }}
                     />
-
-                    {/* Payment Date Reconciliation Section */}
-                    {editingRequisition.requestAssociation !== "FROM_STOCK" &&
-                      editingRequisition.jobOrderId !== "FROM_STOCK" &&
-                      !editingRequisition.isStockRequisition && (
-                        <div className="p-2.5 rounded-lg border bg-muted/30 space-y-2 mt-1">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center space-x-2">
-                              <Checkbox
-                                id="sync-payment-date"
-                                checked={syncPaymentWithReqDate}
-                                onCheckedChange={(checked) => setSyncPaymentWithReqDate(Boolean(checked))}
-                              />
-                              <Label
-                                htmlFor="sync-payment-date"
-                                className="text-xs cursor-pointer select-none font-medium text-foreground"
-                              >
-                                Sync payment date with request date
-                              </Label>
-                            </div>
-                            {editingRequisition.date && (editingRequisition.payments || []).length > 0 && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 text-[11px] px-2 text-primary hover:bg-primary/10 gap-1"
-                                onClick={() => {
-                                  const reqIso = editingRequisition.date;
-                                  if (!reqIso) return;
-                                  setEditingRequisition((prev) => {
-                                    if (!prev) return null;
-                                    return {
-                                      ...prev,
-                                      payments: (prev.payments || []).map((p) => ({ ...p, date: reqIso })),
-                                    };
-                                  });
-                                  toast({
-                                    title: "Payment Dates Reconciled",
-                                    description: "Payment date(s) updated to match request date.",
-                                  });
-                                }}
-                              >
-                                <CalendarCheck className="h-3 w-3" />
-                                Reconcile Now
-                              </Button>
-                            )}
-                          </div>
-
-                          {(editingRequisition.payments || []).length === 1 && editingRequisition.payments?.[0] && (
-                            <div className="space-y-1 pt-1.5 border-t">
-                              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                <span>Current Payment Date:</span>
-                                <span className="font-mono font-medium text-foreground">
-                                  {editingRequisition.payments[0]?.date
-                                    ? (() => {
-                                        try {
-                                          return format(
-                                            new Date(editingRequisition.payments![0].date),
-                                            "MMM d, yyyy"
-                                          );
-                                        } catch {
-                                          return "N/A";
-                                        }
-                                      })()
-                                    : "N/A"}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Input
-                                  type="date"
-                                  className="h-8 text-xs font-mono"
-                                  value={
-                                    editingRequisition.payments[0]?.date
-                                      ? (() => {
-                                          try {
-                                            return format(
-                                              new Date(editingRequisition.payments![0].date),
-                                              "yyyy-MM-dd"
-                                            );
-                                          } catch {
-                                            return "";
-                                          }
-                                        })()
-                                      : ""
-                                  }
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (!val || !editingRequisition.payments?.[0]) return;
-                                    const [y, m, d] = val.split("-").map(Number);
-                                    const cur = editingRequisition.payments[0].date
-                                      ? new Date(editingRequisition.payments[0].date)
-                                      : new Date();
-                                    cur.setFullYear(y, m - 1, d);
-                                    handlePaymentChange(editingRequisition.payments[0].id, "date", cur.toISOString());
-                                  }}
-                                />
-                                {editingRequisition.date && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs shrink-0"
-                                    onClick={() => {
-                                      if (editingRequisition.date && editingRequisition.payments?.[0]) {
-                                        handlePaymentChange(
-                                          editingRequisition.payments[0].id,
-                                          "date",
-                                          editingRequisition.date
-                                        );
-                                      }
-                                    }}
-                                  >
-                                    Match Request Date
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {(editingRequisition.payments || []).length > 1 && (
-                            <div className="text-[11px] text-muted-foreground pt-1 border-t flex items-center justify-between">
-                              <span>{(editingRequisition.payments || []).length} payments recorded</span>
-                              <span className="text-[10px] italic">Managed under Payment History below</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="req-currency">Currency</Label>
@@ -1725,35 +1379,18 @@ export function DashboardNewRequestModal({
 
                   {isDirectAmount ? (
                     <div className="space-y-2 pt-2">
-                      <Label htmlFor="direct-amount">Gross Amount ({activeRequestSymbol})</Label>
+                      <Label htmlFor="direct-amount">Total Amount ({activeRequestSymbol})</Label>
                       <Input
                         id="direct-amount"
                         type="number"
                         step="0.01"
-                        placeholder="Enter gross amount"
-                        value={
-                          (editingRequisition.totalCost || 0) + (editingRequisition.discount || 0) || ""
-                        }
+                        placeholder="Enter total amount"
+                        value={editingRequisition.totalCost || ""}
                         onChange={(e) => {
-                          const gross = parseFloat(e.target.value) || 0;
-                          let discountAmt = editingRequisition.discount || 0;
-                          const discPct = editingRequisition.discountPercentage;
-                          if (discPct && discPct > 0) {
-                            discountAmt = Math.round(((gross * discPct) / 100) * 100) / 100;
-                            setEditingRequisition((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    discount: discountAmt,
-                                    totalCost: Math.max(0, gross - discountAmt),
-                                  }
-                                : null
-                            );
-                          } else {
-                            setEditingRequisition((prev) =>
-                              prev ? { ...prev, totalCost: Math.max(0, gross - discountAmt) } : null
-                            );
-                          }
+                          const total = parseFloat(e.target.value) || 0;
+                          setEditingRequisition((prev) =>
+                            prev ? { ...prev, totalCost: Math.max(0, total) } : null
+                          );
                         }}
                       />
                     </div>
@@ -1892,263 +1529,27 @@ export function DashboardNewRequestModal({
                   )}
                   {editingRequisition.requestAssociation !== "FROM_STOCK" &&
                     editingRequisition.jobOrderId !== "FROM_STOCK" &&
-                    !editingRequisition.isStockRequisition && (
-                      <>
-                        <div className="bg-muted/30 border rounded-lg p-3 space-y-3 mt-3">
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Gross Subtotal:</span>
-                            <span className="font-semibold text-foreground text-sm font-mono">
-                              {activeRequestSymbol}
-                              {calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString("en-US", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3 pt-1 border-t">
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between">
-                                <Label className="text-xs flex items-center gap-1">
-                                  <Percent className="h-3 w-3 text-muted-foreground" /> Discount Received (%)
-                                </Label>
-                                {editingRequisition.discountPercentage !== undefined &&
-                                  editingRequisition.discountPercentage !== null &&
-                                  editingRequisition.discountPercentage > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={handleRemoveRequisitionDiscountPercentage}
-                                      className="text-[10px] text-muted-foreground hover:text-red-600 underline font-medium"
-                                      title="Remove percentage and keep exact discount amount"
-                                    >
-                                      Remove %
-                                    </button>
-                                  )}
-                              </div>
-                              <Input
-                                type="number"
-                                min="0"
-                                max="100"
-                                step="0.01"
-                                placeholder="0.00"
-                                value={
-                                  editingRequisition.discountPercentage !== undefined &&
-                                  editingRequisition.discountPercentage !== null
-                                    ? editingRequisition.discountPercentage
-                                    : ""
-                                }
-                                onChange={(e) => handleRequisitionDiscountPercentageChange(e.target.value)}
-                                className="h-8 text-xs font-mono"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-xs">Discount Amount ({activeRequestSymbol})</Label>
-                              <Input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0.00"
-                                value={
-                                  editingRequisition.discount !== undefined &&
-                                  editingRequisition.discount !== null
-                                    ? editingRequisition.discount
-                                    : ""
-                                }
-                                onChange={(e) => handleRequisitionDiscountAmountChange(e.target.value)}
-                                className="h-8 text-xs font-mono"
-                              />
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
-                            <span>Net Requisition Total:</span>
-                            <span className="text-base text-primary font-mono">
-                              {activeRequestSymbol}
-                              {Math.max(
-                                0,
-                                calculateRequisitionGrossSubtotal(editingRequisition) -
-                                  (editingRequisition.discount || 0)
-                              ).toLocaleString("en-US", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
-                          </div>
-                          {editingRequisition.currency && editingRequisition.currency !== currency && (
-                            <div className="text-xs text-right text-muted-foreground pt-0.5">
-                              ≈ {currency}
-                              {convertToBaseCurrency(
-                                Math.max(
-                                  0,
-                                  calculateRequisitionGrossSubtotal(editingRequisition) -
-                                    (editingRequisition.discount || 0)
-                                ),
-                                editingRequisition.currency,
-                                currency,
-                                exchangeRates
-                              ).baseAmount.toLocaleString("en-US", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}{" "}
-                              (Base Equivalent)
-                            </div>
-                          )}
-                        </div>
-                        <Separator className="my-4" />
-                        <div className="space-y-4">
-                          <div className="space-y-2">
-                            <Label>Payment Status</Label>
-                            <Select
-                              value={editingRequisition.paymentStatus || "Unpaid"}
-                              onValueChange={(value) =>
-                                handleRequestPaymentStatusChange(value as PaymentStatus)
-                              }
-                            >
-                              <SelectTrigger>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-2">
-                            <div className="flex justify-between items-center">
-                              <Label>Payment History</Label>
-                              <div className="flex items-center gap-1.5">
-                                {editingRequisition.date && (editingRequisition.payments || []).length > 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    type="button"
-                                    className="h-7 text-xs text-emerald-700 hover:bg-emerald-50 gap-1 px-2"
-                                    onClick={() => {
-                                      const reqIso = editingRequisition.date;
-                                      if (!reqIso) return;
-                                      setEditingRequisition((prev) =>
-                                        prev
-                                          ? {
-                                              ...prev,
-                                              payments: (prev.payments || []).map((p) => ({
-                                                ...p,
-                                                date: reqIso,
-                                              })),
-                                            }
-                                          : null
-                                      );
-                                      toast({
-                                        title: "Payment Dates Reconciled",
-                                        description: "All payment dates set to match request date.",
-                                      });
-                                    }}
-                                    title="Set all payment dates to match request date"
-                                  >
-                                    <CalendarCheck className="h-3.5 w-3.5" />
-                                    <span className="hidden sm:inline">Sync All to Req Date</span>
-                                  </Button>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  type="button"
-                                  onClick={handleAddPayment}
-                                  title="Add Payment"
-                                >
-                                  <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
-                                  <span className="hidden lg:inline">Add Payment</span>
-                                </Button>
-                              </div>
-                            </div>
-                            <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                              {(editingRequisition.payments || []).length > 0 ? (
-                                (editingRequisition.payments || []).map((p) => (
-                                  <div key={p.id} className="flex items-center gap-2">
-                                    <Input
-                                      type="date"
-                                      value={
-                                        p.date
-                                          ? (() => {
-                                              try {
-                                                return format(new Date(p.date), "yyyy-MM-dd");
-                                              } catch {
-                                                return "";
-                                              }
-                                            })()
-                                          : ""
-                                      }
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (!val) return;
-                                        const [y, m, d] = val.split("-").map(Number);
-                                        const cur = p.date ? new Date(p.date) : new Date();
-                                        cur.setFullYear(y, m - 1, d);
-                                        handlePaymentChange(p.id, "date", cur.toISOString());
-                                      }}
-                                      className="h-8 text-xs font-mono"
-                                      title="Payment Date"
-                                    />
-                                    <Input
-                                      type="number"
-                                      placeholder="Amount"
-                                      value={p.amount}
-                                      onChange={(e) =>
-                                        handlePaymentChange(
-                                          p.id,
-                                          "amount",
-                                          parseFloat(e.target.value) || 0
-                                        )
-                                      }
-                                      className="h-8 font-mono text-xs"
-                                    />
-                                    <Select
-                                      value={p.method}
-                                      onValueChange={(value) => handlePaymentChange(p.id, "method", value)}
-                                    >
-                                      <SelectTrigger className="h-8 text-xs">
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {paymentTypes.map((pt) => (
-                                          <SelectItem key={pt.id} value={pt.name} className="text-xs">
-                                            {pt.name}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                    {editingRequisition.date && (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 text-emerald-600 hover:bg-emerald-50 shrink-0"
-                                        onClick={() =>
-                                          handlePaymentChange(p.id, "date", editingRequisition.date!)
-                                        }
-                                        title="Match Request Date"
-                                      >
-                                        <CalendarCheck className="h-4 w-4" />
-                                      </Button>
-                                    )}
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
-                                      onClick={() => handleRemovePayment(p.id)}
-                                    >
-                                      <XCircle className="h-4 w-4 text-destructive" />
-                                    </Button>
-                                  </div>
-                                ))
-                              ) : (
-                                <p className="text-xs text-center text-muted-foreground p-2">
-                                  No payments recorded.
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </>
+                    !editingRequisition.isStockRequisition &&
+                    editingRequisition.currency &&
+                    editingRequisition.currency !== currency && (
+                      <div className="text-xs text-right text-muted-foreground pt-0.5 pr-2">
+                        ≈ {currency}
+                        {convertToBaseCurrency(
+                          isDirectAmount
+                            ? editingRequisition.totalCost || 0
+                            : editingRequisition.items?.reduce(
+                                (acc, item) => acc + item.price * item.quantity,
+                                0
+                              ) || 0,
+                          editingRequisition.currency,
+                          currency,
+                          exchangeRates
+                        ).baseAmount.toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        (Base Equivalent)
+                      </div>
                     )}
                   <Separator className="my-4" />
                   <div className="space-y-2">
