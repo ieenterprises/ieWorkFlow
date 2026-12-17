@@ -5738,8 +5738,8 @@ export function AccountantWorkflowDesk() {
               </div>
               <div>
                 View permanent historical records in{" "}
-                <Link href="/requests" className="text-primary underline font-medium">
-                  Requisitions & Requests &rarr;
+                <Link href="/requisitions" className="text-primary underline font-medium">
+                  Requisitions/Purchase Orders &rarr;
                 </Link>
               </div>
             </CardFooter>

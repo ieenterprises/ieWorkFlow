@@ -50,7 +50,6 @@ const allNavItems: NavItem[] = [
   { href: "/work-performance", icon: BarChart, label: "Work Performance", featureFlag: 'work-performance' },
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
-  { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
   { href: "/stockmovement", icon: ArrowLeftRight, label: "Stock In & Out", featureFlag: 'issuance' },
   { href: "/accountant-workflow-desk", icon: Workflow, label: "Accountant Workflow Desk" },
   { href: "/data-center", icon: Database, label: "Data Center" },
@@ -87,7 +86,6 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     accountantWorkflowNotificationCount,
     jobOrdersNotificationCount,
     tasksNotificationCount,
-    requestsNotificationCount,
     requisitionsNotificationCount,
     assetInspectionNotificationCount,
     dailyLogsNotificationCount,
@@ -225,9 +223,6 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
                 } else if (item.href === '/tasks') {
                     badgeCount = tasksNotificationCount;
                     badgeDescription = "open tasks assigned to you";
-                } else if (item.href === '/requests') {
-                    badgeCount = requestsNotificationCount;
-                    badgeDescription = "pending & under-review requests";
                 } else if (item.href === '/requisitions') {
                     badgeCount = requisitionsNotificationCount;
                     badgeDescription = "requisitions / POs awaiting approval";

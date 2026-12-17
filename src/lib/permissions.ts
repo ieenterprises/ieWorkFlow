@@ -555,7 +555,6 @@ export const APP_PAGE_DEFINITIONS: AppPageDef[] = [
 
     // Inventory & Stock
     { href: "/stockmovement", label: "Stock In & Out", category: "Inventory & Stock", description: "Warehouse restocking intake and store issuance", icon: ArrowLeftRight, featureFlag: 'issuance', permission: "PROCESS_STOCK_MOVEMENT" },
-    { href: "/requests", label: "Requests", category: "Inventory & Stock", description: "Requisitions from stock and for stock", icon: FileText, featureFlag: 'requests' },
     { href: "/inventory", label: "Inventory", category: "Inventory & Stock", description: "Full inventory stock management", icon: Warehouse, featureFlag: 'inventory', permission: "MANAGE_INVENTORY" },
     { href: "/quick-inventory", label: "Daily Logs", category: "Inventory & Stock", description: "Log workshop waybills, deliveries, material intake, and daily records", icon: FileText, featureFlag: 'quick-inventory' },
 
@@ -612,7 +611,6 @@ export const DEFAULT_BUSINESS_ROLES: DefaultRoleConfig[] = [
             "/dashboard",
             "/chat",
             "/stockmovement",
-            "/requests",
             "/inventory",
             "/quick-inventory",
             "/usage-inspection",
@@ -647,7 +645,6 @@ export const DEFAULT_BUSINESS_ROLES: DefaultRoleConfig[] = [
             "/complaints",
             "/asset-inspection",
             "/usage-inspection",
-            "/requests",
             "/quick-inventory",
             "/client-base",
             "/file-manager",
@@ -676,7 +673,6 @@ export const DEFAULT_BUSINESS_ROLES: DefaultRoleConfig[] = [
             "/chat",
             "/workshop",
             "/tasks",
-            "/requests",
             "/complaints",
             "/quick-inventory",
         ],
@@ -697,7 +693,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
         "/dashboard",
         "/chat",
         "/stockmovement",
-        "/requests",
         "/inventory",
         "/quick-inventory",
         "/usage-inspection",
@@ -715,7 +710,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
         "/complaints",
         "/asset-inspection",
         "/usage-inspection",
-        "/requests",
         "/quick-inventory",
         "/client-base",
         "/file-manager",
@@ -725,7 +719,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
         "/chat",
         "/workshop",
         "/tasks",
-        "/requests",
         "/complaints",
         "/quick-inventory",
     ],
@@ -741,7 +734,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
         "/complaints",
         "/asset-inspection",
         "/usage-inspection",
-        "/requests",
         "/quick-inventory",
         "/client-base",
         "/file-manager",
@@ -749,7 +741,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
     Cashier: [
         "/dashboard",
         "/chat",
-        "/requests",
     ],
     Waitress: [
         "/dashboard",
@@ -758,7 +749,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
     "Bar Man": [
         "/dashboard",
         "/chat",
-        "/requests",
     ],
 };
 
