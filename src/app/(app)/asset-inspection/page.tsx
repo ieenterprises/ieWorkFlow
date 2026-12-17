@@ -1160,67 +1160,6 @@ export default function AssetInspectionPage() {
                       </>
                     )}
 
-                  {/* Assign To */}
-                  <div className="space-y-2">
-                    <Label htmlFor="assign-to">Assign To</Label>
-                    <Popover open={assignToPopoverOpen} onOpenChange={setAssignToPopoverOpen}>
-                      <PopoverTrigger asChild>
-                        <Button variant="outline" role="combobox" className="w-full justify-between">
-                          <span className="truncate">
-                            {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
-                              ? editingRequisition.assignedToIds
-                                  .map((id) => users.find((u) => u.id === id)?.name)
-                                  .filter(Boolean)
-                                  .join(", ")
-                              : "Nobody (Unassigned)"}
-                          </span>
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                        <Command>
-                          <CommandInput placeholder="Search users..." />
-                          <CommandList>
-                            <CommandEmpty>No users found.</CommandEmpty>
-                            <CommandGroup>
-                              <CommandItem
-                                onSelect={() => setEditingRequisition((p) => ({ ...p, assignedToIds: [] }))}
-                                className="text-muted-foreground italic font-medium cursor-pointer"
-                              >
-                                <Check
-                                  className={cn(
-                                    "mr-2 h-4 w-4",
-                                    !editingRequisition.assignedToIds || editingRequisition.assignedToIds.length === 0
-                                      ? "opacity-100"
-                                      : "opacity-0"
-                                  )}
-                                />
-                                -- Nobody (Unassigned) --
-                              </CommandItem>
-                              {users.map((u) => {
-                                const isSelected = editingRequisition.assignedToIds?.includes(u.id);
-                                return (
-                                  <CommandItem
-                                    key={u.id}
-                                    onSelect={() => {
-                                      const newIds = isSelected
-                                        ? editingRequisition.assignedToIds?.filter((id) => id !== u.id) || []
-                                        : [...(editingRequisition.assignedToIds || []), u.id];
-                                      setEditingRequisition((p) => ({ ...p, assignedToIds: newIds }));
-                                    }}
-                                  >
-                                    <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
-                                    {u.name} {u.department ? `(${u.department})` : ""}
-                                  </CommandItem>
-                                );
-                              })}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
-
                   {/* Requesting For */}
                   <div className="space-y-2">
                     <Label htmlFor="requesting-for">Requesting For</Label>

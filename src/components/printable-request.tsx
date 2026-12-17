@@ -156,14 +156,26 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         }
     }
     
+    const isWorkflowStageNote = (userName?: string) => {
+      const lower = (userName || '').toLowerCase();
+      return (
+        lower.includes('(reviewed)') ||
+        lower.includes('moved for review') ||
+        lower.includes('sent to ') ||
+        lower.includes('returned to ') ||
+        lower.includes('(cancelled)')
+      );
+    };
+
     const verbalApproval = (data.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
+    const realApprovals = (data.approvals || []).filter(a => a?.userName && !isWorkflowStageNote(a.userName));
     const approverUser = data.approvedById ? users.find(u => u.id === data.approvedById) : null;
     const approvedByName = verbalApproval
       ? stripVerbalRequestTag(verbalApproval.userName)
       : approverUser
       ? approverUser.name
-      : (data.approvals && data.approvals.length > 0)
-      ? stripVerbalRequestTag(data.approvals[data.approvals.length - 1]?.userName) || 'N/A'
+      : realApprovals.length > 0
+      ? stripVerbalRequestTag(realApprovals[realApprovals.length - 1]?.userName) || 'N/A'
       : 'N/A';
 
     const receivedByName = data.receivedByName || (data.receivedById ? users.find(u => u.id === data.receivedById)?.name : null);
@@ -596,8 +608,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span className="font-medium text-gray-600">Request For:</span>
                     <span className="text-gray-900 font-medium">{requester?.name || 'N/A'}</span>
 
-                    <span className="font-medium text-gray-600">Assigned To:</span>
-                    <span className="whitespace-pre-wrap text-gray-900">{fullAssigneeName || 'Unassigned'}</span>
+                    <span className="font-medium text-gray-600">Reviewed By:</span>
+                    <span className="text-gray-900 font-medium">{effectiveReviewerSignatory || 'Pending'}</span>
+
+                    <span className="font-medium text-gray-600">Approved By:</span>
+                    <span className="text-gray-900 font-medium">{effectiveAuthorizerSignatory || 'Pending'}</span>
                     {!showSupplierBox && type === 'Requisition' && !isFromStock && resolvedSupplierName && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>

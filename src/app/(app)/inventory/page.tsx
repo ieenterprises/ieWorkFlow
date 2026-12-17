@@ -3804,60 +3804,6 @@ export default function InventoryPage() {
                     )}
 
                     <div className="space-y-2">
-                        <Label htmlFor="inv-req-assign-to">Assign To</Label>
-                        <Popover open={reqAssignToPopoverOpen} onOpenChange={setReqAssignToPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button variant="outline" role="combobox" className="w-full justify-between">
-                                    <span className="truncate">
-                                        {requisitionFormData.assignedToIds && requisitionFormData.assignedToIds.length > 0
-                                            ? requisitionFormData.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
-                                            : "Nobody (Unassigned)"}
-                                    </span>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search users..." />
-                                    <CommandList>
-                                        <CommandEmpty>No users found.</CommandEmpty>
-                                        <CommandGroup>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setRequisitionFormData(p => ({ ...p!, assignedToIds: [] }));
-                                                }}
-                                                className="text-muted-foreground italic font-medium cursor-pointer"
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", (!requisitionFormData.assignedToIds || requisitionFormData.assignedToIds.length === 0) ? "opacity-100" : "opacity-0")} />
-                                                -- Nobody (Unassigned) --
-                                            </CommandItem>
-                                            {users.map(u => {
-                                                const isSelected = requisitionFormData.assignedToIds?.includes(u.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={u.id}
-                                                        onSelect={() => {
-                                                            const newIds = isSelected
-                                                                ? requisitionFormData.assignedToIds?.filter(id => id !== u.id) || []
-                                                                : [...(requisitionFormData.assignedToIds || []), u.id];
-                                                            setRequisitionFormData(p => ({ ...p!, assignedToIds: newIds }));
-                                                            if (!isSelected && !reqApprovedById) {
-                                                                setReqApprovedById(u.id);
-                                                            }
-                                                        }}
-                                                    >
-                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
-                                                        {u.name}
-                                                    </CommandItem>
-                                                );
-                                            })}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-
-                    <div className="space-y-2">
                         <Label htmlFor="inv-req-requesting-for">Requesting For</Label>
                         <Select
                             value={requisitionFormData.requestedById || "NONE"}

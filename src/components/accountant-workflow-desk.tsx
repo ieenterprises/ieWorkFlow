@@ -7553,34 +7553,6 @@ export function AccountantWorkflowDesk() {
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="assign-to">Assign To</Label>
-                  <Select
-                    value={expenseAssignToId || "NONE"}
-                    onValueChange={(val) => {
-                      const finalVal = val === "NONE" ? "" : val;
-                      setExpenseAssignToId(finalVal);
-                      if (finalVal) {
-                        setExpenseApprovedById(finalVal);
-                      }
-                    }}
-                  >
-                    <SelectTrigger id="assign-to">
-                      <SelectValue placeholder="Select..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="NONE">
-                        <span className="text-muted-foreground font-normal">-- Nobody (Unassigned) --</span>
-                      </SelectItem>
-                      {users.map((u) => (
-                        <SelectItem key={u.id} value={u.id}>
-                          {u.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
                   <Label htmlFor="requesting-for">Requesting For</Label>
                   <Select
                     value={expenseRequestingForId || "NONE"}

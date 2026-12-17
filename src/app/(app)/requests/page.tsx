@@ -3550,59 +3550,6 @@ export default function RequestsPage() {
                         </div>
                       </>
                     )}
-                     <div className="space-y-2">
-                        <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                          <PopoverTrigger asChild>
-                            <Button variant="outline" role="combobox" className="w-full justify-between">
-                              <span className="truncate">
-                                {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
-                                  ? editingRequisition.assignedToIds.map((id) => users.find((u) => u.id === id)?.name).filter(Boolean).join(", ")
-                                  : "Nobody (Unassigned)"}
-                              </span>
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                            <Command>
-                              <CommandInput placeholder="Search users..." />
-                              <CommandList>
-                                <CommandEmpty>No users found.</CommandEmpty>
-                                <CommandGroup>
-                                  <CommandItem
-                                    onSelect={() => {
-                                      setEditingRequisition((p) => ({ ...p!, assignedToIds: [] }));
-                                    }}
-                                    className="text-muted-foreground italic font-medium cursor-pointer"
-                                  >
-                                    <Check className={cn("mr-2 h-4 w-4", (!editingRequisition.assignedToIds || editingRequisition.assignedToIds.length === 0) ? "opacity-100" : "opacity-0")} />
-                                    -- Nobody (Unassigned) --
-                                  </CommandItem>
-                                  {users.map((u) => {
-                                    const isSelected = editingRequisition.assignedToIds?.includes(u.id);
-                                    return (
-                                      <CommandItem
-                                        key={u.id}
-                                        onSelect={() => {
-                                          const newIds = isSelected
-                                            ? editingRequisition.assignedToIds?.filter((id) => id !== u.id) || []
-                                            : [...(editingRequisition.assignedToIds || []), u.id];
-                                          setEditingRequisition((p) => ({ ...p!, assignedToIds: newIds }));
-                                          if (!isSelected && !approvedById) {
-                                            setApprovedById(u.id);
-                                          }
-                                        }}
-                                      >
-                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
-                                        {u.name}
-                                      </CommandItem>
-                                    );
-                                  })}
-                                </CommandGroup>
-                              </CommandList>
-                            </Command>
-                          </PopoverContent>
-                        </Popover>
-                    </div>
                     <div className="space-y-2">
                         <Label htmlFor="requesting-for">Requesting For</Label>
                         <Select
@@ -4724,34 +4671,18 @@ export default function RequestsPage() {
                         )}
                       <div><span className="font-semibold">Date:</span> {requestToPreview.date ? (() => { try { return format(new Date(requestToPreview.date), 'PPP'); } catch { return String(requestToPreview.date); } })() : '—'}</div>
                       {(() => {
-                          const assignedNames = (requestToPreview.assignedToIds || [])
-                            .map(id => users.find(u => u.id === id)?.name)
-                            .filter((name): name is string => Boolean(name));
+                          const reviewerName =
+                            requestToPreview.reviewedByName ||
+                            (requestToPreview.reviewedById ? users.find(u => u.id === requestToPreview.reviewedById)?.name : null) ||
+                            'Pending';
                           const approverUser = requestToPreview.approvedById ? users.find(u => u.id === requestToPreview.approvedById) : null;
-                          let approverCleanName = approverUser?.name || null;
-                          if (!approverCleanName && requestToPreview.approvals && requestToPreview.approvals.length > 0) {
-                            const raw = requestToPreview.approvals[requestToPreview.approvals.length - 1].userName || "";
-                            approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
-                          }
-                          const isApprovedOrDone = requestToPreview.status === 'Approved' || requestToPreview.status === 'Completed' || Boolean((requestToPreview as any).isTreated) || Boolean(requestToPreview.approvals && requestToPreview.approvals.length > 0);
-                          const steps: string[] = [...assignedNames];
-                          if (isApprovedOrDone && approverCleanName) {
-                            const existingIdx = steps.findIndex(s => s.toLowerCase() === approverCleanName!.toLowerCase());
-                            if (existingIdx !== -1) {
-                              steps[existingIdx] = `${approverCleanName} (Approved)`;
-                            } else {
-                              steps.push(`${approverCleanName} (Final Approver)`);
-                            }
-                          } else if (steps.length === 0 && approverCleanName) {
-                            steps.push(approverCleanName);
-                          }
-                          const assignedFlowText = steps.length > 0 ? steps.join(' ➔ ') : 'Nobody (Unassigned)';
-                          const finalApproverDisplay = approverCleanName || (requestToPreview.approvedById ? (users.find(u=>u.id === requestToPreview.approvedById)?.name || 'Nobody') : (isApprovedOrDone ? 'Approved' : 'Pending'));
+                          const isApprovedOrDone = requestToPreview.status === 'Approved' || requestToPreview.status === 'Completed' || Boolean((requestToPreview as any).isTreated);
+                          const finalApproverDisplay = approverUser?.name || (isApprovedOrDone ? 'Approved' : 'Pending');
 
                           return (
                             <>
                               <div>
-                                <span className="font-semibold">Assigned To:</span> {assignedFlowText}
+                                <span className="font-semibold">Reviewed By:</span> {reviewerName}
                               </div>
                               <div>
                                 <span className="font-semibold">Approved By:</span> {finalApproverDisplay}
