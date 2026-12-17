@@ -859,7 +859,11 @@ export async function approveJobOrderInSequence(params: {
     },
   ];
 
+  const nextStatus: JobOrder["status"] =
+    !jobOrder.status || jobOrder.status === "Not Started" ? "In Progress" : jobOrder.status;
+
   const updatePayload = sanitizeFirestoreData({
+    status: nextStatus,
     workflowStage: "approved" as const,
     approvedById: actorUser.id,
     assignedToIds: [],

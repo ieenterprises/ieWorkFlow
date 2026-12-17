@@ -3282,7 +3282,7 @@ export default function RequisitionsPage() {
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200">{tabCounts.request}</Badge>
               </TabsTrigger>
               <TabsTrigger value="review" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
-                <span>Review</span>
+                <span>In Review</span>
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">{tabCounts.review}</Badge>
               </TabsTrigger>
               <TabsTrigger value="pending_approval" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">

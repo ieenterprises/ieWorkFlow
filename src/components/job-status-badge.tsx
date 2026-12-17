@@ -25,15 +25,29 @@ export const JobStatusBadge = ({ job }: { job: Partial<JobOrder> }) => {
     }
 
     if (job.status === 'Not Started') {
+        const isInReview =
+            job.workflowStage === 'review' ||
+            job.workflowStage === 'pending_approval' ||
+            (Array.isArray(job.assignedToIds) &&
+                job.assignedToIds.length > 0 &&
+                job.workflowStage !== 'approved' &&
+                job.workflowStage !== 'cancelled');
+        if (isInReview) {
+            return (
+                <Badge variant="outline" className="flex items-center gap-1.5 w-fit bg-sky-50 text-sky-800 border-sky-300 font-medium text-xs">
+                    <Eye className="h-3 w-3 text-sky-600" /> In Review
+                </Badge>
+            );
+        }
         return (
             <Badge variant="outline" className="flex items-center gap-1.5 w-fit bg-blue-50 text-blue-800 border-blue-300 font-medium text-xs">
-                <Eye className="h-3 w-3 text-blue-600" /> Not Started
+                <Eye className="h-3 w-3 text-blue-600" /> Job Order
             </Badge>
         );
     }
 
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
-        'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
+        'Not Started': { variant: 'outline', icon: Eye, label: 'Job Order' },
         'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
         'Rented Out': { variant: 'secondary', icon: Truck, label: 'Rented Out' },
         'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },

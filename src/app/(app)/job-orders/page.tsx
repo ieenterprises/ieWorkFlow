@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, CheckCircle2, ClipboardCheck, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, CheckCircle2, ClipboardCheck, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList, Send } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -72,6 +72,14 @@ import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { JobOrderHoverInsight } from "@/components/job-order-hover-insight";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
+import {
+  RequisitionReviewActionModal,
+  ReviewModalActionMode,
+} from "@/components/requisition-review-action-modal";
+import {
+  moveJobOrderToReview,
+  approveJobOrderInSequence,
+} from "@/lib/request-signatory-actions";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -169,7 +177,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     return <Badge variant={variant}>{label}</Badge>;
 };
 
-type JobOrderTabFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid' | 'finished';
+type JobOrderTabFilter = 'all' | 'job_order' | 'in_review' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid' | 'finished';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -540,6 +548,7 @@ export default function JobOrdersPage() {
     const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeTab, setActiveTab] = useState<JobOrderTabFilter>('all');
+    const [jobReviewModal, setJobReviewModal] = useState<{ jobOrder: JobOrder; mode: ReviewModalActionMode } | null>(null);
     
     const [isReturnDialogOpen, setIsReturnDialogOpen] = useState(false);
     const [itemToReturn, setItemToReturn] = useState<JobOrderItem | null>(null);
@@ -866,9 +875,19 @@ export default function JobOrdersPage() {
             return isCompleted || isReturned;
         };
 
+        const isJobInReview = (j: JobOrder) =>
+            j.status === 'Not Started' &&
+            (j.workflowStage === 'review' ||
+                j.workflowStage === 'pending_approval' ||
+                (Array.isArray(j.assignedToIds) &&
+                    j.assignedToIds.length > 0 &&
+                    j.workflowStage !== 'approved' &&
+                    j.workflowStage !== 'cancelled'));
+
         return {
             all: baseList.length,
-            not_started: baseList.filter(j => j.status === 'Not Started').length,
+            job_order: baseList.filter(j => j.status === 'Not Started' && !isJobInReview(j) && j.workflowStage !== 'cancelled').length,
+            in_review: baseList.filter(j => isJobInReview(j)).length,
             in_progress: baseList.filter(j => j.status === 'In Progress').length,
             completed: baseList.filter(j => (j.status === 'Completed' || j.status === 'Billed') && !isJobFinished(j)).length,
             rented: baseList.filter(j => {
@@ -922,7 +941,16 @@ export default function JobOrdersPage() {
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
             .filter(jo => {
-                if (activeTab === 'not_started') return jo.status === 'Not Started';
+                const inReview =
+                    jo.status === 'Not Started' &&
+                    (jo.workflowStage === 'review' ||
+                        jo.workflowStage === 'pending_approval' ||
+                        (Array.isArray(jo.assignedToIds) &&
+                            jo.assignedToIds.length > 0 &&
+                            jo.workflowStage !== 'approved' &&
+                            jo.workflowStage !== 'cancelled'));
+                if (activeTab === 'job_order') return jo.status === 'Not Started' && !inReview && jo.workflowStage !== 'cancelled';
+                if (activeTab === 'in_review') return inReview;
                 if (activeTab === 'in_progress') return jo.status === 'In Progress';
                 if (activeTab === 'completed') return (jo.status === 'Completed' || jo.status === 'Billed') && !isJobFinished(jo);
                 if (activeTab === 'rented') {
@@ -1797,13 +1825,23 @@ export default function JobOrdersPage() {
         const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
 
         if (!isSaleOrRental || itemsFromInventory.length === 0) {
+            const extraReviewFields =
+                newStatus === 'In Progress'
+                    ? {
+                          workflowStage: 'approved' as const,
+                          assignedToIds: [] as string[],
+                          ...(job.approvedById ? {} : loggedInUser?.id ? { approvedById: loggedInUser.id } : {}),
+                      }
+                    : {};
             const updatePayload = sanitizeFirestoreData(
-                completedItemsPayload ? { status: newStatus, items: completedItemsPayload } : { status: newStatus }
+                completedItemsPayload
+                    ? { status: newStatus, items: completedItemsPayload, ...extraReviewFields }
+                    : { status: newStatus, ...extraReviewFields }
             );
             await updateDoc(doc(db, 'job_orders', jobId), updatePayload);
             setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, ...updatePayload } : j));
             setSelectedJobOrder(prev => prev && prev.id === jobId ? { ...prev, ...updatePayload } : prev);
-            toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
+            toast({ title: `Job ${newStatus}`, description: newStatus === 'In Progress' ? "Moved to In Progress & Workshop." : "The job status has been updated." });
             return;
         }
 
@@ -1858,6 +1896,53 @@ export default function JobOrdersPage() {
 
     const handleMoveToWorkFlow = (jobId: string) => {
         handleJobAction(jobId, 'In Progress');
+    };
+
+    const handleApproveJobOrderToWorkshop = async (job: JobOrder) => {
+        if (!loggedInUser) return;
+        try {
+            const updated = await approveJobOrderInSequence({
+                jobOrder: job,
+                actorUser: loggedInUser,
+            });
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updated : j));
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updated : prev);
+            toast({
+                title: "Job Order Approved & Sent to Workshop",
+                description: `#${job.jobOrderNumber} has moved to the In Progress tab and Workshop.`,
+            });
+        } catch (err: any) {
+            toast({ title: "Approval Failed", description: err.message || "Could not approve job order.", variant: "destructive" });
+        }
+    };
+
+    const handleConfirmJobReviewModal = async ({
+        selectedUserId,
+        note,
+    }: {
+        mode: ReviewModalActionMode;
+        selectedUserId?: string;
+        note: string;
+    }) => {
+        if (!jobReviewModal?.jobOrder || !loggedInUser || !selectedUserId) return;
+        const targetUser = users.find((u) => u.id === selectedUserId);
+        if (!targetUser) return;
+        try {
+            const updated = await moveJobOrderToReview({
+                jobOrder: jobReviewModal.jobOrder,
+                reviewerUser: targetUser,
+                actorUser: loggedInUser,
+                note,
+            });
+            setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
+            setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+            toast({
+                title: "Assigned for Review",
+                description: `Job #${updated.jobOrderNumber} moved to In Review tab and assigned to ${targetUser.name}.`,
+            });
+        } catch (err: any) {
+            toast({ title: "Failed to Assign for Review", description: err.message || "Could not move job order to review.", variant: "destructive" });
+        }
     };
 
     const handleAddRentalCharge = () => {
@@ -6914,8 +6999,34 @@ export default function JobOrdersPage() {
                                         <Undo2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline ml-1">Unmerge</span>
                                     </Button>
                                 )}
-                                <JobStatusBadge job={selectedJobOrder} />
+                                 <JobStatusBadge job={selectedJobOrder} />
                                 <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
+                                {selectedJobOrder.status === 'Not Started' && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'move_to_review' })}
+                                        className="h-7 px-2.5 text-xs font-medium bg-sky-50 text-sky-800 border-sky-300 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 gap-1.5"
+                                        title="Assign this Job Order to any staff member for review"
+                                    >
+                                        <Send className="h-3.5 w-3.5 text-sky-600" />
+                                        <span>Move for Review</span>
+                                    </Button>
+                                )}
+                                {selectedJobOrder.status === 'Not Started' &&
+                                    (selectedJobOrder.workflowStage === 'review' ||
+                                        selectedJobOrder.workflowStage === 'pending_approval' ||
+                                        (Array.isArray(selectedJobOrder.assignedToIds) && selectedJobOrder.assignedToIds.length > 0)) && (
+                                    <Button
+                                        size="sm"
+                                        onClick={() => handleApproveJobOrderToWorkshop(selectedJobOrder)}
+                                        className="h-7 px-2.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                                        title="Approve review and send directly to Workshop (In Progress)"
+                                    >
+                                        <CheckCircle className="h-3.5 w-3.5" />
+                                        <span>Approve → Workshop</span>
+                                    </Button>
+                                )}
                                 <Badge variant="outline" className="font-mono text-xs font-semibold">{selectedJobCurrency}</Badge>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
@@ -6924,6 +7035,12 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuContent>
                                                     <DropdownMenuItem onSelect={() => handleOpenJobOrderDialog(selectedJobOrder)}>
                                                         <Edit className="mr-2 h-4 w-4" /> Edit Details
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        onSelect={() => setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'move_to_review' })}
+                                                        disabled={selectedJobOrder.status !== 'Not Started'}
+                                                    >
+                                                        <Send className="mr-2 h-4 w-4 text-sky-600" /> Assign / Move for Review
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleJobAction(selectedJobOrder.id, 'In Progress')} disabled={selectedJobOrder.status !== 'Not Started'}>
                                                         <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
@@ -8349,9 +8466,13 @@ export default function JobOrdersPage() {
                                 <span>All</span>
                                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold">{tabCounts.all}</Badge>
                             </TabsTrigger>
-                            <TabsTrigger value="not_started" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
-                                <span>Not Started</span>
-                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">{tabCounts.not_started}</Badge>
+                            <TabsTrigger value="job_order" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Job Order</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">{tabCounts.job_order}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="in_review" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>In Review</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">{tabCounts.in_review}</Badge>
                             </TabsTrigger>
                             <TabsTrigger value="in_progress" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>In Progress</span>
@@ -12556,6 +12677,16 @@ export default function JobOrdersPage() {
                     setSelectedJobOrder(mergedJob);
                     setSelectedJobOrderIds(new Set());
                 }}
+            />
+
+            <RequisitionReviewActionModal
+                isOpen={Boolean(jobReviewModal)}
+                onClose={() => setJobReviewModal(null)}
+                request={jobReviewModal?.jobOrder || null}
+                mode={jobReviewModal?.mode || "move_to_review"}
+                users={users}
+                loggedInUser={loggedInUser}
+                onConfirm={handleConfirmJobReviewModal}
             />
 
             {/* Expired Job Order Gatekeeper Confirmation Modal */}
