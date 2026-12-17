@@ -16,6 +16,7 @@ import {
   ReviewModalActionMode,
 } from '@/components/requisition-review-action-modal';
 import { DashboardNewRequestModal } from '@/components/dashboard-new-request-modal';
+import { DashboardNewJobOrderModal } from '@/components/dashboard-new-job-order-modal';
 import {
   getRequisitionWorkflowTab,
   moveRequestToReview,
@@ -23,6 +24,12 @@ import {
   submitReviewedForApproval,
   returnRequestForReReview,
   cancelRequestAtReview,
+  getJobOrderWorkflowTab,
+  moveJobOrderToReview,
+  forwardJobOrderAfterReview,
+  returnJobOrderForReReview,
+  cancelJobOrderAtReview,
+  approveJobOrderInSequence,
 } from '@/lib/request-signatory-actions';
 import { getCurrencySymbol } from '@/lib/currency';
 import {
@@ -51,8 +58,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task, AssetReport, User } from "@/lib/types";
+import { getDashboardColumns, getDashboardJobOrderColumns, getAssignedRequestsColumns, type DashboardRequestRow, type DashboardJobOrderRow } from "./columns";
+import { Reminder, Request, JobOrder, InventoryItem, RequestItem, DocumentReference, Task, AssetReport, User } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -140,10 +147,13 @@ export default function DashboardPage() {
     const [reviewModalComment, setReviewModalComment] = useState<string>('');
     const [reviewConfirmAction, setReviewConfirmAction] = useState<'approve' | 'review' | null>(null);
     const [isNextEmployeeDialogOpen, setIsNextEmployeeDialogOpen] = useState(false);
-    const [pendingReviewSubmission, setPendingReviewSubmission] = useState<{ request: Request; comment: string } | null>(null);
+    const [pendingReviewSubmission, setPendingReviewSubmission] = useState<{ item: Request | JobOrder; isJobOrder: boolean; comment: string } | null>(null);
     const [nextSequenceUserId, setNextSequenceUserId] = useState<string>('');
     const [isNewRequestModalOpen, setIsNewRequestModalOpen] = useState(false);
-    const [dashboardReviewModal, setDashboardReviewModal] = useState<{ request: Request; mode: ReviewModalActionMode } | null>(null);
+    const [isNewJobOrderModalOpen, setIsNewJobOrderModalOpen] = useState(false);
+    const [jobOrderDetailsOpen, setJobOrderDetailsOpen] = useState(false);
+    const [selectedJobOrderForDetails, setSelectedJobOrderForDetails] = useState<JobOrder | null>(null);
+    const [dashboardReviewModal, setDashboardReviewModal] = useState<{ item: Request | JobOrder; isJobOrder: boolean; mode: ReviewModalActionMode } | null>(null);
     const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
     const [reassigningTo, setReassigningTo] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -201,6 +211,20 @@ export default function DashboardPage() {
                 isAssetReport: false,
             }));
 
+        const assignedJobOrdersList: DashboardRequestRow[] = jobOrders
+            .filter(jo => {
+                return Array.isArray(jo.assignedToIds) &&
+                    jo.assignedToIds.includes(loggedInUser.id) &&
+                    jo.workflowStage !== 'approved' &&
+                    jo.workflowStage !== 'cancelled';
+            })
+            .map(jo => ({
+                ...jo,
+                requester: users.find(u => u.id === jo.createdBy),
+                isAssetReport: false,
+                isJobOrder: true,
+            }));
+
         const pendingAssetReports: DashboardRequestRow[] = assetReports
             .filter(rep => rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Pending')
             .map(rep => ({
@@ -217,9 +241,20 @@ export default function DashboardPage() {
                 isAssetReport: true,
             }));
             
-        return [...purchaseRequests, ...pendingAssetReports, ...submittedForReview]
-            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
+        return [...purchaseRequests, ...assignedJobOrdersList, ...pendingAssetReports, ...submittedForReview]
+            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request | JobOrder).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request | JobOrder).date).getTime());
     }, [loggedInUser, requests, assetReports, jobOrders, users]);
+
+    const myJobOrders = useMemo<DashboardJobOrderRow[]>(() => {
+        if (!loggedInUser) return [];
+        return jobOrders
+            .filter(jo => jo.createdBy === loggedInUser.id)
+            .map(jo => ({
+                ...jo,
+                assignee: { name: jo.approvedById ? (users.find(u => u.id === jo.approvedById)?.name || 'Approved') : 'Pending' },
+            }))
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [loggedInUser, jobOrders, users]);
 
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
@@ -294,6 +329,13 @@ export default function DashboardPage() {
         try {
             if (request.isAssetReport) {
                 // Asset report approval logic doesn't exist yet, handle later
+            } else if (request.isJobOrder) {
+                await approveJobOrderInSequence({
+                    jobOrder: request as JobOrder,
+                    actorUser: loggedInUser,
+                    approvalNote,
+                });
+                toast({ title: 'Job Order Approved' });
             } else {
                 const req = request as Request;
                 const currentLevel = req.currentApprovalLevel ?? 0;
@@ -415,61 +457,100 @@ export default function DashboardPage() {
         selectedUserId?: string;
         note: string;
     }) => {
-        if (!dashboardReviewModal?.request || !loggedInUser) return;
-        const targetReq = dashboardReviewModal.request;
+        if (!dashboardReviewModal?.item || !loggedInUser) return;
+        const { item, isJobOrder } = dashboardReviewModal;
         const targetUser = selectedUserId ? users.find((u) => u.id === selectedUserId) : undefined;
         try {
-            if (mode === "move_to_review" && targetUser) {
-                await moveRequestToReview({
-                    request: targetReq,
-                    reviewerUser: targetUser,
-                    actorUser: loggedInUser,
-                    note,
-                });
-                toast({
-                    title: "Moved for Review",
-                    description: `Request sent to ${targetUser.name}'s Assigned Requests for Review & Approval.`,
-                });
-            } else if (mode === "move_to_approval" && targetUser) {
-                await submitReviewedForApproval({
-                    request: targetReq,
-                    approverUser: targetUser,
-                    reviewerUser: loggedInUser,
-                    actorUser: loggedInUser,
-                    reviewNote: note,
-                });
-                toast({
-                    title: "Moved for Approval",
-                    description: `Reviewed and sent to ${targetUser.name}'s Dashboard for Approval.`,
-                });
-            } else if (mode === "return_to_review" && targetUser) {
-                await returnRequestForReReview({
-                    request: targetReq,
-                    reviewerUser: targetUser,
-                    actorUser: loggedInUser,
-                    reason: note,
-                });
-                toast({
-                    title: "Returned to Review",
-                    description: `Sent back to ${targetUser.name}'s Dashboard for re-review.`,
-                });
-            } else if (mode === "cancel_request") {
-                await cancelRequestAtReview({
-                    request: targetReq,
-                    actorUser: loggedInUser,
-                    reason: note,
-                });
-                toast({
-                    title: "Request Cancelled",
-                    description: "Moved to Cancelled and removed from active queues.",
-                    variant: "destructive",
-                });
+            if (isJobOrder) {
+                const targetJob = item as JobOrder;
+                if (mode === "move_to_review" && targetUser) {
+                    await moveJobOrderToReview({
+                        jobOrder: targetJob,
+                        reviewerUser: targetUser,
+                        actorUser: loggedInUser,
+                        note,
+                    });
+                    toast({
+                        title: "Moved for Review",
+                        description: `Job Order sent to ${targetUser.name}'s Assigned Jobs & Requests for Review & Approval.`,
+                    });
+                } else if (mode === "return_to_review" && targetUser) {
+                    await returnJobOrderForReReview({
+                        jobOrder: targetJob,
+                        reviewerUser: targetUser,
+                        actorUser: loggedInUser,
+                        reason: note,
+                    });
+                    toast({
+                        title: "Returned to Review",
+                        description: `Job Order sent back to ${targetUser.name}'s Dashboard for re-review.`,
+                    });
+                } else if (mode === "cancel_request") {
+                    await cancelJobOrderAtReview({
+                        jobOrder: targetJob,
+                        actorUser: loggedInUser,
+                        reason: note,
+                    });
+                    toast({
+                        title: "Job Review Cancelled",
+                        description: "Removed from active Review queues.",
+                        variant: "destructive",
+                    });
+                }
+            } else {
+                const targetReq = item as Request;
+                if (mode === "move_to_review" && targetUser) {
+                    await moveRequestToReview({
+                        request: targetReq,
+                        reviewerUser: targetUser,
+                        actorUser: loggedInUser,
+                        note,
+                    });
+                    toast({
+                        title: "Moved for Review",
+                        description: `Request sent to ${targetUser.name}'s Assigned Jobs & Requests for Review & Approval.`,
+                    });
+                } else if (mode === "move_to_approval" && targetUser) {
+                    await submitReviewedForApproval({
+                        request: targetReq,
+                        approverUser: targetUser,
+                        reviewerUser: loggedInUser,
+                        actorUser: loggedInUser,
+                        reviewNote: note,
+                    });
+                    toast({
+                        title: "Moved for Approval",
+                        description: `Reviewed and sent to ${targetUser.name}'s Dashboard for Approval.`,
+                    });
+                } else if (mode === "return_to_review" && targetUser) {
+                    await returnRequestForReReview({
+                        request: targetReq,
+                        reviewerUser: targetUser,
+                        actorUser: loggedInUser,
+                        reason: note,
+                    });
+                    toast({
+                        title: "Returned to Review",
+                        description: `Sent back to ${targetUser.name}'s Dashboard for re-review.`,
+                    });
+                } else if (mode === "cancel_request") {
+                    await cancelRequestAtReview({
+                        request: targetReq,
+                        actorUser: loggedInUser,
+                        reason: note,
+                    });
+                    toast({
+                        title: "Request Cancelled",
+                        description: "Moved to Cancelled and removed from active queues.",
+                        variant: "destructive",
+                    });
+                }
             }
             setIsReviewDialogOpen(false);
         } catch (err: any) {
             toast({
                 title: "Action Failed",
-                description: err.message || "Could not update request workflow.",
+                description: err.message || "Could not update workflow.",
                 variant: "destructive",
             });
         }
@@ -477,9 +558,10 @@ export default function DashboardPage() {
 
     const handleSubmitReviewAndChooseNext = () => {
         if (!reviewingRequest || reviewingRequest.isAssetReport) return;
-        const reqItem = reviewingRequest as Request;
+        const isJobOrder = Boolean(reviewingRequest.isJobOrder);
         setPendingReviewSubmission({
-            request: reqItem,
+            item: reviewingRequest as Request | JobOrder,
+            isJobOrder,
             comment: reviewModalComment.trim(),
         });
         setNextSequenceUserId('');
@@ -493,24 +575,34 @@ export default function DashboardPage() {
         if (!nextUser) return;
         setIsSubmitting(true);
         try {
-            await forwardRequestAfterReview({
-                request: pendingReviewSubmission.request,
-                nextUser,
-                nextAction: 'for_approval',
-                actorUser: loggedInUser,
-                reviewComment: pendingReviewSubmission.comment,
-            });
+            if (pendingReviewSubmission.isJobOrder) {
+                await forwardJobOrderAfterReview({
+                    jobOrder: pendingReviewSubmission.item as JobOrder,
+                    nextUser,
+                    nextAction: 'for_approval',
+                    actorUser: loggedInUser,
+                    reviewComment: pendingReviewSubmission.comment,
+                });
+            } else {
+                await forwardRequestAfterReview({
+                    request: pendingReviewSubmission.item as Request,
+                    nextUser,
+                    nextAction: 'for_approval',
+                    actorUser: loggedInUser,
+                    reviewComment: pendingReviewSubmission.comment,
+                });
+            }
             toast({
                 title: "Moved to Next in Sequence",
-                description: `Request moved to ${nextUser.name}'s Assigned Requests for Review & Approval.`,
+                description: `Moved to ${nextUser.name}'s Assigned Jobs & Requests for Review & Approval.`,
             });
             setIsNextEmployeeDialogOpen(false);
             setPendingReviewSubmission(null);
             setReviewModalComment('');
         } catch (err: any) {
             toast({
-                title: "Failed to Move Request",
-                description: err.message || "Could not forward request.",
+                title: "Failed to Move Item",
+                description: err.message || "Could not forward item.",
                 variant: "destructive",
             });
         } finally {
@@ -940,8 +1032,14 @@ export default function DashboardPage() {
         }
     };
 
+    const handleOpenJobOrderDetails = (jo: JobOrder) => {
+        setSelectedJobOrderForDetails(jo);
+        setJobOrderDetailsOpen(true);
+    };
+
     const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleOpenReviewDialog, handleAcknowledgeReport, handleOpenResponseDialog, handleApprove, currency), [loggedInUser, currency]);
-    const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails, (req) => setDashboardReviewModal({ request: req, mode: "move_to_review" })), [loggedInUser]);
+    const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails, (req) => setDashboardReviewModal({ item: req, isJobOrder: false, mode: "move_to_review" })), [loggedInUser]);
+    const dashboardJobOrderColumns = useMemo(() => getDashboardJobOrderColumns(handleOpenJobOrderDetails, (jo) => setDashboardReviewModal({ item: jo, isJobOrder: true, mode: "move_to_review" }), currency), [loggedInUser, currency]);
 
 
     if (!loggedInUser) {
@@ -998,7 +1096,7 @@ export default function DashboardPage() {
                     </Card>
                      <Card>
                         <CardHeader className="pb-2">
-                            <CardDescription>Assigned Requests</CardDescription>
+                            <CardDescription>Assigned Jobs &amp; Requests</CardDescription>
                             <CardTitle className="text-3xl">{assignedRequests.length}</CardTitle>
                         </CardHeader>
                     </Card>
@@ -1040,32 +1138,6 @@ export default function DashboardPage() {
             <Separator />
 
             <Card>
-                <CardHeader>
-                    <CardTitle>Assigned Requests for Review & Approval</CardTitle>
-                    <CardDescription>
-                        These are material requisitions and asset reports assigned to you for approval or processing.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                     <DataTable
-                        columns={assignedRequestsColumns}
-                        data={assignedRequests}
-                     >
-                        <DataTableToolbar
-                            filterColumn="jobOrder"
-                             statuses={[
-                                { value: "Pending", label: "Pending" },
-                                { value: "Submitted", label: "Submitted" },
-                                { value: "For Review", label: "For Review" },
-                            ]}
-                        />
-                     </DataTable>
-                </CardContent>
-            </Card>
-
-            <Separator />
-
-            <Card>
                  <CardHeader className="flex flex-row items-center justify-between gap-4">
                     <div>
                         <CardTitle>My Request</CardTitle>
@@ -1091,6 +1163,68 @@ export default function DashboardPage() {
                                 { value: "Approved", label: "Approved" },
                                 { value: "Completed", label: "Completed" },
                                 { value: "Rejected", label: "Cancelled" },
+                            ]}
+                        />
+                     </DataTable>
+                </CardContent>
+            </Card>
+
+            <Separator />
+
+            <Card>
+                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                    <div>
+                        <CardTitle>Job Orders</CardTitle>
+                        <CardDescription>
+                            Create new job orders, send them into the review sequence, and track approval status.
+                        </CardDescription>
+                    </div>
+                    <Button size="sm" onClick={() => setIsNewJobOrderModalOpen(true)} className="shrink-0">
+                        <PlusCircle className="mr-1.5 h-4 w-4" />
+                        New Job
+                    </Button>
+                </CardHeader>
+                <CardContent>
+                     <DataTable
+                        columns={dashboardJobOrderColumns}
+                        data={myJobOrders}
+                     >
+                        <DataTableToolbar
+                            filterColumn="jobOrder"
+                            statuses={[
+                                { value: "Not Started", label: "Not Started" },
+                                { value: "In Progress", label: "In Progress" },
+                                { value: "Completed", label: "Completed" },
+                                { value: "Billed", label: "Billed" },
+                                { value: "Rented Out", label: "Rented Out" },
+                            ]}
+                        />
+                     </DataTable>
+                </CardContent>
+            </Card>
+
+            <Separator />
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Assigned Jobs &amp; Requests for Review &amp; Approval</CardTitle>
+                    <CardDescription>
+                        Job orders, material requisitions, and asset reports assigned to you for review or final approval.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                     <DataTable
+                        columns={assignedRequestsColumns}
+                        data={assignedRequests}
+                     >
+                        <DataTableToolbar
+                            filterColumn="jobOrder"
+                             statuses={[
+                                { value: "Pending", label: "Pending" },
+                                { value: "Submitted", label: "Submitted" },
+                                { value: "For Review", label: "For Review" },
+                                { value: "Not Started", label: "Not Started" },
+                                { value: "In Progress", label: "In Progress" },
                             ]}
                         />
                      </DataTable>
@@ -1191,11 +1325,13 @@ export default function DashboardPage() {
             <Dialog open={isReviewDialogOpen} onOpenChange={(open) => { setIsReviewDialogOpen(open); if (!open) setReviewConfirmAction(null); }}>
                  <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>Review Request</DialogTitle>
+                        <DialogTitle>{reviewingRequest?.isJobOrder ? "Review Job Order" : "Review Request"}</DialogTitle>
                         <DialogDescription>
                             {reviewingRequest?.isAssetReport 
                                 ? `Asset Report #${reviewingRequest?.id.substring(0, 5)}...`
-                                : `Requisition #${reviewingRequest?.id.substring(0, 5)}...`
+                                : reviewingRequest?.isJobOrder
+                                ? `Job Order #${(reviewingRequest as JobOrder).jobOrderNumber || reviewingRequest?.id.substring(0, 5)}`
+                                : `Requisition #${(reviewingRequest as Request)?.purchaseOrderNumber || reviewingRequest?.id.substring(0, 5)}`
                             }
                         </DialogDescription>
                     </DialogHeader>
@@ -1211,6 +1347,168 @@ export default function DashboardPage() {
                                     <div className="space-y-1">
                                         <h4 className="font-semibold text-sm">Report / Request Details</h4>
                                         <p className="text-sm text-muted-foreground">{(reviewingRequest as AssetReport).report}</p>
+                                    </div>
+                                </>
+                            ) : reviewingRequest.isJobOrder ? (
+                                <>
+                                    <div className="rounded-lg border border-blue-200 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-800 p-3 text-xs text-blue-950 dark:text-blue-200 space-y-1">
+                                        <div className="flex items-center gap-1.5 font-semibold text-blue-900 dark:text-blue-100">
+                                            <Info className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                                            <span>Approval vs. Review (Acknowledgement)</span>
+                                        </div>
+                                        <p className="leading-relaxed">
+                                            Select <strong>Approve</strong> only if you are the <strong>Final Authorizer</strong> granting final authorization to conclude this job order. Select <strong>Submit Review</strong> if you are only contributing feedback and <strong>acknowledging awareness</strong> of this job order before moving it to the next person in sequence.
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        {(() => {
+                                            const jobItem = reviewingRequest as JobOrder;
+                                            const stage = getJobOrderWorkflowTab(jobItem);
+                                            const creator = users.find((u) => u.id === jobItem.createdBy);
+                                            return (
+                                                <>
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="font-mono font-semibold text-xs text-foreground">
+                                                            #{jobItem.jobOrderNumber || jobItem.id.substring(0, 8)}
+                                                        </span>
+                                                        <Badge variant="outline" className="text-xs">
+                                                            {stage === 'review' ? 'In Review' : stage === 'pending_approval' ? 'Pending Approval' : jobItem.status}
+                                                        </Badge>
+                                                        {jobItem.type === 'Rental' && (
+                                                            <Badge variant="secondary" className="text-xs">Rental</Badge>
+                                                        )}
+                                                    </div>
+                                                    <span className="text-xs text-muted-foreground">
+                                                        Customer: <strong className="text-foreground">{jobItem.customerName || 'N/A'}</strong>
+                                                        {creator ? ` • Created By: ${creator.name}` : ''}
+                                                    </span>
+                                                </>
+                                            );
+                                        })()}
+                                    </div>
+                                    {(reviewingRequest as JobOrder).returnedForReviewReason && (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                                            <span className="font-semibold">Returned for Re-Review:</span>{' '}
+                                            {(reviewingRequest as JobOrder).returnedForReviewReason}
+                                        </div>
+                                    )}
+                                    <div className="space-y-1">
+                                        <h4 className="font-semibold text-sm">Description</h4>
+                                        <p className="text-sm text-muted-foreground">{(reviewingRequest as JobOrder).description || "N/A"}</p>
+                                    </div>
+                                    {(reviewingRequest as JobOrder).generalRemark && (
+                                        <div className="space-y-1">
+                                            <h4 className="font-semibold text-sm">General Remark</h4>
+                                            <p className="text-xs text-muted-foreground">{(reviewingRequest as JobOrder).generalRemark}</p>
+                                        </div>
+                                    )}
+                                    <Separator />
+                                    <div>
+                                        <h4 className="font-semibold text-sm mb-2">Job Order Items</h4>
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead className="w-12">S/N</TableHead>
+                                                    <TableHead>Description</TableHead>
+                                                    <TableHead className="text-right">Qty</TableHead>
+                                                    <TableHead className="text-right">Price</TableHead>
+                                                    <TableHead className="text-right">Total</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {((reviewingRequest as JobOrder).items || []).map((item, idx) => {
+                                                    const jobItem = reviewingRequest as JobOrder;
+                                                    const sym = getCurrencySymbol(jobItem.currency || currency);
+                                                    const qty = Number(item.quantity) || 0;
+                                                    const price = Number(item.price) || 0;
+                                                    const days = jobItem.type === 'Rental' ? (item.rentalDays || jobItem.rentalDays || 1) : 1;
+                                                    return (
+                                                        <TableRow key={item.id || idx}>
+                                                            <TableCell className="text-xs">{item.serialNumber || idx + 1}</TableCell>
+                                                            <TableCell>{item.description}</TableCell>
+                                                            <TableCell className="text-right">{qty}</TableCell>
+                                                            <TableCell className="text-right">{sym}{price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                            <TableCell className="text-right font-semibold">{sym}{(qty * price * days).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })}
+                                            </TableBody>
+                                            <TableFooter>
+                                                <TableRow>
+                                                    <TableCell colSpan={4} className="text-right font-bold">Net Job Total</TableCell>
+                                                    <TableCell className="text-right font-bold">
+                                                        {getCurrencySymbol((reviewingRequest as JobOrder).currency || currency)}
+                                                        {((reviewingRequest as JobOrder).finalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    </TableCell>
+                                                </TableRow>
+                                            </TableFooter>
+                                        </Table>
+                                    </div>
+                                    {((reviewingRequest as JobOrder).approvals || []).length > 0 && (
+                                        <>
+                                            <Separator />
+                                            <div className="space-y-1.5">
+                                                <h4 className="font-semibold text-sm">Review &amp; Movement Notes</h4>
+                                                <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                                                    {((reviewingRequest as JobOrder).approvals || []).map((ap, idx) => (
+                                                        <div key={idx} className="rounded border bg-muted/30 p-2 text-xs">
+                                                            <div className="flex justify-between gap-2 font-medium text-foreground">
+                                                                <span>{ap.userName}</span>
+                                                                <span className="text-[10px] text-muted-foreground">
+                                                                    {ap.date ? (() => { try { return format(new Date(ap.date), 'MMM d, h:mm a'); } catch { return ''; } })() : ''}
+                                                                </span>
+                                                            </div>
+                                                            {ap.note && <p className="text-muted-foreground mt-0.5 italic">&ldquo;{ap.note}&rdquo;</p>}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                    {(() => {
+                                        const jobItem = reviewingRequest as JobOrder;
+                                        const allDocs = [
+                                            ...(jobItem.customerRequestDocuments || []),
+                                            ...(jobItem.poDocuments || []),
+                                            ...(jobItem.requestDocuments || []),
+                                        ];
+                                        if (allDocs.length === 0) return null;
+                                        return (
+                                            <>
+                                                <Separator />
+                                                <div className="space-y-1.5">
+                                                    <h4 className="font-semibold text-sm">Attached Documents</h4>
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {allDocs.map((docRef, idx) => (
+                                                            <Button
+                                                                key={idx}
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-7 text-xs gap-1"
+                                                                onClick={() => handlePreviewDocument(docRef)}
+                                                            >
+                                                                <Paperclip className="h-3 w-3" />
+                                                                <span className="truncate max-w-[180px]">{typeof docRef === 'string' ? (docRef as string).split('/').pop() : docRef.path.split('/').pop()}</span>
+                                                            </Button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
+                                    <Separator />
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="dashboard-review-comment" className="text-sm font-semibold">
+                                            Your Review / Comment
+                                        </Label>
+                                        <Textarea
+                                            id="dashboard-review-comment"
+                                            rows={3}
+                                            value={reviewModalComment}
+                                            onChange={(e) => setReviewModalComment(e.target.value)}
+                                            placeholder="Enter your review notes or observations before forwarding to the next person..."
+                                        />
                                     </div>
                                 </>
                             ) : (
@@ -1360,8 +1658,11 @@ export default function DashboardPage() {
                     )}
                      <DialogFooter className="gap-2 flex-wrap sm:justify-end">
                         {reviewingRequest && !reviewingRequest.isAssetReport ? (() => {
-                            const reqItem = reviewingRequest as Request;
-                            const stage = getRequisitionWorkflowTab(reqItem);
+                            const isJobOrder = Boolean(reviewingRequest.isJobOrder);
+                            const stage = isJobOrder
+                                ? getJobOrderWorkflowTab(reviewingRequest as JobOrder)
+                                : getRequisitionWorkflowTab(reviewingRequest as Request);
+                            const targetItem = reviewingRequest as Request | JobOrder;
                             return (
                                 <>
                                     <Button
@@ -1374,16 +1675,16 @@ export default function DashboardPage() {
                                     <Button
                                         variant="destructive"
                                         disabled={isSubmitting}
-                                        onClick={() => setDashboardReviewModal({ request: reqItem, mode: "cancel_request" })}
+                                        onClick={() => setDashboardReviewModal({ item: targetItem, isJobOrder, mode: "cancel_request" })}
                                     >
-                                        <XCircle className="mr-2 h-4 w-4" /> Cancel Request
+                                        <XCircle className="mr-2 h-4 w-4" /> {isJobOrder ? "Cancel Review" : "Cancel Request"}
                                     </Button>
                                     {stage === 'pending_approval' && (
                                         <Button
                                             variant="outline"
                                             className="border-amber-400 text-amber-800 hover:bg-amber-50"
                                             disabled={isSubmitting}
-                                            onClick={() => setDashboardReviewModal({ request: reqItem, mode: "return_to_review" })}
+                                            onClick={() => setDashboardReviewModal({ item: targetItem, isJobOrder, mode: "return_to_review" })}
                                         >
                                             <RotateCcw className="mr-2 h-4 w-4 text-amber-600" /> Send Back to Review
                                         </Button>
@@ -1462,7 +1763,7 @@ export default function DashboardPage() {
             <RequisitionReviewActionModal
                 isOpen={Boolean(dashboardReviewModal)}
                 onClose={() => setDashboardReviewModal(null)}
-                request={dashboardReviewModal?.request || null}
+                request={dashboardReviewModal?.item || null}
                 mode={dashboardReviewModal?.mode || "move_to_approval"}
                 users={users}
                 loggedInUser={loggedInUser}
@@ -1619,6 +1920,86 @@ export default function DashboardPage() {
                 isOpen={isNewRequestModalOpen}
                 onClose={() => setIsNewRequestModalOpen(false)}
             />
+
+            <DashboardNewJobOrderModal
+                isOpen={isNewJobOrderModalOpen}
+                onClose={() => setIsNewJobOrderModalOpen(false)}
+            />
+
+            <Dialog open={jobOrderDetailsOpen} onOpenChange={setJobOrderDetailsOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Job Order Details #{selectedJobOrderForDetails?.jobOrderNumber}</DialogTitle>
+                        <DialogDescription>
+                            Customer: {selectedJobOrderForDetails?.customerName || 'N/A'} •{' '}
+                            {selectedJobOrderForDetails?.date ? format(new Date(selectedJobOrderForDetails.date), 'MMM d, yyyy') : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {selectedJobOrderForDetails && (
+                        <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                            <p className="text-sm text-muted-foreground">{selectedJobOrderForDetails.description || "No description provided."}</p>
+                            {selectedJobOrderForDetails.generalRemark && (
+                                <p className="text-xs text-muted-foreground italic">Remark: {selectedJobOrderForDetails.generalRemark}</p>
+                            )}
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-12">S/N</TableHead>
+                                        <TableHead>Description</TableHead>
+                                        <TableHead className="text-right">Qty</TableHead>
+                                        <TableHead className="text-right">Price</TableHead>
+                                        <TableHead className="text-right">Total</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {(selectedJobOrderForDetails.items || []).map((item, idx) => {
+                                        const sym = getCurrencySymbol(selectedJobOrderForDetails.currency || currency);
+                                        const qty = Number(item.quantity) || 0;
+                                        const price = Number(item.price) || 0;
+                                        const days = selectedJobOrderForDetails.type === 'Rental' ? (item.rentalDays || selectedJobOrderForDetails.rentalDays || 1) : 1;
+                                        return (
+                                            <TableRow key={item.id || idx}>
+                                                <TableCell className="text-xs">{item.serialNumber || idx + 1}</TableCell>
+                                                <TableCell className="font-medium">{item.description}</TableCell>
+                                                <TableCell className="text-right">{qty}</TableCell>
+                                                <TableCell className="text-right">{sym}{price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                <TableCell className="text-right font-semibold">{sym}{(qty * price * days).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                                <TableFooter>
+                                    <TableRow>
+                                        <TableCell colSpan={4} className="text-right font-bold">Net Job Total</TableCell>
+                                        <TableCell className="text-right font-bold">
+                                            {getCurrencySymbol(selectedJobOrderForDetails.currency || currency)}
+                                            {(selectedJobOrderForDetails.finalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </TableCell>
+                                    </TableRow>
+                                </TableFooter>
+                            </Table>
+                            {(selectedJobOrderForDetails.approvals || []).length > 0 && (
+                                <div className="space-y-1.5">
+                                    <h4 className="font-semibold text-sm">Review Trail</h4>
+                                    <div className="space-y-1.5">
+                                        {(selectedJobOrderForDetails.approvals || []).map((ap, idx) => (
+                                            <div key={idx} className="rounded border bg-muted/30 p-2 text-xs">
+                                                <div className="flex justify-between font-medium">
+                                                    <span>{ap.userName}</span>
+                                                    <span className="text-[10px] text-muted-foreground">
+                                                        {ap.date ? (() => { try { return format(new Date(ap.date), 'MMM d, h:mm a'); } catch { return ''; } })() : ''}
+                                                    </span>
+                                                </div>
+                                                {ap.note && <p className="text-muted-foreground mt-0.5 italic">&ldquo;{ap.note}&rdquo;</p>}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
 
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">

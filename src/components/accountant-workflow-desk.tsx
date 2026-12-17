@@ -4469,17 +4469,8 @@ export function AccountantWorkflowDesk() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
-                    variant={invoiceStatusFilter === "ALL" ? "default" : "outline"}
-                    onClick={() => setInvoiceStatusFilter("ALL")}
-                    className="h-8 text-xs gap-1.5"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    All Current Desk ({stats.totalInvoicesCount})
-                  </Button>
-                  <Button
-                    size="sm"
                     variant={invoiceStatusFilter === "AWAITING_ALERT" ? "default" : "outline"}
-                    onClick={() => setInvoiceStatusFilter("AWAITING_ALERT")}
+                    onClick={() => setInvoiceStatusFilter((prev) => (prev === "AWAITING_ALERT" ? "ALL" : "AWAITING_ALERT"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       invoiceStatusFilter === "AWAITING_ALERT" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
@@ -4491,7 +4482,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={invoiceStatusFilter === "PARTIAL" ? "default" : "outline"}
-                    onClick={() => setInvoiceStatusFilter("PARTIAL")}
+                    onClick={() => setInvoiceStatusFilter((prev) => (prev === "PARTIAL" ? "ALL" : "PARTIAL"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       invoiceStatusFilter === "PARTIAL" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
@@ -4503,7 +4494,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={invoiceStatusFilter === "PAID" ? "default" : "outline"}
-                    onClick={() => setInvoiceStatusFilter("PAID")}
+                    onClick={() => setInvoiceStatusFilter((prev) => (prev === "PAID" ? "ALL" : "PAID"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       invoiceStatusFilter === "PAID" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""
@@ -4515,7 +4506,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={invoiceStatusFilter === "RENTAL" ? "secondary" : "outline"}
-                    onClick={() => setInvoiceStatusFilter("RENTAL")}
+                    onClick={() => setInvoiceStatusFilter((prev) => (prev === "RENTAL" ? "ALL" : "RENTAL"))}
                     className="h-8 text-xs"
                   >
                     Rentage
@@ -4886,7 +4877,7 @@ export function AccountantWorkflowDesk() {
             <CardHeader className="pb-3">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                 <div>
-                  <CardTitle className="text-lg">Fast Requests Registry (Verbal Requests)</CardTitle>
+                  <CardTitle className="text-lg">Requests Registry</CardTitle>
                   <CardDescription>
                     All requisitions given through word of mouth documented from verbal instructions ({generateNewPurchaseNumber()}).
                   </CardDescription>
@@ -4934,17 +4925,8 @@ export function AccountantWorkflowDesk() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
-                    variant={expenseStatusFilter === "ALL" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("ALL")}
-                    className="h-8 text-xs gap-1.5"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    All Current Desk ({allVerbalExpenses.length})
-                  </Button>
-                  <Button
-                    size="sm"
                     variant={expenseStatusFilter === "PENDING" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("PENDING")}
+                    onClick={() => setExpenseStatusFilter((prev) => (prev === "PENDING" ? "ALL" : "PENDING"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       expenseStatusFilter === "PENDING" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
@@ -4956,7 +4938,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={expenseStatusFilter === "AWAITING_DISBURSAL" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("AWAITING_DISBURSAL")}
+                    onClick={() => setExpenseStatusFilter((prev) => (prev === "AWAITING_DISBURSAL" ? "ALL" : "AWAITING_DISBURSAL"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       expenseStatusFilter === "AWAITING_DISBURSAL" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""
@@ -4968,7 +4950,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={expenseStatusFilter === "AWAITING_RECEIPT" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("AWAITING_RECEIPT")}
+                    onClick={() => setExpenseStatusFilter((prev) => (prev === "AWAITING_RECEIPT" ? "ALL" : "AWAITING_RECEIPT"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       expenseStatusFilter === "AWAITING_RECEIPT" ? "bg-purple-600 hover:bg-purple-700 text-white font-medium" : ""
@@ -4980,7 +4962,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={expenseStatusFilter === "PARTIAL" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("PARTIAL")}
+                    onClick={() => setExpenseStatusFilter((prev) => (prev === "PARTIAL" ? "ALL" : "PARTIAL"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       expenseStatusFilter === "PARTIAL" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
@@ -4992,7 +4974,7 @@ export function AccountantWorkflowDesk() {
                   <Button
                     size="sm"
                     variant={expenseStatusFilter === "CLOSED" ? "default" : "outline"}
-                    onClick={() => setExpenseStatusFilter("CLOSED")}
+                    onClick={() => setExpenseStatusFilter((prev) => (prev === "CLOSED" ? "ALL" : "CLOSED"))}
                     className={cn(
                       "h-8 text-xs gap-1.5",
                       expenseStatusFilter === "CLOSED" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""

@@ -2,7 +2,7 @@ import { collection, doc, getDoc, runTransaction, updateDoc } from "firebase/fir
 import { db } from "@/lib/firebase";
 import { sanitizeFirestoreData } from "@/lib/utils";
 import { hasActionPermission } from "@/lib/permissions";
-import type { Department, InventoryCategory, InventoryItem, Request, RequestItem, User } from "@/lib/types";
+import type { Department, InventoryCategory, InventoryItem, JobOrder, Request, RequestItem, User } from "@/lib/types";
 
 export function canPerformSignatoryWorkflowAction(
   user?: User | null,
@@ -687,4 +687,185 @@ export function buildSerialReviewTrail(
 
 export function formatSerialReviewTrailSummary(steps: SerialReviewStep[]): string {
   return steps.map((s, idx) => `${idx + 1}. ${s.name} (${s.statusLabel})`).join(" | ");
+}
+
+export function getJobOrderWorkflowTab(job: Partial<JobOrder> | null | undefined): RequisitionWorkflowTab {
+  if (!job) return "request";
+  if (job.workflowStage === "cancelled") return "cancelled";
+  if (job.workflowStage === "approved" || job.approvedById) return "approved";
+  if (job.workflowStage === "pending_approval") return "pending_approval";
+  if (job.workflowStage === "review" || (job.assignedToIds && job.assignedToIds.length > 0)) return "review";
+  return "request";
+}
+
+export async function moveJobOrderToReview(params: {
+  jobOrder: JobOrder;
+  reviewerUser: User;
+  actorUser?: User | null;
+  note?: string;
+}): Promise<JobOrder> {
+  const { jobOrder, reviewerUser, actorUser, note } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
+  const actorName = actorUser?.name || "Staff";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} → Moved for Review (${reviewerUser.name})`,
+      date: nowIso,
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    workflowStage: "review" as const,
+    assignedToIds: [reviewerUser.id],
+    approvals: nextApprovals,
+    cancelledReason: null,
+    cancelledById: null,
+    cancelledByName: null,
+    cancelledAt: null,
+  });
+
+  await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+  return { ...jobOrder, ...updatePayload } as JobOrder;
+}
+
+export async function forwardJobOrderAfterReview(params: {
+  jobOrder: JobOrder;
+  nextUser: User;
+  nextAction: "next_review" | "for_approval";
+  actorUser?: User | null;
+  reviewComment?: string;
+}): Promise<JobOrder> {
+  const { jobOrder, nextUser, nextAction, actorUser, reviewComment } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
+  const actorName = actorUser?.name || "Reviewer";
+  const cleanComment = (reviewComment || "").trim();
+  const actionLabel =
+    nextAction === "for_approval"
+      ? `${actorName} (Reviewed → Sent to ${nextUser.name} for Approval)`
+      : `${actorName} (Reviewed → Moved to ${nextUser.name} for Next Review)`;
+
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: actionLabel,
+      date: nowIso,
+      ...(cleanComment ? { note: cleanComment } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    workflowStage: nextAction === "for_approval" ? ("pending_approval" as const) : ("review" as const),
+    reviewedById: actorUser?.id || jobOrder.reviewedById || "",
+    reviewedByName: actorName,
+    reviewedAt: nowIso,
+    ...(cleanComment ? { reviewNote: cleanComment } : {}),
+    assignedToIds: [nextUser.id],
+    approvals: nextApprovals,
+    returnedForReviewReason: null,
+  });
+
+  await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+  return { ...jobOrder, ...updatePayload } as JobOrder;
+}
+
+export async function returnJobOrderForReReview(params: {
+  jobOrder: JobOrder;
+  reviewerUser: User;
+  actorUser?: User | null;
+  reason: string;
+}): Promise<JobOrder> {
+  const { jobOrder, reviewerUser, actorUser, reason } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
+  const actorName = actorUser?.name || "Approver";
+  const cleanReason = reason.trim() || "Returned for second review.";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} (Returned for Re-Review → ${reviewerUser.name})`,
+      date: nowIso,
+      note: cleanReason,
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    workflowStage: "review" as const,
+    returnedForReviewReason: cleanReason,
+    assignedToIds: [reviewerUser.id],
+    approvals: nextApprovals,
+  });
+
+  await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+  return { ...jobOrder, ...updatePayload } as JobOrder;
+}
+
+export async function cancelJobOrderAtReview(params: {
+  jobOrder: JobOrder;
+  actorUser?: User | null;
+  reason: string;
+}): Promise<JobOrder> {
+  const { jobOrder, actorUser, reason } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
+  const actorName = actorUser?.name || "Reviewer";
+  const cleanReason = reason.trim() || "Cancelled during review.";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} (Cancelled)`,
+      date: nowIso,
+      note: cleanReason,
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    workflowStage: "cancelled" as const,
+    cancelledReason: cleanReason,
+    cancelledById: actorUser?.id || "",
+    cancelledByName: actorName,
+    cancelledAt: nowIso,
+    assignedToIds: [],
+    approvals: nextApprovals,
+  });
+
+  await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+  return { ...jobOrder, ...updatePayload } as JobOrder;
+}
+
+export async function approveJobOrderInSequence(params: {
+  jobOrder: JobOrder;
+  actorUser: User;
+  approvalNote?: string;
+}): Promise<JobOrder> {
+  const { jobOrder, actorUser, approvalNote } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
+  const cleanNote = (approvalNote || "").trim();
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser.id,
+      userName: `${actorUser.name} (Approved)`,
+      date: nowIso,
+      ...(cleanNote ? { note: cleanNote } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    workflowStage: "approved" as const,
+    approvedById: actorUser.id,
+    assignedToIds: [],
+    approvals: nextApprovals,
+  });
+
+  await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+  return { ...jobOrder, ...updatePayload } as JobOrder;
 }

@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, Send, UserCheck, XCircle } from "lucide-react";
-import type { Request, User } from "@/lib/types";
+import type { JobOrder, Request, User } from "@/lib/types";
 
 export type ReviewModalActionMode =
   | "move_to_review"
@@ -32,7 +32,7 @@ export type ReviewModalActionMode =
 interface RequisitionReviewActionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  request: Request | null;
+  request: Request | JobOrder | null;
   mode: ReviewModalActionMode;
   users: User[];
   loggedInUser: User | null;
@@ -181,7 +181,7 @@ export function RequisitionReviewActionModal({
             <div className="rounded-md border bg-muted/30 p-2.5 text-xs space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono font-semibold text-foreground">
-                  {request.purchaseOrderNumber || `REQ-${request.id.substring(0, 7).toUpperCase()}`}
+                  {(request as any).purchaseOrderNumber || (request as any).jobOrderNumber || `REQ-${request.id.substring(0, 7).toUpperCase()}`}
                 </span>
                 <Badge variant="outline" className="text-[10px]">
                   {request.status}

@@ -473,7 +473,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             rep.requestedBy === loggedInUser.id && rep.status === 'Submitted'
         );
 
-        setDashboardNotificationCount(assignedRequests.length + pendingAssetReports.length + submittedForReview.length);
+        const assignedJobOrders = jobOrders.filter(jo => {
+            return Array.isArray(jo.assignedToIds) &&
+                jo.assignedToIds.includes(loggedInUser.id) &&
+                jo.workflowStage !== 'approved' &&
+                jo.workflowStage !== 'cancelled';
+        });
+
+        setDashboardNotificationCount(assignedRequests.length + assignedJobOrders.length + pendingAssetReports.length + submittedForReview.length);
 
         // 2. Workshop Count (In-progress jobs in the workshop, excluding non-rentals already 100% delivered to customer)
         const inProgressJobs = jobOrders.filter(jo => {

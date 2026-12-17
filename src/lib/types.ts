@@ -741,6 +741,20 @@ export type JobOrder = {
     } | null;
     contactPerson?: string;
     description?: string;
+    createdBy?: string;
+    workflowStage?: 'request' | 'review' | 'pending_approval' | 'approved' | 'cancelled';
+    assignedToIds?: string[];
+    approvals?: { userId: string; userName: string; date: string; note?: string; }[];
+    reviewedById?: string | null;
+    reviewedByName?: string | null;
+    reviewedAt?: string | null;
+    reviewNote?: string | null;
+    returnedForReviewReason?: string | null;
+    approvedById?: string | null;
+    cancelledById?: string | null;
+    cancelledByName?: string | null;
+    cancelledAt?: string | null;
+    cancelledReason?: string | null;
     isMerged?: boolean;
     mergedFromJobOrders?: (Partial<JobOrder> & {
         id: string;

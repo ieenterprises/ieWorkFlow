@@ -4,12 +4,12 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, Clock, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit, PackagePlus } from "lucide-react"
+import { Briefcase, Check, CheckCircle, Clock, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit, PackagePlus } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { Request, AssetReport } from "@/lib/types"
-import { getRequisitionWorkflowTab } from "@/lib/request-signatory-actions"
+import { Request, AssetReport, JobOrder } from "@/lib/types"
+import { getRequisitionWorkflowTab, getJobOrderWorkflowTab } from "@/lib/request-signatory-actions"
 import { getCurrencySymbol } from "@/lib/currency"
 import {
   AlertDialog,
@@ -82,11 +82,16 @@ export function RequestTypeBadge({ request }: { request: Request | Partial<Reque
   );
 }
 
-export type DashboardRequestRow = (Request | AssetReport) & {
+export type DashboardRequestRow = (Request | AssetReport | JobOrder) & {
   jobOrder?: { jobOrderNumber: string };
   assignee?: { name: string };
   requester?: { name: string };
   isAssetReport?: boolean;
+  isJobOrder?: boolean;
+}
+
+export type DashboardJobOrderRow = JobOrder & {
+  assignee?: { name: string };
 }
 
 export const getAssignedRequestsColumns = (
@@ -111,20 +116,38 @@ export const getAssignedRequestsColumns = (
     },
     {
         id: "requestType",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Request Type" />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Request / Job Type" />,
         cell: ({ row }) => {
             if (row.original.isAssetReport) {
                 return <Badge variant="outline" className="flex items-center gap-1.5 w-fit"><Building className="h-3 w-3" /> Asset Report</Badge>;
             }
+            if (row.original.isJobOrder) {
+                const job = row.original as JobOrder;
+                return (
+                    <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-medium flex items-center gap-1.5 w-fit">
+                        <Briefcase className="h-3 w-3" />
+                        Job Order {job.type === 'Rental' ? '(Rental)' : ''}
+                    </Badge>
+                );
+            }
             return <RequestTypeBadge request={row.original as Request} />;
         },
-        accessorFn: row => row.isAssetReport ? 'Asset Report' : getRequestType(row as Request),
+        accessorFn: row => row.isAssetReport ? 'Asset Report' : row.isJobOrder ? 'Job Order' : getRequestType(row as Request),
     },
     {
         accessorKey: "jobOrder",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Job / Customer" />,
         cell: ({ row }) => {
             if (row.original.isAssetReport) return <span className="text-muted-foreground text-xs">—</span>;
+            if (row.original.isJobOrder) {
+                const job = row.original as JobOrder;
+                return (
+                    <div className="flex flex-col">
+                        <span className="font-mono font-semibold text-xs text-foreground">#{job.jobOrderNumber}</span>
+                        {job.customerName && <span className="text-[11px] text-muted-foreground truncate max-w-[160px]">{job.customerName}</span>}
+                    </div>
+                );
+            }
             const joNum = row.original.jobOrder?.jobOrderNumber;
             return joNum ? (
                 <span className="font-mono font-semibold text-xs text-foreground">#{joNum}</span>
@@ -132,7 +155,7 @@ export const getAssignedRequestsColumns = (
                 <span className="text-muted-foreground text-xs">—</span>
             );
         },
-        accessorFn: row => row.jobOrder?.jobOrderNumber || '—',
+        accessorFn: row => row.isJobOrder ? `${(row as JobOrder).jobOrderNumber || ''} ${(row as JobOrder).customerName || ''}`.trim() : (row.jobOrder?.jobOrderNumber || '—'),
     },
     {
         accessorKey: "requester",
@@ -157,11 +180,16 @@ export const getAssignedRequestsColumns = (
         header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
         cell: ({ row }) => {
             if (row.original.isAssetReport) return 'N/A';
+            if (row.original.isJobOrder) {
+                const job = row.original as JobOrder;
+                const sym = getCurrencySymbol(job.currency || defaultCurrency);
+                return `${sym}${(job.finalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
             const req = row.original as Request;
             const sym = getCurrencySymbol(req.currency || defaultCurrency);
             return `${sym}${(req.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         },
-        accessorFn: row => row.isAssetReport ? null : (row as Request).totalCost,
+        accessorFn: row => row.isAssetReport ? null : row.isJobOrder ? ((row as JobOrder).finalCost || 0) : (row as Request).totalCost,
     },
     {
         accessorKey: "status",
@@ -170,6 +198,35 @@ export const getAssignedRequestsColumns = (
             const item = row.original;
             if (item.isAssetReport) {
                 return <Badge variant="secondary">{item.status}</Badge>;
+            }
+            if (item.isJobOrder) {
+                const job = item as JobOrder;
+                const stage = getJobOrderWorkflowTab(job);
+                if (stage === 'review') {
+                    return (
+                        <div className="flex flex-col gap-0.5">
+                            <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300 w-fit text-xs">
+                                In Review
+                            </Badge>
+                            {job.returnedForReviewReason && (
+                                <span className="text-[10px] text-amber-700 font-medium">Returned for Re-Review</span>
+                            )}
+                        </div>
+                    );
+                }
+                if (stage === 'pending_approval') {
+                    return (
+                        <div className="flex flex-col gap-0.5">
+                            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 w-fit text-xs">
+                                Pending Approval
+                            </Badge>
+                            {job.reviewedByName && (
+                                <span className="text-[10px] text-indigo-700 font-medium">Reviewed by {job.reviewedByName}</span>
+                            )}
+                        </div>
+                    );
+                }
+                return <Badge variant="secondary">{job.status}</Badge>;
             }
             const req = item as Request;
             const stage = getRequisitionWorkflowTab(req);
@@ -372,6 +429,142 @@ export const getDashboardColumns = (
                         variant="outline"
                         className="h-8 text-xs"
                         onClick={() => onOpenRequestDetails(request)}
+                    >
+                        <Eye className="mr-1.5 h-3.5 w-3.5" /> Details
+                    </Button>
+                </div>
+            );
+        },
+    },
+]
+
+export const getDashboardJobOrderColumns = (
+    onOpenJobOrderDetails: (jobOrder: JobOrder) => void,
+    onMoveForReview?: (jobOrder: JobOrder) => void,
+    defaultCurrency: string = "NGN"
+): ColumnDef<DashboardJobOrderRow>[] => [
+    {
+        accessorKey: "date",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+        cell: ({ row }) => {
+            try {
+                return format(new Date(row.original.date), 'MMM d, yyyy');
+            } catch {
+                return row.original.date || '—';
+            }
+        },
+        filterFn: (row, id, value) => {
+            const rowDate = new Date(row.getValue(id));
+            const [startDate, endDate] = value as [Date, Date];
+            const toDate = endDate ? new Date(endDate) : new Date(startDate);
+            toDate.setHours(23, 59, 59, 999);
+            return isWithinInterval(rowDate, { start: startDate, end: toDate });
+        },
+    },
+    {
+        id: "jobOrder",
+        accessorFn: (row) => `${row.jobOrderNumber || ''} ${row.customerName || ''} ${row.description || ''}`.trim(),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Job #" />,
+        cell: ({ row }) => (
+            <span className="font-mono font-semibold text-xs text-foreground">
+                #{row.original.jobOrderNumber || row.original.id.substring(0, 8)}
+            </span>
+        ),
+    },
+    {
+        accessorKey: "customerName",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Customer" />,
+        cell: ({ row }) => (
+            <span className="text-xs font-medium">{row.original.customerName || 'N/A'}</span>
+        ),
+    },
+    {
+        accessorKey: "description",
+        header: "Description",
+        cell: ({ row }) => (
+            <span className="text-xs text-muted-foreground line-clamp-2 max-w-[240px]" title={row.original.description || ''}>
+                {row.original.description || '—'}
+            </span>
+        ),
+    },
+    {
+        accessorKey: "finalCost",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
+        cell: ({ row }) => {
+            const sym = getCurrencySymbol(row.original.currency || defaultCurrency);
+            return (
+                <span className="font-mono text-xs font-semibold">
+                    {sym}{(row.original.finalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+            );
+        },
+    },
+    {
+        accessorKey: "status",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Review Status" />,
+        cell: ({ row }) => {
+            const jo = row.original;
+            const stage = getJobOrderWorkflowTab(jo);
+            if (stage === 'cancelled') {
+                return <Badge variant="destructive">Cancelled</Badge>;
+            }
+            if (stage === 'request') {
+                return (
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
+                        Draft / Move for Review
+                    </Badge>
+                );
+            }
+            if (stage === 'review') {
+                return (
+                    <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
+                        In Review
+                    </Badge>
+                );
+            }
+            if (stage === 'pending_approval') {
+                return (
+                    <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-300 text-xs">
+                        Pending Approval
+                    </Badge>
+                );
+            }
+            return (
+                <Badge variant="default" className="bg-emerald-600 text-white text-xs">
+                    Approved
+                </Badge>
+            );
+        },
+        filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    },
+    {
+        accessorKey: "assignee",
+        header: "Approved By",
+        cell: ({ row }) => row.original.assignee?.name || 'Pending',
+        accessorFn: row => row.assignee?.name || 'Pending',
+    },
+    {
+        id: "actions",
+        header: "Actions",
+        cell: ({ row }) => {
+            const jobOrder = row.original;
+            const stage = getJobOrderWorkflowTab(jobOrder);
+            return (
+                <div className="flex items-center gap-1.5">
+                    {stage === 'request' && onMoveForReview && (
+                        <Button
+                            size="sm"
+                            className="h-8 text-xs bg-sky-600 hover:bg-sky-700 text-white"
+                            onClick={() => onMoveForReview(jobOrder)}
+                        >
+                            <Send className="mr-1.5 h-3.5 w-3.5" /> Move for Review
+                        </Button>
+                    )}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => onOpenJobOrderDetails(jobOrder)}
                     >
                         <Eye className="mr-1.5 h-3.5 w-3.5" /> Details
                     </Button>
