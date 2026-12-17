@@ -141,7 +141,6 @@ export default function DashboardPage() {
     const [isNextEmployeeDialogOpen, setIsNextEmployeeDialogOpen] = useState(false);
     const [pendingReviewSubmission, setPendingReviewSubmission] = useState<{ request: Request; comment: string } | null>(null);
     const [nextSequenceUserId, setNextSequenceUserId] = useState<string>('');
-    const [nextSequenceAction, setNextSequenceAction] = useState<'next_review' | 'for_approval'>('next_review');
     const [isNewRequestModalOpen, setIsNewRequestModalOpen] = useState(false);
     const [dashboardReviewModal, setDashboardReviewModal] = useState<{ request: Request; mode: ReviewModalActionMode } | null>(null);
     const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
@@ -479,7 +478,6 @@ export default function DashboardPage() {
             comment: reviewModalComment.trim(),
         });
         setNextSequenceUserId('');
-        setNextSequenceAction('next_review');
         setIsReviewDialogOpen(false);
         setIsNextEmployeeDialogOpen(true);
     };
@@ -493,12 +491,12 @@ export default function DashboardPage() {
             await forwardRequestAfterReview({
                 request: pendingReviewSubmission.request,
                 nextUser,
-                nextAction: nextSequenceAction,
+                nextAction: 'for_approval',
                 actorUser: loggedInUser,
                 reviewComment: pendingReviewSubmission.comment,
             });
             toast({
-                title: nextSequenceAction === "for_approval" ? "Sent for Final Approval" : "Moved to Next Reviewer",
+                title: "Moved to Next in Sequence",
                 description: `Request moved to ${nextUser.name}'s Assigned Requests for Review & Approval.`,
             });
             setIsNextEmployeeDialogOpen(false);
@@ -1487,21 +1485,6 @@ export default function DashboardPage() {
                                                 {u.name} {u.department ? `(${u.department})` : ''}
                                             </SelectItem>
                                         ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label>Next Step Stage</Label>
-                            <Select
-                                value={nextSequenceAction}
-                                onValueChange={(v) => setNextSequenceAction(v as 'next_review' | 'for_approval')}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="next_review">Next Review (Continue Review Sequence)</SelectItem>
-                                    <SelectItem value="for_approval">Final Approval Stage (Pending Approval)</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
