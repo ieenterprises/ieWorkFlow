@@ -10,7 +10,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus, Loader2 } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus, Loader2, RotateCcw, XCircle } from 'lucide-react';
+import {
+  RequisitionReviewActionModal,
+  ReviewModalActionMode,
+} from '@/components/requisition-review-action-modal';
+import {
+  getRequisitionWorkflowTab,
+  submitReviewedForApproval,
+  returnRequestForReReview,
+  cancelRequestAtReview,
+} from '@/lib/request-signatory-actions';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -123,6 +133,7 @@ export default function DashboardPage() {
     
     const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
     const [reviewingRequest, setReviewingRequest] = useState<DashboardRequestRow | null>(null);
+    const [dashboardReviewModal, setDashboardReviewModal] = useState<{ request: Request; mode: ReviewModalActionMode } | null>(null);
     const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
     const [reassigningTo, setReassigningTo] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -291,6 +302,7 @@ export default function DashboardPage() {
                 
                 if (!req.approvalHierarchy || nextLevel >= req.approvalHierarchy.length) {
                     updateData.status = 'Approved';
+                    updateData.workflowStage = 'approved';
                     updateData.approvedById = loggedInUser.id; // final approver
                 } else {
                     updateData.assignedToIds = req.approvalHierarchy[nextLevel].userIds;
@@ -315,8 +327,15 @@ export default function DashboardPage() {
             if (request.isAssetReport) {
                 // Asset report rejection logic
             } else {
-                await updateDoc(doc(db, 'requests', request.id), { status: 'Rejected' });
-                toast({ title: 'Request Rejected', variant: 'destructive' });
+                await updateDoc(doc(db, 'requests', request.id), {
+                    status: 'Rejected',
+                    workflowStage: 'cancelled',
+                    cancelledById: loggedInUser.id,
+                    cancelledByName: loggedInUser.name,
+                    cancelledAt: new Date().toISOString(),
+                    assignedToIds: [],
+                });
+                toast({ title: 'Request Rejected / Cancelled', variant: 'destructive' });
             }
         } catch (error: any) {
               console.error("Application error:", error);
@@ -372,6 +391,64 @@ export default function DashboardPage() {
         }
     };
     
+    const handleConfirmDashboardReviewAction = async ({
+        mode,
+        selectedUserId,
+        note,
+    }: {
+        mode: ReviewModalActionMode;
+        selectedUserId?: string;
+        note: string;
+    }) => {
+        if (!dashboardReviewModal?.request || !loggedInUser) return;
+        const targetReq = dashboardReviewModal.request;
+        const targetUser = selectedUserId ? users.find((u) => u.id === selectedUserId) : undefined;
+        try {
+            if (mode === "move_to_approval" && targetUser) {
+                await submitReviewedForApproval({
+                    request: targetReq,
+                    approverUser: targetUser,
+                    reviewerUser: loggedInUser,
+                    actorUser: loggedInUser,
+                    reviewNote: note,
+                });
+                toast({
+                    title: "Moved for Approval",
+                    description: `Reviewed and sent to ${targetUser.name}'s Dashboard for Approval.`,
+                });
+            } else if (mode === "return_to_review" && targetUser) {
+                await returnRequestForReReview({
+                    request: targetReq,
+                    reviewerUser: targetUser,
+                    actorUser: loggedInUser,
+                    reason: note,
+                });
+                toast({
+                    title: "Returned to Review",
+                    description: `Sent back to ${targetUser.name}'s Dashboard for re-review.`,
+                });
+            } else if (mode === "cancel_request") {
+                await cancelRequestAtReview({
+                    request: targetReq,
+                    actorUser: loggedInUser,
+                    reason: note,
+                });
+                toast({
+                    title: "Request Cancelled",
+                    description: "Moved to Cancelled and removed from active queues.",
+                    variant: "destructive",
+                });
+            }
+            setIsReviewDialogOpen(false);
+        } catch (err: any) {
+            toast({
+                title: "Action Failed",
+                description: err.message || "Could not update request workflow.",
+                variant: "destructive",
+            });
+        }
+    };
+
     const handleOpenRequestPreview = (request: DashboardRequestRow) => {
         setRequestToPreview(request);
         setIsPreviewDialogOpen(true);
@@ -1060,6 +1137,30 @@ export default function DashboardPage() {
                                 </>
                             ) : (
                                 <>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {(() => {
+                                            const reqItem = reviewingRequest as Request;
+                                            const stage = getRequisitionWorkflowTab(reqItem);
+                                            return (
+                                                <>
+                                                    <Badge variant="outline" className="text-xs">
+                                                        Stage: {stage === 'review' ? 'In Review' : stage === 'pending_approval' ? 'Pending Approval' : 'Request'}
+                                                    </Badge>
+                                                    {reqItem.reviewedByName && (
+                                                        <span className="text-xs text-indigo-700 font-medium">
+                                                            Reviewed by {reqItem.reviewedByName}
+                                                        </span>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
+                                    </div>
+                                    {(reviewingRequest as Request).returnedForReviewReason && (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                                            <span className="font-semibold">Returned for Re-Review:</span>{' '}
+                                            {(reviewingRequest as Request).returnedForReviewReason}
+                                        </div>
+                                    )}
                                     <div className="space-y-1">
                                         <h4 className="font-semibold text-sm">Description</h4>
                                         <p className="text-sm text-muted-foreground">{(reviewingRequest as Request).description || "N/A"}</p>
@@ -1080,7 +1181,50 @@ export default function DashboardPage() {
                             )}
                         </div>
                     )}
-                     <DialogFooter className="gap-2 sm:justify-end">
+                     <DialogFooter className="gap-2 flex-wrap sm:justify-end">
+                        {reviewingRequest && !reviewingRequest.isAssetReport ? (() => {
+                            const reqItem = reviewingRequest as Request;
+                            const stage = getRequisitionWorkflowTab(reqItem);
+                            return (
+                                <>
+                                    <Button
+                                        variant="destructive"
+                                        disabled={isSubmitting}
+                                        onClick={() => setDashboardReviewModal({ request: reqItem, mode: "cancel_request" })}
+                                    >
+                                        <XCircle className="mr-2 h-4 w-4" /> Cancel Request
+                                    </Button>
+                                    {stage === 'review' && (
+                                        <Button
+                                            className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                                            disabled={isSubmitting}
+                                            onClick={() => setDashboardReviewModal({ request: reqItem, mode: "move_to_approval" })}
+                                        >
+                                            <UserCheck className="mr-2 h-4 w-4" /> Move for Approval
+                                        </Button>
+                                    )}
+                                    {stage === 'pending_approval' && (
+                                        <Button
+                                            variant="outline"
+                                            className="border-amber-400 text-amber-800 hover:bg-amber-50"
+                                            disabled={isSubmitting}
+                                            onClick={() => setDashboardReviewModal({ request: reqItem, mode: "return_to_review" })}
+                                        >
+                                            <RotateCcw className="mr-2 h-4 w-4 text-amber-600" /> Send Back to Review
+                                        </Button>
+                                    )}
+                                    <Button variant="outline" onClick={() => setIsReassignDialogOpen(true)} disabled={isSubmitting}>
+                                        <UserPlus className="mr-2 h-4 w-4" /> Move/Re-assign
+                                    </Button>
+                                    {stage !== 'review' && (
+                                        <Button onClick={() => handleApprove(reviewingRequest)} disabled={isSubmitting}>
+                                            {isSubmitting ? <Loader2 className="animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />} Approve
+                                        </Button>
+                                    )}
+                                </>
+                            );
+                        })() : (
+                        <>
                         <AlertDialog>
                             <AlertDialogTrigger asChild>
                                 <Button variant="destructive" disabled={isSubmitting}>
@@ -1104,11 +1248,13 @@ export default function DashboardPage() {
                         <Button onClick={() => reviewingRequest && handleApprove(reviewingRequest)} disabled={isSubmitting}>
                             {isSubmitting ? <Loader2 className="animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />} Approve
                         </Button>
+                        </>
+                        )}
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-             {/* Re-assign Dialog */}
+            {/* Re-assign Dialog */}
             <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -1138,6 +1284,16 @@ export default function DashboardPage() {
                 </DialogContent>
             </Dialog>
 
+
+            <RequisitionReviewActionModal
+                isOpen={Boolean(dashboardReviewModal)}
+                onClose={() => setDashboardReviewModal(null)}
+                request={dashboardReviewModal?.request || null}
+                mode={dashboardReviewModal?.mode || "move_to_approval"}
+                users={users}
+                loggedInUser={loggedInUser}
+                onConfirm={handleConfirmDashboardReviewAction}
+            />
 
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">

@@ -43,6 +43,12 @@ import { MultiDocumentPreviewModal, PreviewableDocItem } from "@/components/mult
 import { RequestDocumentSignatoriesCard } from "@/components/request-document-signatories-card";
 import {
   canPerformSignatoryWorkflowAction,
+  getRequisitionWorkflowTab,
+  RequisitionWorkflowTab,
+  moveRequestToReview,
+  submitReviewedForApproval,
+  returnRequestForReReview,
+  cancelRequestAtReview,
   performRequestReviewAction,
   performRequestApprovalAction,
   performRequestReceiptAction,
@@ -64,7 +70,9 @@ import {
 } from "@/components/request-merge-documents-panel";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList, Sparkles, FileSignature } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList, Sparkles, FileSignature, RotateCcw, Send } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RequisitionReviewActionModal, ReviewModalActionMode } from "@/components/requisition-review-action-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -333,6 +341,8 @@ export default function RequisitionsPage() {
   const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
   const [requestsToMerge, setRequestsToMerge] = useState<Request[]>([]);
   const [selectedRequisitions, setSelectedRequisitions] = useState<Request[]>([]);
+  const [activeTab, setActiveTab] = useState<'all' | RequisitionWorkflowTab>('all');
+  const [reviewActionModal, setReviewActionModal] = useState<{ request: Request; mode: ReviewModalActionMode } | null>(null);
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
@@ -428,6 +438,27 @@ export default function RequisitionsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
+
+  const tabCounts = useMemo(() => {
+    const counts = {
+      all: tableData.length,
+      request: 0,
+      review: 0,
+      pending_approval: 0,
+      approved: 0,
+      cancelled: 0,
+    };
+    tableData.forEach((row) => {
+      const stage = getRequisitionWorkflowTab(row);
+      counts[stage] += 1;
+    });
+    return counts;
+  }, [tableData]);
+
+  const filteredTableData = useMemo(() => {
+    if (activeTab === 'all') return tableData;
+    return tableData.filter((row) => getRequisitionWorkflowTab(row) === activeTab);
+  }, [tableData, activeTab]);
   
   const generateNewPurchaseNumber = useCallback(() => {
     return generatePurchaseOrderNumber({
@@ -839,6 +870,22 @@ export default function RequisitionsPage() {
 
     if (originalReq?.approvedById || (isAlreadyApproved && finalApprovedById)) {
       requisitionData.approvedById = originalReq?.approvedById || finalApprovedById;
+    }
+
+    if (originalReq) {
+      if (originalReq.workflowStage) requisitionData.workflowStage = originalReq.workflowStage;
+      if (originalReq.reviewedById !== undefined) requisitionData.reviewedById = originalReq.reviewedById;
+      if (originalReq.reviewedByName !== undefined) requisitionData.reviewedByName = originalReq.reviewedByName;
+      if (originalReq.reviewedAt !== undefined) requisitionData.reviewedAt = originalReq.reviewedAt;
+      if (originalReq.reviewNote !== undefined) requisitionData.reviewNote = originalReq.reviewNote;
+      if (originalReq.returnedForReviewReason !== undefined) requisitionData.returnedForReviewReason = originalReq.returnedForReviewReason;
+      if (originalReq.returnedById !== undefined) requisitionData.returnedById = originalReq.returnedById;
+      if (originalReq.returnedByName !== undefined) requisitionData.returnedByName = originalReq.returnedByName;
+      if (originalReq.returnedAt !== undefined) requisitionData.returnedAt = originalReq.returnedAt;
+      if (originalReq.cancelledReason !== undefined) requisitionData.cancelledReason = originalReq.cancelledReason;
+      if (originalReq.cancelledById !== undefined) requisitionData.cancelledById = originalReq.cancelledById;
+      if (originalReq.cancelledByName !== undefined) requisitionData.cancelledByName = originalReq.cancelledByName;
+      if (originalReq.cancelledAt !== undefined) requisitionData.cancelledAt = originalReq.cancelledAt;
     }
 
     if (createdById) {
@@ -1457,6 +1504,122 @@ export default function RequisitionsPage() {
       toast({
         title: "Review Failed",
         description: err.message || "You may not have permission to review requisitions.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleConfirmReviewModalAction = async ({
+    mode,
+    selectedUserId,
+    note,
+  }: {
+    mode: ReviewModalActionMode;
+    selectedUserId?: string;
+    note: string;
+  }) => {
+    if (!reviewActionModal?.request || !loggedInUser) return;
+    const targetReq = requests.find((r) => r.id === reviewActionModal.request.id) || reviewActionModal.request;
+    const targetUser = selectedUserId ? users.find((u) => u.id === selectedUserId) : undefined;
+    try {
+      let updated: Request | null = null;
+      if (mode === "move_to_review") {
+        if (!targetUser) return;
+        updated = await moveRequestToReview({
+          request: targetReq,
+          reviewerUser: targetUser,
+          actorUser: loggedInUser,
+          note,
+        });
+        toast({
+          title: "Moved for Review",
+          description: `Sent to ${targetUser.name}'s Dashboard and moved to the Review tab.`,
+        });
+      } else if (mode === "move_to_approval") {
+        if (!targetUser) return;
+        updated = await submitReviewedForApproval({
+          request: targetReq,
+          approverUser: targetUser,
+          reviewerUser: loggedInUser,
+          actorUser: loggedInUser,
+          reviewNote: note,
+        });
+        toast({
+          title: "Moved for Approval",
+          description: `Reviewed by ${loggedInUser.name} and sent to ${targetUser.name} for Approval.`,
+        });
+      } else if (mode === "return_to_review") {
+        if (!targetUser) return;
+        updated = await returnRequestForReReview({
+          request: targetReq,
+          reviewerUser: targetUser,
+          actorUser: loggedInUser,
+          reason: note,
+        });
+        toast({
+          title: "Returned to Review",
+          description: `Sent back to ${targetUser.name}'s Dashboard for a second review.`,
+        });
+      } else if (mode === "cancel_request") {
+        updated = await cancelRequestAtReview({
+          request: targetReq,
+          actorUser: loggedInUser,
+          reason: note,
+        });
+        toast({
+          title: "Request Cancelled",
+          description: "Moved to the Cancelled tab and cleared from active review queues.",
+          variant: "destructive",
+        });
+      }
+
+      if (updated) {
+        syncUpdatedRequestLocal(updated);
+        if (requestToPreview && requestToPreview.id === updated.id) {
+          setRequestToPreview(updated);
+        }
+      }
+    } catch (err: any) {
+      toast({
+        title: "Action Failed",
+        description: err.message || "Could not update workflow stage.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleQuickApproveRequisition = async (targetRequest: Request) => {
+    if (!loggedInUser) return;
+    if (!canPerformSignatoryWorkflowAction(loggedInUser, currentUserRole)) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to approve requisitions.",
+        variant: "destructive",
+      });
+      return;
+    }
+    try {
+      const result = await performRequestApprovalAction({
+        request: targetRequest,
+        approverUser: loggedInUser,
+        approverName: loggedInUser.name || "Approver",
+        actorUser: loggedInUser,
+        role: currentUserRole,
+      });
+      if (result.performed) {
+        syncUpdatedRequestLocal(result.updatedRequest);
+        if (requestToPreview && requestToPreview.id === result.updatedRequest.id) {
+          setRequestToPreview(result.updatedRequest);
+        }
+        toast({
+          title: "Request Approved",
+          description: `Moved to the Approved tab (approved by ${loggedInUser.name}).`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Approval Failed",
+        description: err.message || "Could not approve request.",
         variant: "destructive",
       });
     }
@@ -3011,7 +3174,12 @@ export default function RequisitionsPage() {
     },
     onReconcilePayment: (req: Request) => setReconcileModalReq(req),
     onReviewRequest: handleRowReviewRequest,
-  }), [currency, exchangeRates, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest]);
+    onMoveToReview: (req: Request) => setReviewActionModal({ request: req, mode: "move_to_review" }),
+    onMoveToApproval: (req: Request) => setReviewActionModal({ request: req, mode: "move_to_approval" }),
+    onReturnToReview: (req: Request) => setReviewActionModal({ request: req, mode: "return_to_review" }),
+    onCancelRequest: (req: Request) => setReviewActionModal({ request: req, mode: "cancel_request" }),
+    onApproveRequest: canPerformSignatoryWorkflowAction(loggedInUser, currentUserRole) ? handleQuickApproveRequisition : undefined,
+  }), [currency, exchangeRates, isPrivilegedUser, loggedInUser, currentUserRole, handleGenerateRestockFromRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -3088,19 +3256,51 @@ export default function RequisitionsPage() {
 
 
   return (
-    <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requisitions/purchase orders.">
-        {requisitionsNotificationCount > 0 && (
-          <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Purchase requisitions awaiting review or approval">
-            <Clock className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
-            <span>{requisitionsNotificationCount} Pending Approval</span>
-          </Badge>
-        )}
-      </PageHeader>
+    <div className="space-y-5">
+      <div className="space-y-3">
+        <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requisitions/purchase orders.">
+          {requisitionsNotificationCount > 0 && (
+            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Purchase requisitions awaiting review or approval">
+              <Clock className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
+              <span>{requisitionsNotificationCount} Pending Approval</span>
+            </Badge>
+          )}
+        </PageHeader>
+        <div className="w-full overflow-x-auto pb-1 scrollbar-none">
+          <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'all' | RequisitionWorkflowTab)} className="w-full">
+            <TabsList className="inline-flex h-9 items-center justify-start rounded-lg bg-muted/80 p-1 text-muted-foreground gap-1">
+              <TabsTrigger value="all" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>All</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold">{tabCounts.all}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="request" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>Request</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200">{tabCounts.request}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="review" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>Review</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">{tabCounts.review}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="pending_approval" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>Pending Approval</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{tabCounts.pending_approval}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="approved" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>Approved</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">{tabCounts.approved}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="cancelled" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                <span>Cancelled</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200">{tabCounts.cancelled}</Badge>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+      </div>
       
       <DataTable 
         columns={columns} 
-        data={tableData}
+        data={filteredTableData}
         onSelectionChange={(selected) => setSelectedRequisitions(selected as Request[])}
       >
         <DataTableToolbar 
@@ -4784,7 +4984,19 @@ export default function RequisitionsPage() {
                             <span className="font-semibold">Received By:</span> {requestToPreview.receivedByName || users.find(u => u.id === requestToPreview.receivedById)?.name || '—'}
                         </div>
                       )}
-                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : requestToPreview.status === 'Rejected' ? 'destructive' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                      {requestToPreview.returnedForReviewReason && (
+                        <div className="col-span-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                          <span className="font-semibold">Returned for Re-Review{requestToPreview.returnedByName ? ` by ${requestToPreview.returnedByName}` : ''}:</span>{' '}
+                          {requestToPreview.returnedForReviewReason}
+                        </div>
+                      )}
+                      {requestToPreview.cancelledReason && (
+                        <div className="col-span-2 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-900">
+                          <span className="font-semibold">Cancelled{requestToPreview.cancelledByName ? ` by ${requestToPreview.cancelledByName}` : ''}:</span>{' '}
+                          {requestToPreview.cancelledReason}
+                        </div>
+                      )}
                       <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "Internal Store" : (requestToPreview.vendorName || "—")}</div>
                       {canViewFinancials && (
                         <div>
@@ -5182,9 +5394,80 @@ export default function RequisitionsPage() {
                    </div>
               </div>
               );})()}
-              {requestToPreview && (
-                <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between">
-                  <div className="flex items-center gap-2">
+              {requestToPreview && (() => {
+                const previewStage = getRequisitionWorkflowTab(requestToPreview);
+                return (
+                <DialogFooter className="mt-4 pt-3 border-t flex flex-wrap flex-row items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {previewStage === 'request' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="gap-1.5 bg-sky-600 hover:bg-sky-700 text-white"
+                        onClick={() => setReviewActionModal({ request: requestToPreview, mode: "move_to_review" })}
+                      >
+                        <Send className="w-4 h-4" />
+                        Move for Review
+                      </Button>
+                    )}
+                    {previewStage === 'review' && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+                          onClick={() => setReviewActionModal({ request: requestToPreview, mode: "move_to_approval" })}
+                        >
+                          <UserCheck className="w-4 h-4" />
+                          Move for Approval
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          className="gap-1.5"
+                          onClick={() => setReviewActionModal({ request: requestToPreview, mode: "cancel_request" })}
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Cancel Request
+                        </Button>
+                      </>
+                    )}
+                    {previewStage === 'pending_approval' && (
+                      <>
+                        {canPerformSignatoryWorkflowAction(loggedInUser, currentUserRole) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => handleQuickApproveRequisition(requestToPreview)}
+                          >
+                            <Check className="w-4 h-4" />
+                            Approve
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-50"
+                          onClick={() => setReviewActionModal({ request: requestToPreview, mode: "return_to_review" })}
+                        >
+                          <RotateCcw className="w-4 h-4 text-amber-600" />
+                          Send Back to Review
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          className="gap-1.5"
+                          onClick={() => setReviewActionModal({ request: requestToPreview, mode: "cancel_request" })}
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Cancel Request
+                        </Button>
+                      </>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -5220,9 +5503,20 @@ export default function RequisitionsPage() {
                     Close
                   </Button>
                 </DialogFooter>
-              )}
+                );
+              })()}
           </DialogContent>
       </Dialog>
+
+      <RequisitionReviewActionModal
+        isOpen={Boolean(reviewActionModal)}
+        onClose={() => setReviewActionModal(null)}
+        request={reviewActionModal?.request || null}
+        mode={reviewActionModal?.mode || "move_to_review"}
+        users={users}
+        loggedInUser={loggedInUser}
+        onConfirm={handleConfirmReviewModalAction}
+      />
 
       <MultiDocumentPreviewModal
         isOpen={isDocPreviewOpen}

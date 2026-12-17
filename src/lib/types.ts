@@ -876,6 +876,15 @@ export type Request = {
     poDisplayMode?: PoDisplayMode | null;
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
+    workflowStage?: 'request' | 'review' | 'pending_approval' | 'approved' | 'cancelled' | null;
+    returnedForReviewReason?: string | null;
+    returnedById?: string | null;
+    returnedByName?: string | null;
+    returnedAt?: string | null;
+    cancelledReason?: string | null;
+    cancelledById?: string | null;
+    cancelledByName?: string | null;
+    cancelledAt?: string | null;
     paymentStatus: PaymentStatus;
     payments: Payment[];
     currency?: string;

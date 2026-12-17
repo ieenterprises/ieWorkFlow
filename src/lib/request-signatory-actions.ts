@@ -132,6 +132,7 @@ export async function performRequestApprovalAction(params: {
     approvedById: nextApproverId,
     approvals: nextApprovals,
     status: nextStatus,
+    workflowStage: nextStatus === "Approved" || nextStatus === "Completed" ? "approved" : request.workflowStage,
     isDeskItem: true,
   });
 
@@ -144,6 +145,179 @@ export async function performRequestApprovalAction(params: {
       ...updatePayload,
     } as Request,
   };
+}
+
+export type RequisitionWorkflowTab =
+  | "request"
+  | "review"
+  | "pending_approval"
+  | "approved"
+  | "cancelled";
+
+export function getRequisitionWorkflowTab(req: Partial<Request>): RequisitionWorkflowTab {
+  if (req.status === "Rejected" || req.workflowStage === "cancelled") {
+    return "cancelled";
+  }
+  if (req.status === "Approved" || req.status === "Completed" || req.workflowStage === "approved") {
+    return "approved";
+  }
+  if (req.workflowStage === "pending_approval") {
+    return "pending_approval";
+  }
+  if (req.workflowStage === "review") {
+    return "review";
+  }
+  if (req.status === "For Review") {
+    return req.reviewedByName ? "pending_approval" : "review";
+  }
+  return "request";
+}
+
+export async function moveRequestToReview(params: {
+  request: Request;
+  reviewerUser: User;
+  actorUser?: User | null;
+  note?: string;
+}): Promise<Request> {
+  const { request, reviewerUser, actorUser, note } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const actorName = actorUser?.name || "Staff";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} → Moved for Review (${reviewerUser.name})`,
+      date: nowIso,
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    status: "For Review" as const,
+    workflowStage: "review" as const,
+    assignedToIds: [reviewerUser.id],
+    approvals: nextApprovals,
+    cancelledReason: null,
+    cancelledById: null,
+    cancelledByName: null,
+    cancelledAt: null,
+    isDeskItem: true,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+  return { ...request, ...updatePayload } as Request;
+}
+
+export async function submitReviewedForApproval(params: {
+  request: Request;
+  approverUser: User;
+  reviewerUser?: User | null;
+  actorUser?: User | null;
+  reviewNote?: string;
+}): Promise<Request> {
+  const { request, approverUser, reviewerUser, actorUser, reviewNote } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const reviewer = reviewerUser || actorUser;
+  const reviewerName = reviewer?.name || "Reviewer";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: reviewer?.id || "",
+      userName: `${reviewerName} (Reviewed → Sent to ${approverUser.name} for Approval)`,
+      date: nowIso,
+      ...(reviewNote?.trim() ? { note: reviewNote.trim() } : {}),
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    status: "For Review" as const,
+    workflowStage: "pending_approval" as const,
+    reviewedById: reviewer?.id || request.reviewedById || "",
+    reviewedByName: reviewerName,
+    reviewedAt: nowIso,
+    reviewNote: reviewNote?.trim() || request.reviewNote || null,
+    assignedToIds: [approverUser.id],
+    approvals: nextApprovals,
+    returnedForReviewReason: null,
+    isDeskItem: true,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+  return { ...request, ...updatePayload } as Request;
+}
+
+export async function returnRequestForReReview(params: {
+  request: Request;
+  reviewerUser: User;
+  actorUser?: User | null;
+  reason: string;
+}): Promise<Request> {
+  const { request, reviewerUser, actorUser, reason } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const actorName = actorUser?.name || "Approver";
+  const cleanReason = reason.trim() || "Returned for second review.";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} (Returned to ${reviewerUser.name} for Re-Review)`,
+      date: nowIso,
+      note: cleanReason,
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    status: "For Review" as const,
+    workflowStage: "review" as const,
+    assignedToIds: [reviewerUser.id],
+    returnedForReviewReason: cleanReason,
+    returnedById: actorUser?.id || null,
+    returnedByName: actorName,
+    returnedAt: nowIso,
+    approvals: nextApprovals,
+    isDeskItem: true,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+  return { ...request, ...updatePayload } as Request;
+}
+
+export async function cancelRequestAtReview(params: {
+  request: Request;
+  actorUser?: User | null;
+  reason: string;
+}): Promise<Request> {
+  const { request, actorUser, reason } = params;
+  const nowIso = new Date().toISOString();
+  const existingApprovals = Array.isArray(request.approvals) ? request.approvals : [];
+  const actorName = actorUser?.name || "Reviewer";
+  const cleanReason = reason.trim() || "Cancelled at review (not feasible).";
+  const nextApprovals = [
+    ...existingApprovals,
+    {
+      userId: actorUser?.id || "",
+      userName: `${actorName} (Cancelled)`,
+      date: nowIso,
+      note: cleanReason,
+    },
+  ];
+
+  const updatePayload = sanitizeFirestoreData({
+    status: "Rejected" as const,
+    workflowStage: "cancelled" as const,
+    cancelledReason: cleanReason,
+    cancelledById: actorUser?.id || null,
+    cancelledByName: actorName,
+    cancelledAt: nowIso,
+    assignedToIds: [],
+    approvals: nextApprovals,
+  });
+
+  await updateDoc(doc(db, "requests", request.id), updatePayload);
+  return { ...request, ...updatePayload } as Request;
 }
 
 export async function performRequestReceiptAction(params: {

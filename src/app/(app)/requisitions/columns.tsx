@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase, Clock, CalendarCheck } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase, Clock, CalendarCheck, RotateCcw, UserCheck, XCircle } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -22,6 +22,7 @@ import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
 import { PaymentStatusBadge } from "@/components/job-status-badge"
 import { RequestHoverInsight } from "@/components/request-hover-insight"
+import { getRequisitionWorkflowTab } from "@/lib/request-signatory-actions"
 import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency"
 
 
@@ -51,6 +52,11 @@ type GetColumnsProps = {
     onUploadDocuments?: (request: Request) => void;
     onReconcilePayment?: (request: Request) => void;
     onReviewRequest?: (request: Request) => void;
+    onMoveToReview?: (request: Request) => void;
+    onMoveToApproval?: (request: Request) => void;
+    onReturnToReview?: (request: Request) => void;
+    onCancelRequest?: (request: Request) => void;
+    onApproveRequest?: (request: Request) => void;
 }
 
 export const getColumns = ({
@@ -68,6 +74,11 @@ export const getColumns = ({
     onUploadDocuments,
     onReconcilePayment,
     onReviewRequest,
+    onMoveToReview,
+    onMoveToApproval,
+    onReturnToReview,
+    onCancelRequest,
+    onApproveRequest,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -471,14 +482,44 @@ export const getColumns = ({
             accessorKey: "status",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
-                const { status, currentAssigneeNames = [], reviewedByName } = row.original;
-                const isPendingOrReview = status === 'Pending' || status === 'For Review';
-                if (isPendingOrReview) {
+                const { status, currentAssigneeNames = [], reviewedByName, returnedForReviewReason, cancelledReason } = row.original;
+                const stage = getRequisitionWorkflowTab(row.original);
+
+                if (stage === 'cancelled') {
+                    return (
+                        <div className="flex flex-col gap-1 max-w-[220px]">
+                            <Badge variant="destructive" className="w-fit text-xs">Cancelled</Badge>
+                            {cancelledReason && (
+                                <span className="text-[10px] text-destructive/80 line-clamp-2" title={cancelledReason}>
+                                    {cancelledReason}
+                                </span>
+                            )}
+                        </div>
+                    );
+                }
+
+                if (stage === 'review') {
+                    return (
+                        <div className="flex flex-col gap-1 max-w-[230px]">
+                            <Badge variant="outline" className="bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200 font-semibold text-xs shadow-xs flex items-center gap-1.5 w-fit">
+                                <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse shrink-0" />
+                                In Review{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
+                            </Badge>
+                            {returnedForReviewReason && (
+                                <span className="text-[10px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 rounded px-1.5 py-0.5 line-clamp-2" title={returnedForReviewReason}>
+                                    Returned: {returnedForReviewReason}
+                                </span>
+                            )}
+                        </div>
+                    );
+                }
+
+                if (stage === 'pending_approval') {
                     return (
                         <div className="flex flex-col gap-1">
-                            <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-semibold text-xs shadow-xs animate-pulse flex items-center gap-1.5 w-fit">
+                            <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200 font-semibold text-xs shadow-xs animate-pulse flex items-center gap-1.5 w-fit">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                                {status === 'For Review' ? 'For Review' : 'Pending Approval'}{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
+                                Pending Approval{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
                             </Badge>
                             {reviewedByName && (
                                 <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
@@ -488,6 +529,18 @@ export const getColumns = ({
                         </div>
                     );
                 }
+
+                if (stage === 'request') {
+                    return (
+                        <div className="flex flex-col gap-1">
+                            <Badge variant="outline" className="bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-900/50 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 w-fit">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0" />
+                                Request{currentAssigneeNames.length > 0 ? ` (${currentAssigneeNames.join(', ')})` : ''}
+                            </Badge>
+                        </div>
+                    );
+                }
+
                 let variant: "outline" | "secondary" | "default" = "outline";
                 if (status === 'Approved') variant = 'default';
                 else if (status === 'Completed') variant = 'secondary';
@@ -720,11 +773,38 @@ export const getColumns = ({
                                 <DropdownMenuItem onClick={() => onPreviewRequest(requisition)}>
                                     <Eye className="mr-2 h-4 w-4" /> Preview
                                 </DropdownMenuItem>
-                                {onReviewRequest && requisition.status === 'Pending' && !requisition.reviewedByName && (
-                                    <DropdownMenuItem onClick={() => onReviewRequest(requisition)}>
-                                        <Check className="mr-2 h-4 w-4 text-indigo-600" /> Mark Reviewed
-                                    </DropdownMenuItem>
-                                )}
+                                {(() => {
+                                    const stage = getRequisitionWorkflowTab(requisition);
+                                    return (
+                                        <>
+                                            {stage === 'request' && onMoveToReview && (
+                                                <DropdownMenuItem onClick={() => onMoveToReview(requisition)}>
+                                                    <Send className="mr-2 h-4 w-4 text-sky-600" /> Move for Review
+                                                </DropdownMenuItem>
+                                            )}
+                                            {stage === 'review' && onMoveToApproval && (
+                                                <DropdownMenuItem onClick={() => onMoveToApproval(requisition)}>
+                                                    <UserCheck className="mr-2 h-4 w-4 text-indigo-600" /> Move for Approval
+                                                </DropdownMenuItem>
+                                            )}
+                                            {stage === 'pending_approval' && onApproveRequest && (
+                                                <DropdownMenuItem onClick={() => onApproveRequest(requisition)}>
+                                                    <Check className="mr-2 h-4 w-4 text-emerald-600" /> Approve Request
+                                                </DropdownMenuItem>
+                                            )}
+                                            {stage === 'pending_approval' && onReturnToReview && (
+                                                <DropdownMenuItem onClick={() => onReturnToReview(requisition)}>
+                                                    <RotateCcw className="mr-2 h-4 w-4 text-amber-600" /> Send Back to Review
+                                                </DropdownMenuItem>
+                                            )}
+                                            {(stage === 'review' || stage === 'pending_approval') && onCancelRequest && (
+                                                <DropdownMenuItem onClick={() => onCancelRequest(requisition)} className="text-destructive focus:text-destructive">
+                                                    <XCircle className="mr-2 h-4 w-4" /> Cancel Request
+                                                </DropdownMenuItem>
+                                            )}
+                                        </>
+                                    );
+                                })()}
                                 <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                     <Printer className="mr-2 h-4 w-4" /> Print
                                 </DropdownMenuItem>
