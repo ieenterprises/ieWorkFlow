@@ -177,7 +177,21 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
     return <Badge variant={variant}>{label}</Badge>;
 };
 
-type JobOrderTabFilter = 'all' | 'job_order' | 'in_review' | 'in_progress' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid' | 'finished';
+const isJobPendingRequestUpload = (j: JobOrder): boolean => {
+    if (j.workflowStage === 'cancelled') return false;
+    const hasCustomerReq = Array.isArray(j.customerRequestDocuments) && j.customerRequestDocuments.length > 0;
+    const hasReqDocs = Array.isArray(j.requestDocuments) && j.requestDocuments.length > 0;
+    return !hasCustomerReq && !hasReqDocs;
+};
+
+const isJobPendingPo = (j: JobOrder): boolean => {
+    if (j.workflowStage === 'cancelled' || j.poBypass?.bypassed) return false;
+    const hasPoDocs = Array.isArray(j.poDocuments) && j.poDocuments.length > 0;
+    const hasPoNumber = getJobOrderPOs(j).some(p => Boolean(p.poNumber && p.poNumber.trim().length > 0));
+    return !hasPoDocs || !hasPoNumber;
+};
+
+type JobOrderTabFilter = 'all' | 'job_order' | 'in_review' | 'in_progress' | 'pending_request' | 'pending_po' | 'completed' | 'rented' | 'returned' | 'unpaid' | 'partially_paid' | 'paid' | 'finished';
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
@@ -889,6 +903,8 @@ export default function JobOrdersPage() {
             job_order: baseList.filter(j => j.status === 'Not Started' && !isJobInReview(j) && j.workflowStage !== 'cancelled').length,
             in_review: baseList.filter(j => isJobInReview(j)).length,
             in_progress: baseList.filter(j => j.status === 'In Progress').length,
+            pending_request: baseList.filter(j => isJobPendingRequestUpload(j)).length,
+            pending_po: baseList.filter(j => isJobPendingPo(j)).length,
             completed: baseList.filter(j => (j.status === 'Completed' || j.status === 'Billed') && !isJobFinished(j)).length,
             rented: baseList.filter(j => {
                 if (j.type !== 'Rental' && j.status !== 'Rented Out') return false;
@@ -952,6 +968,8 @@ export default function JobOrdersPage() {
                 if (activeTab === 'job_order') return jo.status === 'Not Started' && !inReview && jo.workflowStage !== 'cancelled';
                 if (activeTab === 'in_review') return inReview;
                 if (activeTab === 'in_progress') return jo.status === 'In Progress';
+                if (activeTab === 'pending_request') return isJobPendingRequestUpload(jo);
+                if (activeTab === 'pending_po') return isJobPendingPo(jo);
                 if (activeTab === 'completed') return (jo.status === 'Completed' || jo.status === 'Billed') && !isJobFinished(jo);
                 if (activeTab === 'rented') {
                     if (jo.type !== 'Rental' && jo.status !== 'Rented Out') return false;
@@ -8500,6 +8518,14 @@ export default function JobOrdersPage() {
                             <TabsTrigger value="in_progress" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>In Progress</span>
                                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{tabCounts.in_progress}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="pending_request" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Pending Request Upload</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200">{tabCounts.pending_request}</Badge>
+                            </TabsTrigger>
+                            <TabsTrigger value="pending_po" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                                <span>Pending PO &amp; Number</span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-200">{tabCounts.pending_po}</Badge>
                             </TabsTrigger>
                             <TabsTrigger value="completed" className="text-xs sm:text-sm px-3 py-1 gap-1.5 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                                 <span>Completed</span>
