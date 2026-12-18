@@ -87,6 +87,7 @@ export interface DocumentPreviewCompanionProps {
   onSelectAllItems: () => void;
   onDeselectAllItems: () => void;
   onItemChange?: (itemId: string, field: 'quantity' | 'price', value: number) => void;
+  onItemDescriptionChange?: (itemId: string, value: string) => void;
   currencySymbol?: string;
   canViewFinancials?: boolean;
   
@@ -201,6 +202,7 @@ export function DocumentPreviewCompanion({
   onSelectAllItems,
   onDeselectAllItems,
   onItemChange,
+  onItemDescriptionChange,
   currencySymbol = '',
   canViewFinancials = true,
   availableTaxes = [],
@@ -1632,17 +1634,34 @@ export function DocumentPreviewCompanion({
                         onCheckedChange={() => onToggleItem(item.id)}
                         onClick={(e) => e.stopPropagation()}
                       />
-                      <label htmlFor={`companion-item-${item.id}`} className="flex-1 cursor-pointer truncate">
-                        <span className="font-medium text-foreground">{item.description}</span>
-                        {!isSelected && (
-                          <span className="text-muted-foreground ml-1">(Qty: {qty})</span>
-                        )}
-                        {isSelected && isRental && effectiveDays > 1 && (
-                          <span className="text-[10px] text-purple-600 dark:text-purple-400 font-medium ml-1.5">
-                            ({effectiveDays} days)
-                          </span>
-                        )}
-                      </label>
+                      {isSelected && onItemDescriptionChange ? (
+                        <div className="flex-1 min-w-0 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <Input
+                            type="text"
+                            value={liveItem.description || ''}
+                            onChange={(e) => onItemDescriptionChange(item.id, e.target.value)}
+                            placeholder="Item description..."
+                            className="h-7 text-xs font-medium px-2 bg-background flex-1 min-w-0"
+                          />
+                          {isRental && effectiveDays > 1 && (
+                            <span className="text-[10px] text-purple-600 dark:text-purple-400 font-medium shrink-0">
+                              ({effectiveDays} days)
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <label htmlFor={`companion-item-${item.id}`} className="flex-1 cursor-pointer truncate">
+                          <span className="font-medium text-foreground">{liveItem.description}</span>
+                          {!isSelected && (
+                            <span className="text-muted-foreground ml-1">(Qty: {qty})</span>
+                          )}
+                          {isSelected && isRental && effectiveDays > 1 && (
+                            <span className="text-[10px] text-purple-600 dark:text-purple-400 font-medium ml-1.5">
+                              ({effectiveDays} days)
+                            </span>
+                          )}
+                        </label>
+                      )}
                     </div>
 
                     {isSelected && onItemChange ? (

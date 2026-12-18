@@ -4127,11 +4127,11 @@ export default function JobOrdersPage() {
         return newRecord;
     };
 
-    const handleSnapshotItemPartNumberChange = (itemId: string, value: string) => {
+    const handleSnapshotItemTextChange = (itemId: string, field: 'partNumber' | 'description', value: string) => {
         setDocumentToPrint(prev => {
             if (!prev) return null;
-            const updatedItems = (prev.items || []).map(it => it.id === itemId ? { ...it, partNumber: value } : it);
-            const updatedJobItems = (prev.jobOrder.items || []).map(it => it.id === itemId ? { ...it, partNumber: value } : it);
+            const updatedItems = (prev.items || []).map(it => it.id === itemId ? { ...it, [field]: value } : it);
+            const updatedJobItems = (prev.jobOrder.items || []).map(it => it.id === itemId ? { ...it, [field]: value } : it);
             return {
                 ...prev,
                 items: updatedItems,
@@ -10222,6 +10222,7 @@ export default function JobOrdersPage() {
                                     onSelectAllItems={handleSelectAllPrintItems}
                                     onDeselectAllItems={handleDeselectAllPrintItems}
                                     onItemChange={handleSnapshotItemChange}
+                                    onItemDescriptionChange={(itemId, val) => handleSnapshotItemTextChange(itemId, 'description', val)}
                                     currencySymbol={activeJobSymbol}
                                     canViewFinancials={canViewFinancials}
                                     splitPercentage={splitPercentage}
@@ -11496,13 +11497,23 @@ export default function JobOrdersPage() {
                                                         checked={isChecked}
                                                         onCheckedChange={() => handleTogglePrintItem(item.id)}
                                                     />
-                                                    <label
-                                                        htmlFor={`print-item-${item.id}`}
-                                                        className="flex-1 truncate cursor-pointer text-xs font-medium"
-                                                        title={item.description}
-                                                    >
-                                                        {item.description}
-                                                    </label>
+                                                    {isChecked ? (
+                                                        <Input
+                                                            type="text"
+                                                            value={lineItem.description || ''}
+                                                            onChange={(e) => handleSnapshotItemTextChange(item.id, 'description', e.target.value)}
+                                                            placeholder="Item description..."
+                                                            className="flex-1 min-w-0 h-7 text-xs font-medium px-2 bg-background"
+                                                        />
+                                                    ) : (
+                                                        <label
+                                                            htmlFor={`print-item-${item.id}`}
+                                                            className="flex-1 truncate cursor-pointer text-xs font-medium"
+                                                            title={lineItem.description}
+                                                        >
+                                                            {lineItem.description}
+                                                        </label>
+                                                    )}
                                                     {isChecked && (
                                                         <div className="flex items-center gap-2 shrink-0">
                                                             <div className="flex items-center gap-1">
@@ -11511,7 +11522,7 @@ export default function JobOrdersPage() {
                                                                     type="text"
                                                                     placeholder="Optional"
                                                                     value={lineItem.partNumber || ''}
-                                                                    onChange={(e) => handleSnapshotItemPartNumberChange(item.id, e.target.value)}
+                                                                    onChange={(e) => handleSnapshotItemTextChange(item.id, 'partNumber', e.target.value)}
                                                                     className="h-6 w-24 text-[11px] font-mono px-1.5 bg-background"
                                                                 />
                                                             </div>
