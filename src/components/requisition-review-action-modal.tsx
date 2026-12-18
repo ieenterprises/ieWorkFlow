@@ -26,6 +26,7 @@ import type { JobOrder, Request, User } from "@/lib/types";
 export type ReviewModalActionMode =
   | "move_to_review"
   | "move_to_approval"
+  | "authorize_to_workshop"
   | "return_to_review"
   | "cancel_request";
 
@@ -99,6 +100,17 @@ const MODE_COPY: Record<
     requireUser: false,
     requireNote: true,
   },
+  authorize_to_workshop: {
+    title: "Move to Workshop — Select Authorizer",
+    description:
+      "Select who authorized moving this Job Order to the Workshop. The selected person will appear on Authorized.",
+    userLabel: "Authorized By *",
+    noteLabel: "Authorization Note (Optional)",
+    notePlaceholder: "e.g. Authorized by Management / Ready for workshop execution...",
+    confirmLabel: "Authorize & Move to Workshop",
+    requireUser: true,
+    requireNote: false,
+  },
 };
 
 export function RequisitionReviewActionModal({
@@ -123,6 +135,8 @@ export function RequisitionReviewActionModal({
       setSelectedUserId(request.reviewedById);
     } else if (mode === "move_to_review" && request.assignedToIds?.[0]) {
       setSelectedUserId(request.assignedToIds[0]);
+    } else if (mode === "authorize_to_workshop") {
+      setSelectedUserId(request.approvedById || "");
     } else if (mode === "move_to_approval") {
       const defaultApprover =
         (request.approvedById && users.find((u) => u.id === request.approvedById)?.id) ||
@@ -169,7 +183,7 @@ export function RequisitionReviewActionModal({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {mode === "move_to_review" && <Send className="h-4 w-4 text-blue-600" />}
-              {mode === "move_to_approval" && <UserCheck className="h-4 w-4 text-indigo-600" />}
+              {(mode === "move_to_approval" || mode === "authorize_to_workshop") && <UserCheck className="h-4 w-4 text-indigo-600" />}
               {mode === "return_to_review" && <RotateCcw className="h-4 w-4 text-amber-600" />}
               {mode === "cancel_request" && <XCircle className="h-4 w-4 text-destructive" />}
               <span>{cfg.title}</span>

@@ -843,17 +843,19 @@ export async function cancelJobOrderAtReview(params: {
 export async function approveJobOrderInSequence(params: {
   jobOrder: JobOrder;
   actorUser: User;
+  authorizerUser?: User | null;
   approvalNote?: string;
 }): Promise<JobOrder> {
-  const { jobOrder, actorUser, approvalNote } = params;
+  const { jobOrder, actorUser, authorizerUser, approvalNote } = params;
+  const finalAuthorizer = authorizerUser || actorUser;
   const nowIso = new Date().toISOString();
   const existingApprovals = Array.isArray(jobOrder.approvals) ? jobOrder.approvals : [];
   const cleanNote = (approvalNote || "").trim();
   const nextApprovals = [
     ...existingApprovals,
     {
-      userId: actorUser.id,
-      userName: `${actorUser.name} (Approved)`,
+      userId: finalAuthorizer.id,
+      userName: `${finalAuthorizer.name} (Authorized)`,
       date: nowIso,
       ...(cleanNote ? { note: cleanNote } : {}),
     },
@@ -865,7 +867,9 @@ export async function approveJobOrderInSequence(params: {
   const updatePayload = sanitizeFirestoreData({
     status: nextStatus,
     workflowStage: "approved" as const,
-    approvedById: actorUser.id,
+    approvedById: finalAuthorizer.id,
+    authorizedSignatory: finalAuthorizer.name,
+    authorizedSignatoryTitle: finalAuthorizer.portfolio || finalAuthorizer.department || "",
     assignedToIds: [],
     approvals: nextApprovals,
   });

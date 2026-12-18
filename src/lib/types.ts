@@ -751,6 +751,8 @@ export type JobOrder = {
     reviewNote?: string | null;
     returnedForReviewReason?: string | null;
     approvedById?: string | null;
+    authorizedSignatory?: string | null;
+    authorizedSignatoryTitle?: string | null;
     cancelledById?: string | null;
     cancelledByName?: string | null;
     cancelledAt?: string | null;

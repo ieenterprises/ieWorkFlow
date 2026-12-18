@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, CheckCircle2, ClipboardCheck, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList, Send } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, CheckCircle2, ClipboardCheck, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Pin, PinOff, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, AlertTriangle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail, Sparkles, FileArchive, ChevronDown, Database, Save, Boxes, ClipboardList, Send, UserCheck } from "lucide-react";
 import { downloadBlob, createReportZip, formatBytes, compressImageToJpeg } from "@/lib/report-export-utils";
 import { extractMaterialPriceCatalog, getItemPriceSuggestions, searchMaterialCatalog } from "@/lib/data-center-utils";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
@@ -1895,28 +1895,18 @@ export default function JobOrdersPage() {
     };
 
     const handleMoveToWorkFlow = (jobId: string) => {
-        handleJobAction(jobId, 'In Progress');
-    };
-
-    const handleApproveJobOrderToWorkshop = async (job: JobOrder) => {
-        if (!loggedInUser) return;
-        try {
-            const updated = await approveJobOrderInSequence({
-                jobOrder: job,
-                actorUser: loggedInUser,
-            });
-            setJobOrders(prev => prev.map(j => j.id === job.id ? updated : j));
-            setSelectedJobOrder(prev => prev && prev.id === job.id ? updated : prev);
-            toast({
-                title: "Job Order Approved & Sent to Workshop",
-                description: `#${job.jobOrderNumber} has moved to the In Progress tab and Workshop.`,
-            });
-        } catch (err: any) {
-            toast({ title: "Approval Failed", description: err.message || "Could not approve job order.", variant: "destructive" });
+        const target = jobOrders.find(j => j.id === jobId);
+        if (target) {
+            setJobReviewModal({ jobOrder: target, mode: 'authorize_to_workshop' });
         }
     };
 
+    const handleApproveJobOrderToWorkshop = (job: JobOrder) => {
+        setJobReviewModal({ jobOrder: job, mode: 'authorize_to_workshop' });
+    };
+
     const handleConfirmJobReviewModal = async ({
+        mode,
         selectedUserId,
         note,
     }: {
@@ -1928,20 +1918,35 @@ export default function JobOrdersPage() {
         const targetUser = users.find((u) => u.id === selectedUserId);
         if (!targetUser) return;
         try {
-            const updated = await moveJobOrderToReview({
-                jobOrder: jobReviewModal.jobOrder,
-                reviewerUser: targetUser,
-                actorUser: loggedInUser,
-                note,
-            });
-            setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
-            setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
-            toast({
-                title: "Assigned for Review",
-                description: `Job #${updated.jobOrderNumber} moved to In Review tab and assigned to ${targetUser.name}.`,
-            });
+            if (mode === "authorize_to_workshop") {
+                const updated = await approveJobOrderInSequence({
+                    jobOrder: jobReviewModal.jobOrder,
+                    actorUser: loggedInUser,
+                    authorizerUser: targetUser,
+                    approvalNote: note,
+                });
+                setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
+                setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+                toast({
+                    title: "Job Order Authorized & Sent to Workshop",
+                    description: `#${updated.jobOrderNumber} authorized by ${targetUser.name} and moved to In Progress & Workshop.`,
+                });
+            } else {
+                const updated = await moveJobOrderToReview({
+                    jobOrder: jobReviewModal.jobOrder,
+                    reviewerUser: targetUser,
+                    actorUser: loggedInUser,
+                    note,
+                });
+                setJobOrders(prev => prev.map(j => j.id === updated.id ? updated : j));
+                setSelectedJobOrder(prev => prev && prev.id === updated.id ? updated : prev);
+                toast({
+                    title: "Assigned for Review",
+                    description: `Job #${updated.jobOrderNumber} moved to In Review tab and assigned to ${targetUser.name}.`,
+                });
+            }
         } catch (err: any) {
-            toast({ title: "Failed to Assign for Review", description: err.message || "Could not move job order to review.", variant: "destructive" });
+            toast({ title: "Action Failed", description: err.message || "Could not update job order.", variant: "destructive" });
         }
     };
 
@@ -3255,13 +3260,16 @@ export default function JobOrdersPage() {
       const defaultStaff = loggedInUser?.name || '';
       const defaultStaffPortfolio = loggedInUser?.portfolio || '';
       const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+      const jobAuthorizerUser = selectedJobOrder.approvedById ? users.find(u => u.id === selectedJobOrder.approvedById) : null;
+      const resolvedAuthName = selectedJobOrder.authorizedSignatory || jobAuthorizerUser?.name || defaultStaff;
+      const resolvedAuthTitle = selectedJobOrder.authorizedSignatoryTitle || jobAuthorizerUser?.portfolio || jobAuthorizerUser?.department || defaultStaffTitle;
       setInitiatorName(defaultStaff);
       setInitiatorEmail(loggedInUser?.email || '');
       setInitiatorPortfolio(defaultStaffPortfolio);
-      setAuthorizedSignatory(defaultStaff);
-      setAuthorizedSignatoryTitle(defaultStaffTitle);
-      setSignerName(defaultStaff);
-      setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
+      setAuthorizedSignatory(resolvedAuthName);
+      setAuthorizedSignatoryTitle(resolvedAuthTitle);
+      setSignerName(resolvedAuthName);
+      setSignerSignatureUrl(jobAuthorizerUser?.signatureUrl || loggedInUser?.signatureUrl || '');
       const contactPersonName = selectedJobOrder.contactPerson || '';
       if (contactPersonName) {
           setIncludeCustomerContactPerson(true);
@@ -3362,13 +3370,16 @@ export default function JobOrdersPage() {
         const defaultStaff = loggedInUser?.name || '';
         const defaultStaffPortfolio = loggedInUser?.portfolio || '';
         const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+        const jobAuthorizerUser = jobOrder.approvedById ? users.find(u => u.id === jobOrder.approvedById) : null;
+        const resolvedAuthName = jobOrder.authorizedSignatory || jobAuthorizerUser?.name || defaultStaff;
+        const resolvedAuthTitle = jobOrder.authorizedSignatoryTitle || jobAuthorizerUser?.portfolio || jobAuthorizerUser?.department || defaultStaffTitle;
         setInitiatorName(defaultStaff);
         setInitiatorEmail(loggedInUser?.email || '');
         setInitiatorPortfolio(defaultStaffPortfolio);
-        setAuthorizedSignatory(defaultStaff);
-        setAuthorizedSignatoryTitle(defaultStaffTitle);
-        setSignerName(defaultStaff);
-        setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
+        setAuthorizedSignatory(resolvedAuthName);
+        setAuthorizedSignatoryTitle(resolvedAuthTitle);
+        setSignerName(resolvedAuthName);
+        setSignerSignatureUrl(jobAuthorizerUser?.signatureUrl || loggedInUser?.signatureUrl || '');
         const contactPersonName = jobOrder.contactPerson || '';
         if (contactPersonName) {
             setIncludeCustomerContactPerson(true);
@@ -5099,13 +5110,16 @@ export default function JobOrdersPage() {
         const defaultStaff = loggedInUser?.name || '';
         const defaultStaffPortfolio = loggedInUser?.portfolio || '';
         const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+        const jobAuthorizerUser = waybillJobOrder.approvedById ? users.find(u => u.id === waybillJobOrder.approvedById) : null;
+        const resolvedAuthName = waybillJobOrder.authorizedSignatory || jobAuthorizerUser?.name || defaultStaff;
+        const resolvedAuthTitle = waybillJobOrder.authorizedSignatoryTitle || jobAuthorizerUser?.portfolio || jobAuthorizerUser?.department || defaultStaffTitle;
         setInitiatorName(defaultStaff);
         setInitiatorEmail(loggedInUser?.email || '');
         setInitiatorPortfolio(defaultStaffPortfolio);
-        setAuthorizedSignatory(defaultStaff);
-        setAuthorizedSignatoryTitle(defaultStaffTitle);
-        setSignerName(defaultStaff);
-        setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
+        setAuthorizedSignatory(resolvedAuthName);
+        setAuthorizedSignatoryTitle(resolvedAuthTitle);
+        setSignerName(resolvedAuthName);
+        setSignerSignatureUrl(jobAuthorizerUser?.signatureUrl || loggedInUser?.signatureUrl || '');
         const contactPersonName = waybillJobOrder.contactPerson || '';
         if (contactPersonName && waybillRecipientType === 'Customer') {
             setIncludeCustomerContactPerson(true);
@@ -7001,6 +7015,12 @@ export default function JobOrdersPage() {
                                 )}
                                  <JobStatusBadge job={selectedJobOrder} />
                                 <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
+                                {(selectedJobOrder.authorizedSignatory || selectedJobOrder.approvedById) && (
+                                    <Badge variant="outline" className="text-xs font-medium bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 gap-1" title="Authorized By">
+                                        <UserCheck className="h-3 w-3 text-emerald-600" />
+                                        <span>Authorized: {selectedJobOrder.authorizedSignatory || users.find(u => u.id === selectedJobOrder.approvedById)?.name || 'Admin'}</span>
+                                    </Badge>
+                                )}
                                 {selectedJobOrder.status === 'Not Started' && (
                                     <Button
                                         size="sm"
@@ -7013,20 +7033,23 @@ export default function JobOrdersPage() {
                                         <span>Move for Review</span>
                                     </Button>
                                 )}
-                                {selectedJobOrder.status === 'Not Started' &&
-                                    (selectedJobOrder.workflowStage === 'review' ||
+                                {selectedJobOrder.status === 'Not Started' && (() => {
+                                    const isJobInReviewNow =
+                                        selectedJobOrder.workflowStage === 'review' ||
                                         selectedJobOrder.workflowStage === 'pending_approval' ||
-                                        (Array.isArray(selectedJobOrder.assignedToIds) && selectedJobOrder.assignedToIds.length > 0)) && (
-                                    <Button
-                                        size="sm"
-                                        onClick={() => handleApproveJobOrderToWorkshop(selectedJobOrder)}
-                                        className="h-7 px-2.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                                        title="Approve review and send directly to Workshop (In Progress)"
-                                    >
-                                        <CheckCircle className="h-3.5 w-3.5" />
-                                        <span>Approve → Workshop</span>
-                                    </Button>
-                                )}
+                                        (Array.isArray(selectedJobOrder.assignedToIds) && selectedJobOrder.assignedToIds.length > 0);
+                                    return (
+                                        <Button
+                                            size="sm"
+                                            onClick={() => setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'authorize_to_workshop' })}
+                                            className="h-7 px-2.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                                            title={isJobInReviewNow ? "Select Authorizer & approve into Workshop" : `Select Authorizer & move to ${workshopSettings?.pageTitle || 'WorkFlow'}`}
+                                        >
+                                            <CheckCircle className="h-3.5 w-3.5" />
+                                            <span>{isJobInReviewNow ? "Approve → Workshop" : `Move to ${workshopSettings?.pageTitle || 'Workshop'}`}</span>
+                                        </Button>
+                                    );
+                                })()}
                                 <Badge variant="outline" className="font-mono text-xs font-semibold">{selectedJobCurrency}</Badge>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
@@ -7042,7 +7065,7 @@ export default function JobOrdersPage() {
                                                     >
                                                         <Send className="mr-2 h-4 w-4 text-sky-600" /> Assign / Move for Review
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleJobAction(selectedJobOrder.id, 'In Progress')} disabled={selectedJobOrder.status !== 'Not Started'}>
+                                                    <DropdownMenuItem onSelect={() => setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'authorize_to_workshop' })} disabled={selectedJobOrder.status !== 'Not Started'}>
                                                         <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenTaskDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'In Progress'}>
@@ -7182,7 +7205,7 @@ export default function JobOrdersPage() {
                                                 </div>
                                                 <Button
                                                     size="sm"
-                                                    onClick={() => handleJobAction(selectedJobOrder.id, 'In Progress')}
+                                                    onClick={() => setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'authorize_to_workshop' })}
                                                     className={`h-8 px-3.5 text-xs font-semibold shadow-xs ${
                                                         cd.isUrgent 
                                                             ? 'bg-rose-600 hover:bg-rose-700 text-white' 
@@ -10066,7 +10089,7 @@ export default function JobOrdersPage() {
                         handleOpenWaybillDialog(selectedJobOrder);
                     }}
                     onMoveToWorkshop={() => {
-                        handleJobAction(selectedJobOrder.id, 'In Progress');
+                        setJobReviewModal({ jobOrder: selectedJobOrder, mode: 'authorize_to_workshop' });
                     }}
                     onOpenPoBypassDialog={() => {
                         handleOpenPoBypassDialog(selectedJobOrder);

@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, FileCheck, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2, Search, Eye, AlertCircle } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, FileCheck, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, ChevronDown, Clock, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer, ClipboardCheck, CheckCircle2, Undo2, Search, Eye, AlertCircle, UserCheck } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
@@ -2088,6 +2088,12 @@ export default function WorkFlowPage() {
                                                 {job.type === 'Rental' && (
                                                     <Badge variant="outline" className="text-xs font-medium text-purple-700 border-purple-300 bg-purple-50">
                                                         {(job.rentalDays && job.rentalDays > 0) ? `${job.rentalDays} ${job.rentalDays === 1 ? 'Day' : 'Days'}` : 'Open-Ended'}
+                                                    </Badge>
+                                                )}
+                                                {(job.authorizedSignatory || job.approvedById) && (
+                                                    <Badge variant="outline" className="text-xs font-medium bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 gap-1" title="Authorized By">
+                                                        <UserCheck className="h-3 w-3 text-emerald-600" />
+                                                        <span>Authorized: {job.authorizedSignatory || users.find(u => u.id === job.approvedById)?.name || 'Admin'}</span>
                                                     </Badge>
                                                 )}
 
