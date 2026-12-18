@@ -43,7 +43,7 @@ import {
 export interface DocumentPreviewCompanionProps {
   isOpen: boolean;
   onClose: () => void;
-  documentType: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice';
+  documentType: 'List' | 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice';
   jobOrder: JobOrder;
   
   // Currency
@@ -258,8 +258,8 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 2. Document / Reference Number (Quote, Invoice, Proforma Invoice, Waybill)
-    if (documentType === 'Quote' || documentType === 'Invoice' || documentType === 'Proforma Invoice' || documentType === 'Waybill') {
+    // 2. Document / Reference Number (List, Quote, Invoice, Proforma Invoice, Waybill)
+    if (documentType === 'List' || documentType === 'Quote' || documentType === 'Invoice' || documentType === 'Proforma Invoice' || documentType === 'Waybill') {
       list.push({
         key: 'documentNumber',
         title: `${documentType} Number`,
@@ -268,8 +268,8 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 3. Contact Person (Quote, Invoice, Proforma Invoice, Waybill)
-    if (documentType === 'Quote' || documentType === 'Invoice' || documentType === 'Proforma Invoice' || documentType === 'Waybill') {
+    // 3. Contact Person (List, Quote, Invoice, Proforma Invoice, Waybill)
+    if (documentType === 'List' || documentType === 'Quote' || documentType === 'Invoice' || documentType === 'Proforma Invoice' || documentType === 'Waybill') {
       list.push({
         key: 'contactPerson',
         title: 'Contact Person',
@@ -338,8 +338,8 @@ export function DocumentPreviewCompanion({
       });
     }
 
-    // 10. Rental Total & Words Visibility (Rental orders or Quotes)
-    if (((isRental || jobOrder.type === 'Rental') || documentType === 'Quote') && onHideRentalTotalChange) {
+    // 10. Rental Total & Words Visibility (Rental orders, Lists, or Quotes)
+    if (((isRental || jobOrder.type === 'Rental') || documentType === 'Quote' || documentType === 'List') && onHideRentalTotalChange) {
       list.push({
         key: 'rentalTotalVisibility',
         title: (isRental || jobOrder.type === 'Rental') ? 'Rental Rate Schedule & Total' : 'Total & Words Visibility',

@@ -289,7 +289,7 @@ export const getColumns = ({
         },
         {
             accessorKey: "requesterName",
-            header: "Request For",
+            header: "Requested By",
             meta: { className: "hidden md:table-cell" },
         },
         {

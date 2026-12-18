@@ -1538,7 +1538,7 @@ export default function DashboardPage() {
                                                         </Badge>
                                                     </div>
                                                     <span className="text-xs text-muted-foreground">
-                                                        Request For: <strong className="text-foreground">{requesterPerson?.name || 'N/A'}</strong>
+                                                        Requested By: <strong className="text-foreground">{requesterPerson?.name || 'N/A'}</strong>
                                                         {reqItem.vendorName && reqItem.vendorName !== '—' ? ` • Vendor: ${reqItem.vendorName}` : ''}
                                                     </span>
                                                 </>

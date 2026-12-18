@@ -5031,7 +5031,7 @@ export function AccountantWorkflowDesk() {
                       <TableHead className="min-w-[170px]">Purchase No. / Date</TableHead>
                       <TableHead className="min-w-[150px]">Source</TableHead>
                       <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
-                      <TableHead className="min-w-[160px]">Request For</TableHead>
+                      <TableHead className="min-w-[160px]">Requested By</TableHead>
                       <TableHead className="min-w-[280px]">Description</TableHead>
                       <TableHead className="min-w-[140px]">Amount</TableHead>
                       <TableHead className="min-w-[170px]">Reviewed By</TableHead>
@@ -7414,7 +7414,7 @@ export function AccountantWorkflowDesk() {
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="requesting-for">Requesting For</Label>
+                  <Label htmlFor="requesting-for">Requesting For (Requested by)</Label>
                   <Select
                     value={expenseRequestingForId || "NONE"}
                     onValueChange={(value) => setExpenseRequestingForId(value === "NONE" ? "" : value)}
@@ -8405,7 +8405,7 @@ export function AccountantWorkflowDesk() {
                 <Separator />
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
-                    <span className="font-semibold">Request For:</span> {requesterDisplayName}
+                    <span className="font-semibold">Requested By:</span> {requesterDisplayName}
                   </div>
                   {creatorUser && creatorUser.id !== requisitionToPreview.requestedById && (
                     <div>
@@ -10353,7 +10353,7 @@ export function AccountantWorkflowDesk() {
                   const isBehalf = Boolean(creatorUser && expenseToShare.createdBy && expenseToShare.createdBy !== expenseToShare.requestedById && creatorUser.toLowerCase() !== reqUser.toLowerCase());
                   return (
                     <div className="text-muted-foreground pt-0.5">
-                      <span className="font-medium text-foreground">Requested For:</span> {reqUser}
+                      <span className="font-medium text-foreground">Requested By:</span> {reqUser}
                       {isBehalf && <span className="italic"> (Requested on behalf by {creatorUser})</span>}
                     </div>
                   );
@@ -11551,7 +11551,7 @@ export function AccountantWorkflowDesk() {
                               const approverUser = users.find((u) => u.id === req.approvedById)?.name;
                               return (
                                 <>
-                                  {reqUser ? <span>· Request For: {reqUser}</span> : null}
+                                  {reqUser ? <span>· Requested By: {reqUser}</span> : null}
                                   {assignedUser && (
                                     <span className="inline-flex items-center gap-1">
                                       · Assigned: {assignedUser}

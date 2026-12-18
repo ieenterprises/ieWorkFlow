@@ -72,7 +72,7 @@ import {
 } from "@/components/request-merge-documents-panel";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList, Sparkles, FileSignature, RotateCcw, Send } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History, FolderSync, CalendarCheck, ChevronDown, FileArchive, AlertTriangle, ClipboardList, Sparkles, FileSignature, RotateCcw, Send, Save } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequisitionReviewActionModal, ReviewModalActionMode } from "@/components/requisition-review-action-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -1755,7 +1755,7 @@ export default function RequisitionsPage() {
   ) => {
     if (!requisitionToPrint) return null;
     const targetRequest = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
-    const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_req_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+    const recordId = (!extra?.forceNew && (activeHistoryRecord?.id || sessionHistoryId)) ? (activeHistoryRecord?.id || sessionHistoryId)! : `gen_req_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
     const sanitizedSnapshotItems: RequestItem[] = (targetRequest.items || []).map(it => {
       const clean: Record<string, any> = { ...it };
@@ -1857,6 +1857,7 @@ export default function RequisitionsPage() {
       });
       await updateDoc(doc(db, 'requests', targetRequest.id), safeData);
       const updatedReq = { ...targetRequest, generatedHistory: updatedHistory };
+      syncUpdatedRequestLocal(updatedReq);
       setRequisitionToPrint(updatedReq);
       if (requestToPreview && requestToPreview.id === targetRequest.id) {
         setRequestToPreview(updatedReq);
@@ -1892,6 +1893,49 @@ export default function RequisitionsPage() {
       attachments,
       businessId: loggedInUser.businessId,
     });
+  };
+
+  const handleUpdateHistoryRecord = async () => {
+    if (!requisitionToPrint || !activeHistoryRecord) return;
+    setIsSavingHistory(true);
+    try {
+      const hasMerge = Boolean(requestMergeOptions.paymentMade || requestMergeOptions.supplierReceipt);
+      let pdfUrl: string | undefined;
+      let pdfPath: string | undefined;
+
+      if (hasMerge && printRef.current && loggedInUser?.businessId) {
+        const merged = await buildMergedRequestPdfIfSelected();
+        if (merged && merged.attachedCount > 0) {
+          const safeDocNum = (activePoNumber.trim() || requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)).replace(/[^a-zA-Z0-9_-]/g, '_');
+          const fileName = `Requisition-${safeDocNum}-Merged-${Date.now()}.pdf`;
+          const filePath = `generated_documents/${fileName}`;
+          await uploadFile(
+            loggedInUser.businessId,
+            'generated_documents',
+            new File([merged.blob], fileName, { type: 'application/pdf' }),
+            () => {}
+          );
+          pdfUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+          pdfPath = filePath;
+        }
+      }
+
+      const updated = await saveGeneratedRequestToHistory('Saved', { forceNew: false, pdfUrl, pdfPath });
+      if (updated) {
+        toast({
+          title: hasMerge && pdfUrl ? "Saved Print Preview Updated (with Merged PDF)" : "Saved Print Preview Updated",
+          description: `${updated.documentNumber || updated.id} has been updated in Generated History.`,
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Update Failed",
+        description: err.message || "Could not update saved print preview.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingHistory(false);
+    }
   };
 
   const handleSaveToHistoryOnly = async (forceNew = false) => {
@@ -1948,11 +1992,13 @@ export default function RequisitionsPage() {
     });
     setActivePoNumber(record.documentNumber || record.requestSnapshot?.purchaseOrderNumber || req.purchaseOrderNumber || '');
 
-    // Restore Signatories from snapshot
-    setRequesterSignatory(record.requesterSignatory || '');
-    setRequesterSignatoryTitle(record.requesterSignatoryTitle || '');
-    setRequesterSignerName(record.requesterSignerName || record.requesterSignatory || '');
-    setRequesterSignatureUrl(record.requesterSignatureUrl || '');
+    // Restore Signatories from snapshot (defaulting Requester to Requesting For user if absent)
+    const fallbackReqUser = users.find(u => u.id === (record.requestSnapshot?.requestedById || req.requestedById)) || (req.createdBy ? users.find(u => u.id === req.createdBy) : null);
+    const resolvedReqSig = record.requesterSignatory || fallbackReqUser?.name || '';
+    setRequesterSignatory(resolvedReqSig);
+    setRequesterSignatoryTitle(record.requesterSignatoryTitle || fallbackReqUser?.portfolio || fallbackReqUser?.department || (resolvedReqSig ? 'Requester' : ''));
+    setRequesterSignerName(record.requesterSignerName || resolvedReqSig);
+    setRequesterSignatureUrl(record.requesterSignatureUrl || fallbackReqUser?.signatureUrl || '');
 
     setReviewerSignatory(record.reviewerSignatory || '');
     setReviewerSignatoryTitle(record.reviewerSignatoryTitle || '');
@@ -3791,7 +3837,7 @@ export default function RequisitionsPage() {
                       </>
                     )}
                     <div className="space-y-2">
-                        <Label htmlFor="requesting-for">Requesting For</Label>
+                        <Label htmlFor="requesting-for">Requesting For (Requested by)</Label>
                         <Select
                             value={editingRequisition.requestedById || "NONE"}
                             onValueChange={(value) => setEditingRequisition(prev => ({...prev!, requestedById: value === "NONE" ? "" : value}))}
@@ -4390,7 +4436,7 @@ export default function RequisitionsPage() {
                             </Badge>
                         )}
                     </DialogTitle>
-                    {!activeHistoryRecord && (
+                    {requisitionToPrint && (
                         <Button
                             type="button"
                             size="sm"
@@ -4409,12 +4455,91 @@ export default function RequisitionsPage() {
                 </div>
                 <DialogDescription>
                     {activeHistoryRecord
-                        ? `Viewing saved Requisition snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")}. You can re-download it as PDF or Excel.`
+                        ? `Viewing saved Requisition snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")}. Edit options and click "Update This Snapshot" to update it, or re-download as PDF or Excel.`
                         : "Review the requisition before saving to Generated History, printing, or downloading."}
                 </DialogDescription>
             </DialogHeader>
 
             <div className="flex flex-col gap-3 py-1 border-b pb-3 max-h-[42vh] overflow-y-auto pr-1">
+                {/* Saved Print Previews Switcher & Active Snapshot Edit Banner */}
+                {requisitionToPrint && (() => {
+                    const liveReq = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+                    const savedList = [...(liveReq.generatedHistory || [])].sort(
+                        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+                    );
+                    if (savedList.length === 0 && !activeHistoryRecord) return null;
+                    return (
+                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                    <History className="h-3.5 w-3.5 text-primary" />
+                                    <span>Saved Print Previews ({savedList.length})</span>
+                                </div>
+                                {activeHistoryRecord && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 px-2 text-[11px] gap-1"
+                                        onClick={() => handleOpenPrintDialog(liveReq)}
+                                        title="Switch back to live requisition version"
+                                    >
+                                        <PlusCircle className="h-3 w-3" />
+                                        Switch to Live Preview
+                                    </Button>
+                                )}
+                            </div>
+                            {savedList.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {savedList.map((rec) => {
+                                        const isActive = activeHistoryRecord?.id === rec.id;
+                                        return (
+                                            <Button
+                                                key={rec.id}
+                                                type="button"
+                                                size="sm"
+                                                variant={isActive ? "default" : "outline"}
+                                                className={`h-7 px-2.5 text-[11px] gap-1.5 ${
+                                                    isActive
+                                                        ? 'bg-primary text-primary-foreground shadow-xs'
+                                                        : 'bg-background hover:bg-muted'
+                                                }`}
+                                                onClick={() => handleReopenGeneratedRequestHistory(rec, liveReq)}
+                                            >
+                                                <span className="font-mono font-semibold">{rec.documentNumber || 'REQ'}</span>
+                                                <span className="opacity-80">• {format(new Date(rec.date), "MMM d, h:mm a")}</span>
+                                                {rec.isVendorMode && (
+                                                    <span className="px-1 rounded bg-emerald-500/20 text-[9px] font-semibold">Vendor</span>
+                                                )}
+                                                {rec.hidePrices && (
+                                                    <span className="px-1 rounded bg-sky-500/20 text-[9px] font-semibold">Request</span>
+                                                )}
+                                            </Button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {activeHistoryRecord && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-md border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 dark:border-amber-800">
+                                    <div className="text-[11px] text-amber-900 dark:text-amber-200">
+                                        <span className="font-bold">Editing Saved Preview:</span>{' '}
+                                        {activeHistoryRecord.documentNumber || activeHistoryRecord.id} (Saved {format(new Date(activeHistoryRecord.date), 'MMM d, yyyy h:mm a')})
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleUpdateHistoryRecord}
+                                        disabled={isSavingHistory}
+                                        className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs"
+                                    >
+                                        {isSavingHistory ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                        <span>Save Updates to Snapshot</span>
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })()}
                 {/* Request Preview Companion Walkthrough */}
                 {isCompanionOpen && requisitionToPrint && (
                     <RequestPreviewCompanion
@@ -4496,14 +4621,14 @@ export default function RequisitionsPage() {
                         isUploadingSupplier={isUploadingSupplierDoc}
                         onUploadPaymentFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'paymentMade')}
                         onUploadSupplierFiles={(files) => handleUploadSupportingFiles(requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint, files, 'supplierReceipt')}
-                        onSaveToHistory={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
+                        onSaveToHistory={activeHistoryRecord ? handleUpdateHistoryRecord : () => handleSaveToHistoryOnly(false)}
                         onDownloadPdf={handleGeneratePdf}
                         onDownloadExcel={handleGenerateExcel}
                         onPrint={handlePrintDocument}
                     />
                 )}
 
-                {!isCompanionOpen && !activeHistoryRecord && (
+                {!isCompanionOpen && (
                     <div className="flex items-center justify-between p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/40 text-xs">
                         <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
                             <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
@@ -4816,15 +4941,40 @@ export default function RequisitionsPage() {
             <DialogFooter className="flex-col sm:flex-row gap-2">
                 <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                    <Button
-                        variant="secondary"
-                        onClick={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
-                        disabled={isSavingHistory}
-                        title={activeHistoryRecord ? "Save current snapshot as new entry" : "Save snapshot to Generated History"}
-                    >
-                        {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
-                        {activeHistoryRecord ? 'Save as New History Entry' : 'Save to History'}
-                    </Button>
+                    {activeHistoryRecord ? (
+                        <>
+                            <Button
+                                variant="default"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-sm"
+                                onClick={handleUpdateHistoryRecord}
+                                disabled={isSavingHistory}
+                                title="Update this exact saved Requisition print preview in Generated History"
+                            >
+                                {isSavingHistory ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                                <span>Update This Snapshot</span>
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => handleSaveToHistoryOnly(true)}
+                                disabled={isSavingHistory}
+                                title="Save modified preview as a separate new history entry"
+                                className="text-xs"
+                            >
+                                <History className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                                Save as New Copy
+                            </Button>
+                        </>
+                    ) : (
+                        <Button
+                            variant="secondary"
+                            onClick={() => handleSaveToHistoryOnly(false)}
+                            disabled={isSavingHistory}
+                            title="Save snapshot to Generated History"
+                        >
+                            {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
+                            Save to History
+                        </Button>
+                    )}
                     <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel} title="Download Excel">
                         {isGeneratingExcel ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4"/>}
                         <span className="hidden lg:inline">Download Excel</span>
@@ -4886,7 +5036,7 @@ export default function RequisitionsPage() {
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                            <span className="font-semibold">Request For:</span> {requestToPreview.requestedById ? (users.find(u => u.id === requestToPreview.requestedById)?.name || 'Nobody') : 'Nobody'}
+                            <span className="font-semibold">Requested By:</span> {requestToPreview.requestedById ? (users.find(u => u.id === requestToPreview.requestedById)?.name || 'Nobody') : 'Nobody'}
                         </div>
                         {requestToPreview.createdBy && requestToPreview.createdBy !== requestToPreview.requestedById && (
                             <div>

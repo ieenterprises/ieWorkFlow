@@ -337,7 +337,7 @@ export type JobMovement = {
     itemDetails?: { id: string; quantity: number }[];
 };
 
-export type GeneratedDocumentType = 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice' | 'Requisition';
+export type GeneratedDocumentType = 'List' | 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice' | 'Requisition';
 
 export type GeneratedDocumentRecord<T = JobOrderItem> = {
     id: string;

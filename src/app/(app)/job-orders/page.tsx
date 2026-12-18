@@ -281,7 +281,7 @@ export default function JobOrdersPage() {
     const [selectedRequest, setSelectedRequest] = useState<(Request & { requesterName?: string; usedCost?: number }) | null>(null);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'List' | 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
     const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('');
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [customContactPerson, setCustomContactPerson] = useState('');
@@ -321,7 +321,7 @@ export default function JobOrdersPage() {
     const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
     const [isCompanionOpen, setIsCompanionOpen] = useState(false);
     const [isFulfillmentCompanionOpen, setIsFulfillmentCompanionOpen] = useState(false);
-    const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
+    const [historyFilterType, setHistoryFilterType] = useState<'All' | 'List' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
     const [currentTime, setCurrentTime] = useState<number>(Date.now());
     const [expiredJobForConfirmation, setExpiredJobForConfirmation] = useState<JobOrder | null>(null);
     const [isConfirmingExpiry, setIsConfirmingExpiry] = useState(false);
@@ -608,7 +608,7 @@ export default function JobOrdersPage() {
     const dossierSummaryRef = useRef<HTMLDivElement>(null);
     const [dossierActiveDocument, setDossierActiveDocument] = useState<{
         jobOrder: JobOrder;
-        type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+        type: 'List' | 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
         items: JobOrderItem[];
         customInvoiceNumber?: string;
         selectedBankAccounts?: BankAccount[];
@@ -3157,7 +3157,7 @@ export default function JobOrdersPage() {
         toast({ title: "Tax Added", description: `${customTax.name} (${customTax.rate}%) added to preview.` });
     };
 
-    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice') => {
+    const handleOpenPrintDialog = (type: 'List' | 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice') => {
       if (!selectedJobOrder) return;
       
       setActiveHistoryRecord(null);
@@ -3180,7 +3180,7 @@ export default function JobOrdersPage() {
       setShowCorrespondingBank(false);
       setPaymentTerms('');
       setHideInvoicePaymentStatus(true);
-      setHideRentalTotal(selectedJobOrder.type === 'Rental' && type === 'Quote');
+      setHideRentalTotal(selectedJobOrder.type === 'Rental' && (type === 'Quote' || type === 'List'));
       
       // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
@@ -3196,7 +3196,7 @@ export default function JobOrdersPage() {
       } else {
         setSelectedBankIds(new Set());
       }
-      setHidePricesInQuote(false); // Reset price toggle
+      setHidePricesInQuote(type === 'List'); // Default List to hiding unit & total price (S/N, description, Qty only)
       setSplitPercentage(100); // Default to 100% full valuation
       setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
       if (type === 'Invoice') {
@@ -3213,8 +3213,8 @@ export default function JobOrdersPage() {
           setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
       }
 
-      // Pre-check any taxes applied to the job order for Invoice, Proforma Invoice, and Full Report (Quotes carry no taxes)
-      if (type !== 'Waybill' && type !== 'Quote') {
+      // Pre-check any taxes applied to the job order for Invoice, Proforma Invoice, and Full Report (Quotes and Lists carry no taxes)
+      if (type !== 'Waybill' && type !== 'Quote' && type !== 'List') {
           const effectiveRate = getEffectiveJobVatRate(selectedJobOrder);
           const initialTaxIds = new Set<string>();
           if (effectiveRate > 0) {
@@ -3262,6 +3262,8 @@ export default function JobOrdersPage() {
               setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
           } else if (type === 'Proforma Invoice') {
               setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
+          } else if (type === 'List') {
+              setCustomInvoiceNumber(`LIST-${selectedJobOrder.jobOrderNumber}`);
           } else if (type === 'Quote') {
               setCustomInvoiceNumber(`QUOTE-${selectedJobOrder.jobOrderNumber}`);
           } else if (type === 'Waybill') {
@@ -3423,17 +3425,17 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder) return;
         setActiveHistoryRecord(record);
         setSessionHistoryId(record.id);
-        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : record.type === 'Quote' ? `QUOTE-${selectedJobOrder.jobOrderNumber}` : record.type === 'Waybill' ? (record.waybillNumber || `WB-${selectedJobOrder.jobOrderNumber}`) : selectedJobOrder.jobOrderNumber));
+        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : record.type === 'Quote' ? `QUOTE-${selectedJobOrder.jobOrderNumber}` : record.type === 'List' ? `LIST-${selectedJobOrder.jobOrderNumber}` : record.type === 'Waybill' ? (record.waybillNumber || `WB-${selectedJobOrder.jobOrderNumber}`) : selectedJobOrder.jobOrderNumber));
         setCustomContactPerson(record.jobOrderSnapshot?.contactPerson || selectedJobOrder.contactPerson || '');
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
-        setHidePricesInQuote(Boolean(record.hidePrices));
+        setHidePricesInQuote(record.hidePrices !== undefined && record.hidePrices !== null ? Boolean(record.hidePrices) : record.type === 'List');
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
         setShowSortCode(Boolean(record.showSortCode));
         setShowSwiftCode(Boolean(record.showSwiftCode));
         setShowCorrespondingBank(Boolean(record.showCorrespondingBank));
         setPaymentTerms(record.paymentTerms || '');
         setHideInvoicePaymentStatus(record.hideInvoicePaymentStatus !== undefined && record.hideInvoicePaymentStatus !== null ? Boolean(record.hideInvoicePaymentStatus) : true);
-        setHideRentalTotal(record.hideRentalTotal !== undefined && record.hideRentalTotal !== null ? Boolean(record.hideRentalTotal) : Boolean((record.jobOrderSnapshot?.type === 'Rental' || selectedJobOrder.type === 'Rental') && record.type === 'Quote'));
+        setHideRentalTotal(record.hideRentalTotal !== undefined && record.hideRentalTotal !== null ? Boolean(record.hideRentalTotal) : Boolean((record.jobOrderSnapshot?.type === 'Rental' || selectedJobOrder.type === 'Rental') && (record.type === 'Quote' || record.type === 'List')));
 
         // Restore Header Style exactly as it was when captured
         if (record.headerStyle) {
@@ -3473,8 +3475,8 @@ export default function JobOrdersPage() {
             setInvoiceMergeOptions({ waybill: false, po: false, request: false });
         }
 
-        // Restore Taxes faithfully for all non-waybill documents (Invoice, Proforma Invoice, Full Report; Quotes carry no taxes)
-        if (record.type === 'Waybill' || record.type === 'Quote') {
+        // Restore Taxes faithfully for all non-waybill documents (Invoice, Proforma Invoice, Full Report; Quotes & Lists carry no taxes)
+        if (record.type === 'Waybill' || record.type === 'Quote' || record.type === 'List') {
             setSelectedTaxIds(new Set());
         } else {
             if (record.selectedTaxes && record.selectedTaxes.length > 0) {
@@ -3563,7 +3565,7 @@ export default function JobOrdersPage() {
 
         setDocumentToPrint({
             jobOrder: historicalJobOrder,
-            type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
+            type: record.type as 'List' | 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
             items: snapshotItems,
             recipientType: record.recipientType || undefined,
             recipientName: record.recipientName || historicalJobOrder.customerName || undefined,
@@ -3804,7 +3806,7 @@ export default function JobOrdersPage() {
         const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
         const currentSelectedBanks = (businessProfile?.bankAccounts || []).filter(acc => selectedBankIds.has(acc.id));
-        const currentSelectedTaxes = (documentToPrint.type === 'Waybill' || documentToPrint.type === 'Quote')
+        const currentSelectedTaxes = (documentToPrint.type === 'Waybill' || documentToPrint.type === 'Quote' || documentToPrint.type === 'List')
             ? []
             : availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
 
@@ -3812,6 +3814,8 @@ export default function JobOrdersPage() {
             ? (customInvoiceNumber || latestJob.jobOrderNumber)
             : documentToPrint.type === 'Proforma Invoice'
             ? (customInvoiceNumber || `PI-${latestJob.jobOrderNumber}`)
+            : documentToPrint.type === 'List'
+            ? (customInvoiceNumber || `LIST-${latestJob.jobOrderNumber}`)
             : documentToPrint.type === 'Quote'
             ? (customInvoiceNumber || `QUOTE-${latestJob.jobOrderNumber}`)
             : documentToPrint.type === 'Waybill'
@@ -6039,7 +6043,7 @@ export default function JobOrdersPage() {
                 // Build the list of key generated documents to compile for this job order:
                 // Key document types: Quote, Waybill to original client, Invoice (including split invoices), Full Report
                 interface JobDocSpec {
-                    type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+                    type: 'List' | 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
                     title: string;
                     pdfUrl?: string | null;
                     pdfPath?: string | null;
@@ -6565,7 +6569,7 @@ export default function JobOrdersPage() {
     }, [businessProfile?.bankAccounts, selectedBankIds]);
 
     const selectedTaxesList = useMemo(() => {
-        if (documentToPrint?.type === 'Waybill' || documentToPrint?.type === 'Quote') {
+        if (documentToPrint?.type === 'Waybill' || documentToPrint?.type === 'Quote' || documentToPrint?.type === 'List') {
             return [];
         }
         return availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
@@ -7102,6 +7106,9 @@ export default function JobOrdersPage() {
                                                         <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                                     </DropdownMenuItem>
                                                     <DropdownMenuSeparator />
+                                                    <DropdownMenuItem onSelect={() => handleOpenPrintDialog('List')}>
+                                                        <ListChecks className="mr-2 h-4 w-4 text-cyan-600" /> Generate List
+                                                    </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Quote')}>
                                                         <FileText className="mr-2 h-4 w-4" /> Generate Quote
                                                     </DropdownMenuItem>
@@ -7460,11 +7467,11 @@ export default function JobOrdersPage() {
                                                     {(selectedJobOrder.generatedHistory || []).length} Saved
                                                 </Badge>
                                                 <span className="text-xs text-muted-foreground">
-                                                    (Quote, Proforma Invoice, Invoice, Waybill, Full Report)
+                                                    (List, Quote, Proforma Invoice, Invoice, Waybill, Full Report)
                                                 </span>
                                             </div>
                                             <div className="flex items-center gap-1.5 flex-wrap">
-                                                {(['All', 'Quote', 'Proforma Invoice', 'Invoice', 'Waybill', 'Full Report'] as const).map((tab) => {
+                                                {(['All', 'List', 'Quote', 'Proforma Invoice', 'Invoice', 'Waybill', 'Full Report'] as const).map((tab) => {
                                                     const count = tab === 'All'
                                                         ? (selectedJobOrder.generatedHistory || []).length
                                                         : (selectedJobOrder.generatedHistory || []).filter(h => h.type === tab).length;
@@ -7501,6 +7508,9 @@ export default function JobOrdersPage() {
                                                                 : `No generated ${historyFilterType} records saved for this job order yet.`}
                                                         </p>
                                                         <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('List')}>
+                                                                <ListChecks className="mr-1.5 h-3.5 w-3.5 text-cyan-600" /> Generate List
+                                                            </Button>
                                                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Quote')}>
                                                                 <FileText className="mr-1.5 h-3.5 w-3.5" /> Generate Quote
                                                             </Button>
@@ -7528,6 +7538,7 @@ export default function JobOrdersPage() {
                                                         const totalJobItems = rec.totalItemsInJob || (selectedJobOrder.items || []).length;
                                                         const includedCount = (rec.items || []).length;
                                                         const typeBadgeStyles: Record<GeneratedDocumentRecord['type'], string> = {
+                                                            'List': 'bg-cyan-50 text-cyan-800 border-cyan-300 dark:bg-cyan-950/40 dark:text-cyan-300',
                                                             'Quote': 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300',
                                                             'Proforma Invoice': 'bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/40 dark:text-sky-300',
                                                             'Invoice': 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300',
@@ -10815,7 +10826,7 @@ export default function JobOrdersPage() {
                                 );
                             })()}
 
-                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'Full Report' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'List' && documentToPrint?.type !== 'Full Report' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
                                     <div className="flex items-center gap-1.5">
                                         <Percent className="h-4 w-4 text-amber-600" />
@@ -10862,11 +10873,11 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Waybill') && (
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Quote' || documentToPrint?.type === 'List' || documentToPrint?.type === 'Waybill') && (
                                 <div className="flex flex-wrap items-center gap-4 p-2.5 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40">
                                     <div className="flex items-center gap-2">
                                         <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold text-xs">
-                                            {documentToPrint?.type === 'Quote' ? 'Quote Number:' : documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : documentToPrint?.type === 'Waybill' ? 'Waybill Number:' : 'Invoice Number:'}
+                                            {documentToPrint?.type === 'List' ? 'List Number:' : documentToPrint?.type === 'Quote' ? 'Quote Number:' : documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : documentToPrint?.type === 'Waybill' ? 'Waybill Number:' : 'Invoice Number:'}
                                         </Label>
                                         <Input 
                                             id="edit-invoice-number"
@@ -10890,7 +10901,7 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {documentToPrint?.type === 'Quote' && (
+                            {(documentToPrint?.type === 'Quote' || documentToPrint?.type === 'List') && (
                                 <div className="flex items-center space-x-2">
                                     <Switch 
                                         id="hide-prices-toggle" 
@@ -10901,7 +10912,7 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'Full Report' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && documentToPrint?.type !== 'List' && documentToPrint?.type !== 'Full Report' && (
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <Label className="font-semibold text-xs">
@@ -11131,7 +11142,7 @@ export default function JobOrdersPage() {
                             )}
 
                             {/* Rate Schedule / Hide Total Toggle for Rental Orders / Quotes */}
-                            {(documentToPrint?.jobOrder?.type === 'Rental' || documentToPrint?.type === 'Quote') && (
+                            {(documentToPrint?.jobOrder?.type === 'Rental' || documentToPrint?.type === 'Quote' || documentToPrint?.type === 'List') && (
                                 <div className="p-2.5 rounded-lg border bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/80 flex items-center justify-between flex-wrap gap-2">
                                     <div className="flex items-center space-x-2">
                                         <Checkbox

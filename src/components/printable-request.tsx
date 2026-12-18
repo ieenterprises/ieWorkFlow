@@ -605,8 +605,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div>
                 <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Details:</h3>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-                    <span className="font-medium text-gray-600">Request For:</span>
-                    <span className="text-gray-900 font-medium">{requester?.name || 'N/A'}</span>
+                    <span className="font-medium text-gray-600">Requested By:</span>
+                    <span className="text-gray-900 font-medium">{effectiveRequesterSignatory || requester?.name || 'N/A'}</span>
 
                     <span className="font-medium text-gray-600">Reviewed By:</span>
                     <span className="text-gray-900 font-medium">{effectiveReviewerSignatory || 'Pending'}</span>

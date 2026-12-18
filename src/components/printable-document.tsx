@@ -13,7 +13,7 @@ import { History, MapPin, CheckCircle, AlertTriangle, Check } from "lucide-react
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { getCurrencySymbol } from "@/lib/currency";
 
-type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+type DocumentType = 'List' | 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
 
 type PrintableDocumentProps = {
   data: JobOrder;
@@ -199,8 +199,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     };
 
     const taxCalcs = useMemo(() => {
-        // Waybills and Quotes must NEVER carry VAT or taxes
-        if (type === 'Waybill' || type === 'Quote') {
+        // Waybills, Quotes, and Lists must NEVER carry VAT or taxes
+        if (type === 'Waybill' || type === 'Quote' || type === 'List') {
             return [];
         }
 
@@ -266,7 +266,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const balanceDue = Math.max(0, finalGrandTotal - effectiveTotalPaid);
     
     const documentTitle = type;
-    const documentNumber = ((type === 'Quote' || type === 'Waybill') && customInvoiceNumber)
+    const documentNumber = ((type === 'Quote' || type === 'List' || type === 'Waybill') && customInvoiceNumber)
         ? customInvoiceNumber
         : (type === 'Waybill' && activeWaybillNumber)
         ? activeWaybillNumber
@@ -1164,7 +1164,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div 
                       className="flex justify-between p-1.5 rounded" 
                       style={{ 
-                        backgroundColor: type === 'Quote' ? quoteTotalBg : (type === 'Proforma Invoice' ? '#e0f2fe' : invoiceTotalBg) 
+                        backgroundColor: (type === 'Quote' || type === 'List') ? quoteTotalBg : (type === 'Proforma Invoice' ? '#e0f2fe' : invoiceTotalBg) 
                       }}
                     >
                         <span className="font-bold text-xs uppercase tracking-wide">Net Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
@@ -1209,7 +1209,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                </div>
            )}
 
-           {isConverted && type !== 'Waybill' && !hideRentalTotal && (
+           {isConverted && type !== 'Waybill' && !effectiveHidePrices && !hideRentalTotal && (
                <div className="mt-1.5 text-[11px] text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-1.5">
                    <span className="font-semibold not-italic">Currency Exchange Note: </span>
                    Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Net Total: {getCurrencySymbol(origCurrency)}{formatNumber(finalGrandTotal)})

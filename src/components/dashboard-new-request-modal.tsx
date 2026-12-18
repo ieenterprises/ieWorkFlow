@@ -1640,7 +1640,7 @@ export function DashboardNewRequestModal({
                       </>
                     )}
                   <div className="space-y-2">
-                    <Label htmlFor="requesting-for">Requesting For</Label>
+                    <Label htmlFor="requesting-for">Requesting For (Requested by)</Label>
                     <Select
                       value={editingRequisition.requestedById || "NONE"}
                       onValueChange={(value) =>
